@@ -291,6 +291,8 @@ Mention the bot in a public server channel to chat with the Chaos Commissioner,
 a helpful, playful college football analyst. It knows the configured owner/team
 roster, uses owner nicknames when discussing members, knows current readiness and
 recorded reminder counts, and can respond to playful follow-ups with friendly banter.
+It is instructed to use context that helps answer the question, rather than bringing
+up unrelated readiness or reminder history in matchup predictions.
 Set `XAI_API_KEY`,
 and ensure the bot can view and send messages
 in the channel. This does not require

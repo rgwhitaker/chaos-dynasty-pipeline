@@ -189,6 +189,9 @@ test("chat reuses attributed conversations and reminder counts only in approved 
   assert.match(systemPrompts[1], /don't invent one as a fact/);
   assert.match(systemPrompts[1], /use the relevant previous exchange/);
   assert.match(systemPrompts[1], /offer a funny, clearly joking guess/);
+  assert.match(systemPrompts[1], /ignore unrelated context/);
+  assert.match(systemPrompts[1], /do not bring them into unrelated answers or treat them as evidence of game ability, motivation, or likely outcomes/);
+  assert.match(systemPrompts[1], /if the available evidence is limited, say so rather than inventing support for the line/);
   await chat.handleBotMention(message("3", "10", "123", "Who is better, Al or Grice?"));
   assert.match(prompts[2], /"week":"Week 24"/);
   assert.match(prompts[2], /"coachOne":"Al","coachTwo":"Grice","coachOneWins":3/);
