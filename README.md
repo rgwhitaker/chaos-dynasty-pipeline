@@ -371,8 +371,14 @@ percentage`, `winning percentage for each team`, `wins and losses between Rob
 and Jpatt`, or `print all logged games` for results calculated from the complete
 accessible ledger. Team standings group results by program; member standings
 and head-to-head records group by coach. Unknown coaches are reported rather
-than guessed. Long tables are sent as a text attachment. Other statistics are not
-calculated by the chat model. If the full league data exceeds the model's context
+than guessed. Long tables are sent as a text attachment. For other questions, the
+chat model can analyze and calculate statistics from the complete accessible ledger,
+honoring requested filters and explaining the scope, game count, and formula.
+For example, `What is Al's average win differential?` uses his wins only; average
+point differential uses signed margins across all qualifying games. These
+AI-calculated statistics are not independently verified by the deterministic
+standings code. Missing coach attribution is disclosed rather than guessed.
+If the full league data exceeds the model's context
 limit, the request may fail rather than use a partial score history. These
 records are separate from video-derived box scores. Supabase preserves
 them across restarts; the in-memory fallback does not. After applying the

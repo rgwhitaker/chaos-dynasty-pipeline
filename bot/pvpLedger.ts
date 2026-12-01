@@ -7,7 +7,8 @@ import type { PvpScore } from "@/bot/store/pvpScoreStore";
 import { LEAGUE_OWNERS, messageMentionsName } from "@/lib/grok/roasts";
 
 function ledgerRequest(text: string): "table" | "coaches" | "teams" | "head-to-head" | undefined {
-  if (/\b(?:(?:19|20|21)\d{2}|2200)\b/.test(text) ||
+  if (/\b(?:averages?|avg|mean|median|differentials?|margins?|points?|scoring|trends?|analy[sz]e|analysis|compare|comparison)\b/i.test(text) ||
+    /\b(?:(?:19|20|21)\d{2}|2200)\b/.test(text) ||
     /\b\d{1,3}\s*(?:to|[-–:])\s*\d{1,3}\b/i.test(text) ||
     /\b(?:home|away|season|week|postseason|playoffs?|bowl|championship|recent|last|latest|first)\b/i.test(text)) {
     return undefined;

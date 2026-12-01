@@ -201,6 +201,19 @@ test("chat reuses attributed conversations and reminder counts only in approved 
   assert.doesNotMatch(prompts[3], /"teamOneScore":38/);
   assert.doesNotMatch(prompts[3], /"program":"Iowa"/);
   assert.equal((await store.listMemories("guild", ["30"], "2000-01-01", 10)).length, 0);
+
+  await chat.handleBotMention(message("6", "10", "456", "What is Al's average win differential?"));
+  const analysisPrompt = prompts[4];
+  const analysisInstructions = systemPrompts[4];
+  assert.match(analysisPrompt, /Current user message:\nWhat is Al's average win differential\?/);
+  for (const score of scores) assert.ok(analysisPrompt.includes(JSON.stringify(score)));
+  assert.match(analysisInstructions, /including statistics that are not precomputed/);
+  assert.match(analysisInstructions, /coach appearing on either side/);
+  assert.match(analysisInstructions, /qualifying game count, and formula/);
+  assert.match(analysisInstructions, /wins only, divided by the number of wins/);
+  assert.match(analysisInstructions, /signed points scored minus points allowed across all qualifying games/);
+  assert.match(analysisInstructions, /If no games qualify, the average is undefined, not zero/);
+  assert.doesNotMatch(analysisInstructions, /do not calculate or guess totals|If a requested statistic isn't precomputed, say you cannot/);
 });
 
 test("roasts use shared conversations and only remember roasts actually posted", async () => {

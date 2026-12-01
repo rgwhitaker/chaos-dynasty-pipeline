@@ -249,6 +249,15 @@ test("full ledger, standings, and head-to-head include older pages and exclude o
   assert.equal(matchup.ties, 1);
   assert.equal(await ledger.handlePvpLedgerRequest(msg, "who is better, Rob or Jpatt?", []), undefined);
   assert.equal(await ledger.handlePvpLedgerRequest(msg, "Rob wins against Jpatt 41 to 10", []), undefined);
+  for (const question of [
+    "What is Al's average win differential?",
+    "What is Al's average winning margin against Grice?",
+    "Compare Al and Grice's wins and average point differential",
+    "Rank every member by winning percentage and average winning margin",
+    "Show all games and analyze scoring trends",
+  ]) {
+    assert.equal(await ledger.handlePvpLedgerRequest(msg, question, []), undefined, question);
+  }
   assert.ok(await ledger.handlePvpLedgerRequest(msg, "rank each member by winning percentage", ["Iowa", "Indiana"]));
   assert.match(msg.payload.content, /526 confirmed game/);
   assert.match(msg.payload.content, /Rob: 99\.7% \(524-1-1\)/);
