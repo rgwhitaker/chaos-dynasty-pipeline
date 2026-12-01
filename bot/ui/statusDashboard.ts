@@ -8,6 +8,7 @@ import type { ReadySummary } from "@/lib/types";
 import {
   buildReadyButtonRow,
   ADVANCE_EMOJI,
+  COMMISSIONER_READY_BUTTON_ID,
   DASHBOARD_ADVANCE_BUTTON_IDS,
   DASHBOARD_BUTTON_IDS,
   formatDeadline,
@@ -59,6 +60,10 @@ async function buildAdvanceButtonRow(): Promise<ActionRowBuilder<ButtonBuilder>>
       .setLabel("Advance Week")
       .setEmoji(ADVANCE_EMOJI)
       .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(COMMISSIONER_READY_BUTTON_ID)
+      .setLabel("Manage Teams")
+      .setStyle(ButtonStyle.Secondary),
   );
 }
 

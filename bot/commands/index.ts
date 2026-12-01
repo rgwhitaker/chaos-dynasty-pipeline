@@ -2,15 +2,20 @@ import type { ButtonInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
 import { notifyCommissionersIfEveryoneReady } from "@/bot/allReadyNotifier";
 import { advanceCommand } from "@/bot/commands/advance";
+export { handleCommissionerReadyButton } from "@/bot/commands/commissionerReady";
+export { handleReminderReadyButton } from "@/bot/commands/reminderReady";
 import { deleteTeamCommand } from "@/bot/commands/deleteTeam";
 import { editTeamCommand } from "@/bot/commands/editTeam";
 import { importFromOnedriveCommand } from "@/bot/commands/importFromOnedrive";
+import { forgetMeCommand, resetMemoryCommand } from "@/bot/commands/memory";
+export { handleMemoryButton } from "@/bot/commands/memory";
 import { newspaperCommand } from "@/bot/commands/newspaper";
 import { pingCommand } from "@/bot/commands/ping";
 import { processScreenshotCommand } from "@/bot/commands/processScreenshot";
 import { processVideoCommand } from "@/bot/commands/processVideo";
 import { readyCommand } from "@/bot/commands/ready";
 import { registerCommand } from "@/bot/commands/register";
+import { remindCommand } from "@/bot/commands/remind";
 import { setEmojiCommand } from "@/bot/commands/setEmoji";
 import { setReadyCommand } from "@/bot/commands/setReady";
 import { setWeekCommand } from "@/bot/commands/setWeek";
@@ -33,6 +38,7 @@ export const commands: BotCommand[] = [
   statusCommand,
   advanceCommand,
   setWeekCommand,
+  remindCommand,
   newspaperCommand,
   registerCommand,
   setReadyCommand,
@@ -45,6 +51,8 @@ export const commands: BotCommand[] = [
   processScreenshotCommand,
   syncOnedriveCommand,
   importFromOnedriveCommand,
+  forgetMeCommand,
+  resetMemoryCommand,
 ];
 
 /** Lookup by command name, used by the interaction dispatcher. */

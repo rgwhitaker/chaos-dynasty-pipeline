@@ -132,11 +132,12 @@ export interface ReadyStore {
    */
   unlinkDiscordUser(discordUserId: string): Promise<Team | undefined>;
 
-  /** Persist a team's readiness for the current week. */
+  /** Persist readiness for the current week; reject a mismatched expected week. */
   setReadyStatus(
     teamId: string,
     status: ReadyStatus,
     discordUserId?: string,
+    expectedWeekNumber?: number,
   ): Promise<TeamReadyState>;
 
   /** Aggregated readiness snapshot for the current week. */
@@ -423,10 +424,14 @@ export class InMemoryReadyStore implements ReadyStore {
     teamId: string,
     status: ReadyStatus,
     discordUserId?: string,
+    expectedWeekNumber?: number,
   ): Promise<TeamReadyState> {
     const team = this.teams.find((candidate) => candidate.id === teamId);
     if (!team) {
       throw new Error(`Unknown team: ${teamId}`);
+    }
+    if (expectedWeekNumber !== undefined && expectedWeekNumber !== this.currentWeekIndex) {
+      throw new Error("The week changed before readiness could be updated.");
     }
 
     const now = new Date().toISOString();

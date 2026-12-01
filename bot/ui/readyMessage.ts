@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   ActionRowBuilder,
   ButtonBuilder,
@@ -38,6 +39,30 @@ export const DASHBOARD_ADVANCE_BUTTON_IDS = {
   confirm: "status-dashboard:advance-confirm",
   cancel: "status-dashboard:advance-cancel",
 } as const;
+
+/** Opens the private commissioner readiness panel from the dashboard. */
+export const COMMISSIONER_READY_BUTTON_ID = "status-dashboard:manage-ready";
+
+export const REMINDER_READY_BUTTON_PREFIX = "reminder-ready:";
+
+export function readyCycleId(summary: Pick<ReadySummary, "weekNumber" | "deadline">): string {
+  return createHash("sha256").update(`${summary.weekNumber}:${summary.deadline ?? ""}`).digest("hex").slice(0, 20);
+}
+
+export async function buildReminderReadyButtonRow(
+  summary: Pick<ReadySummary, "weekNumber" | "deadline">,
+): Promise<ActionRowBuilder<ButtonBuilder>> {
+  const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = await import(
+    /* webpackIgnore: true */ "discord.js"
+  );
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`${REMINDER_READY_BUTTON_PREFIX}${readyCycleId(summary)}`)
+      .setLabel("Mark Ready")
+      .setEmoji("✅")
+      .setStyle(ButtonStyle.Success),
+  );
+}
 
 /** The shape of a set of ready-button custom ids (mark / unmark / refresh). */
 export type ReadyButtonIds = {

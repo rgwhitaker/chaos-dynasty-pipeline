@@ -1,4 +1,4 @@
-import { getApplicationId, getGuildId, isMessageLoggingEnabled } from "@/bot/config";
+import { getApplicationId, getGuildId, getMemoryChannelIds, isMessageLoggingEnabled } from "@/bot/config";
 import { logBot, logError, logWarn } from "@/bot/logger";
 
 type DiscordClient = import("discord.js").Client;
@@ -161,29 +161,50 @@ function attachLifecycleListeners(
 
 async function createDiscordClient(): Promise<DiscordClient> {
   const { Client, Events, GatewayIntentBits } = await getDiscordRuntime();
-  const { commandMap, handleAdvanceButton, handleReadyButton } = await import("@/bot/commands");
+  const { commandMap, handleAdvanceButton, handleCommissionerReadyButton, handleMemoryButton, handleReadyButton, handleReminderReadyButton } =
+    await import("@/bot/commands");
   const messageLogging = isMessageLoggingEnabled();
+  const { handleBotMention } = await import("@/bot/chat");
+  const { handleScoreButton } = await import("@/bot/pvpScores");
+  const { handleCoachHistoryButton } = await import("@/bot/coachHistory");
+  const { withMemoryLock } = await import("@/bot/memory");
 
   const client = new Client({
-    intents: messageLogging
-      ? [
-          GatewayIntentBits.Guilds,
-          GatewayIntentBits.GuildMessages,
-          // Privileged: must be enabled in the Discord Developer Portal.
-          GatewayIntentBits.MessageContent,
-        ]
-      : [GatewayIntentBits.Guilds],
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMessages,
+      ...(messageLogging
+        ? [
+            // Privileged: must be enabled in the Discord Developer Portal.
+            GatewayIntentBits.MessageContent,
+          ]
+        : []),
+    ],
   });
 
   attachLifecycleListeners(client, Events);
 
+  let logDiscordMessage: typeof import("@/bot/messageLog").logDiscordMessage | undefined;
   if (messageLogging) {
-    const { logDiscordMessage } = await import("@/bot/messageLog");
-    client.on(Events.MessageCreate, (message) => {
-      void logDiscordMessage(message);
-    });
-    logBot("Discord message logging enabled (roast material for reminders).");
+    ({ logDiscordMessage } = await import("@/bot/messageLog"));
+    if (getMemoryChannelIds().length === 0) {
+      logWarn("Discord message logging is enabled, but no memory channels are approved; no chat will be logged.");
+    } else {
+      logBot("Discord message logging enabled for approved memory channels.");
+    }
   }
+
+  client.on(Events.MessageCreate, (message) => {
+    if (logDiscordMessage) {
+      const logMessage = logDiscordMessage;
+      void withMemoryLock(() => logMessage(message)).catch((error) =>
+        logError("Discord message logging failed", error),
+      );
+    }
+    void handleBotMention(message).catch((error) =>
+      logError("Discord bot mention handler failed", error),
+    );
+  });
 
   client.on(Events.InteractionCreate, async (interaction) => {
     try {
@@ -211,6 +232,21 @@ async function createDiscordClient(): Promise<DiscordClient> {
       }
 
       if (interaction.isButton()) {
+        if (await handleCoachHistoryButton(interaction)) {
+          return;
+        }
+        if (await handleScoreButton(interaction)) {
+          return;
+        }
+        if (await handleMemoryButton(interaction)) {
+          return;
+        }
+        if (await handleCommissionerReadyButton(interaction)) {
+          return;
+        }
+        if (await handleReminderReadyButton(interaction)) {
+          return;
+        }
         // Commissioner-only Advance flow takes priority; fall through to the
         // shared ready-status buttons when it isn't one of those.
         if (await handleAdvanceButton(interaction)) {

@@ -400,6 +400,7 @@ export class SupabaseReadyStore implements ReadyStore {
     teamId: string,
     status: ReadyStatus,
     discordUserId?: string,
+    expectedWeekNumber?: number,
   ): Promise<TeamReadyState> {
     const team = await this.getTeamById(teamId);
     if (!team) {
@@ -407,6 +408,9 @@ export class SupabaseReadyStore implements ReadyStore {
     }
 
     const weekState = await this.getWeekState();
+    if (expectedWeekNumber !== undefined && expectedWeekNumber !== weekState.weekNumber) {
+      throw new Error("The week changed before readiness could be updated.");
+    }
     const now = new Date().toISOString();
     const row: TeamReadyStateRow = {
       week: weekState.weekNumber,

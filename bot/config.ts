@@ -112,13 +112,25 @@ export function isBotEnabled(): boolean {
 }
 
 /**
- * Whether the bot should log recent guild chat to `discord_messages` (roast
- * material for the not-ready reminders). Opt-in because it requests the
+ * Whether the bot should log recent approved-channel guild chat to
+ * `discord_messages` (roast material for reminders). Opt-in because it requests the
  * privileged Message Content intent, which must first be enabled in the Discord
  * Developer Portal — requesting it otherwise makes login fail.
  */
 export function isMessageLoggingEnabled(): boolean {
   return process.env.DISCORD_MESSAGE_LOGGING_ENABLED?.trim().toLowerCase() === "true";
+}
+
+/** Channels whose contents may be shared as memory with one another. */
+export function getMemoryChannelIds(): string[] {
+  const ids = (process.env.DISCORD_MEMORY_CHANNEL_IDS ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  if (ids.some((id) => !/^\d+$/.test(id))) {
+    throw new Error("DISCORD_MEMORY_CHANNEL_IDS must contain comma-separated Discord channel IDs.");
+  }
+  return [...new Set(ids)];
 }
 
 /**

@@ -23,7 +23,7 @@ It combines:
 - `bot/start.ts` – bot startup entry point (config validation, login, graceful shutdown)
 - `bot/client.ts` – Discord client factory, command registration, gateway lifecycle logging
 - `bot/config.ts` / `bot/logger.ts` – env configuration/validation and structured logging
-- `bot/commands/` – slash command modules (`/ready`, `/status`, `/advance`, `/set-week`, `/newspaper`, `/register`, `/set-ready`, `/set-emoji`, `/edit-team`, `/unlink`, `/delete-team`, `/ping`, `/process-video`, `/process-screenshot`, `/sync-onedrive`, `/import-from-onedrive`)
+- `bot/commands/` – slash command modules (`/ready`, `/status`, `/advance`, `/set-week`, `/remind`, `/newspaper`, `/register`, `/set-ready`, `/set-emoji`, `/edit-team`, `/unlink`, `/delete-team`, `/ping`, `/process-video`, `/process-screenshot`, `/sync-onedrive`, `/import-from-onedrive`)
 - `bot/store/` – ready-to-advance state store + weekly newspaper store + box score store + extracted-data store + bot-state store (Supabase-backed, with an in-memory fallback)
 - `bot/newspaper.ts` – Weekly Newspaper orchestration (generate → store → post)
 - `bot/boxScore.ts` – `/process-video` orchestration (download → frame extract → vision → store)
@@ -86,6 +86,7 @@ The core weekly coordination flow lives in `bot/`:
   - `/status` – show the current week and which teams are ready / not ready.
   - `/advance [deadline_hours]` – advance to the next week in the [season schedule](#season-schedule--deadlines). **Open to any user.** **Advancing no longer requires teams to be ready** — it always proceeds after a confirmation step, forcing the advance through so anyone can advance at any time. Automatically calculates the new week's deadline (48h for game weeks, 24h otherwise); pass `deadline_hours` to override it. On confirmation it posts a **public announcement that mass-tags the whole league** (the configured [league role](#configuration), or `@everyone`) in the [announce channel](#configuration) with the new week, its deadline, and when the next advance will happen (e.g. "advance again in ~48 hours"), and refreshes the [persistent status dashboard](#recurring-reminders--persistent-status-dashboard). When **every** team was already marked ready, it also sends a separate heads-up to the commissioners (via `DISCORD_COMMISSIONER_ROLE_ID`) so they know they can safely force the advance in-game. The Weekly Newspaper is **not** generated automatically — run `/newspaper` for that.
   - `/set-week <week> [deadline_hours]` – jump the dynasty to any week in the schedule (e.g. skip ahead to `Bowl Week 1` or reset to `Preseason`). Restricted to commissioners. The `week` option has autocomplete over the full schedule; the deadline is recalculated from the target week's default duration unless `deadline_hours` overrides it.
+  - `/remind` – send the not-ready reminder (roasts included) **right now** instead of waiting for the next scheduled 12h reminder. Restricted to commissioners. Skips silently when every linked team is ready; when a reminder is posted, the next automatic reminder is rescheduled a full interval out so the league isn't double-pinged.
   - `/newspaper [week]` – manually (re)generate and post the Weekly Newspaper. Restricted to commissioners. Defaults to the most recently completed week; pass `week` to target the current or any specific week.
   - `/register <user> <team>` – link a Discord user to a team, creating the team if it doesn't exist yet. Restricted to commissioners (configured role or Manage Server permission). The `team` option has autocomplete that searches existing teams by name or abbreviation.
   - `/set-ready <user> <ready>` – set another user's team ready status for the current week, even if they never marked ready themselves. Restricted to commissioners (configured role or Manage Server permission). Returns a clear error if the target user isn't linked to a team, and shows an updated ready summary.
@@ -118,12 +119,13 @@ The core weekly coordination flow lives in `bot/`:
 | `DISCORD_LEAGUE_ROLE_ID` | Role mass-tagged in the public advance announcement | `@everyone` |
 | `DISCORD_TEAM_LINKS` | JSON linking Discord users to seeded teams (**in-memory fallback only**) | none |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (web app) | none |
-| `XAI_API_KEY` | xAI Grok API key (required to generate newspapers) | none |
+| `XAI_API_KEY` | xAI Grok API key (required for bot chat, roast generation, and newspapers) | none |
 | `NEWSPAPER_CHANNEL_ID` | Discord channel id the Weekly Newspaper is posted to | none |
 | `NEWSPAPER_IMAGE_URL` | Optional image shown as the newspaper embed thumbnail | none |
 | `STATUS_CHANNEL_ID` | Channel for the persistent status dashboard | none |
 | `REMINDER_CHANNEL_ID` | Channel for the recurring "not ready" reminders (falls back to `ANNOUNCE_CHANNEL_ID`, then `STATUS_CHANNEL_ID`) | none |
-| `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log recent guild chat to `discord_messages` as roast material (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
+| `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log chat from approved memory channels (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
+| `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, roast, logged-chat, reported-score, and coach-history context with each other | none |
 | `ANNOUNCE_CHANNEL_ID` | Channel the public "week advanced" announcement (mass-tag) is posted to; also where commissioners are pinged when every team is ready (falls back to `STATUS_CHANNEL_ID` for that ping) | channel the advance was triggered from |
 
 When `NEXT_PUBLIC_SUPABASE_URL` **and** `SUPABASE_SERVICE_ROLE_KEY` are set,
@@ -205,8 +207,15 @@ gateway connection is ready):
 - The first reminder for a week fires **12 hours after the week was advanced**
   (`/advance` or the dashboard **Advance Week** button), not on a fixed global
   clock. After that, reminders **recur every 12 hours** until the next advance.
+- Commissioners can also fire a reminder **on demand** with `/remind` — handy
+  for nudging the league ad hoc (or testing the roast flow) without waiting for
+  the window. A sent `/remind` updates `last_reminder_at`, so the next automatic
+  reminder is pushed out a full 12 hours.
 - It never spams: if every linked team is already ready, the reminder is skipped
   entirely, and only not-ready owners are pinged (via scoped `allowedMentions`).
+- Each reminder includes a **Mark Ready** button. It marks the clicking user's
+  linked team ready, updates the dashboard, and confirms privately without
+  changing the shared reminder. Buttons from an earlier cycle are rejected.
 - The cadence is **resilient across restarts**. Both the last advance time and
   the last reminder time are persisted in the `bot_state` table
   (`last_advance_at` / `last_reminder_at`), and a lightweight scheduler tick
@@ -232,6 +241,13 @@ gateway connection is ready):
   clicker an ephemeral confirmation. The button handlers live on the client's
   global interaction listener, so they keep working across bot restarts with no
   re-registration.
+- **Manage Teams** opens a private panel for commissioners (configured role or
+  Manage Server permission). Each team's emoji button toggles its readiness:
+  red means not ready, green means ready. Teams without an emoji use their
+  abbreviation or name instead. The panel supports multiple pages and refreshes
+  if the cycle or a team's readiness has changed since it was opened. Changes
+  update the existing dashboard without posting a new readiness message; the
+  usual all-ready notification still applies.
 - A separate green **Advance Week** button gives everyone a one-click way
   to advance without typing `/advance`:
   - It is **open to everyone** — any member can click it to advance the week.
@@ -269,17 +285,115 @@ When `STATUS_CHANNEL_ID` is **unset**, the dashboard is not maintained. Reminder
 post to `REMINDER_CHANNEL_ID` if it is set; when both are unset, the recurring
 reminders are skipped (a warning is logged) — everything else works as before.
 
+**Chat with the bot**
+
+Mention the bot in a public server channel to chat with the Chaos Commissioner,
+a helpful, playful college football analyst. It knows the configured owner/team
+roster, uses owner nicknames when discussing members, knows current readiness and
+recorded reminder counts, and can respond to playful follow-ups with friendly banter.
+Set `XAI_API_KEY`,
+and ensure the bot can view and send messages
+in the channel. This does not require
+the privileged Message Content intent because Discord includes content for messages
+that mention the app.
+
+**Shared memory**
+
+Run the updated `supabase/schema.sql` in the Supabase SQL editor before deploying;
+it creates the private memory, score, and coach-history tables and their functions. Configure
+`DISCORD_MEMORY_CHANNEL_IDS` with comma-separated channel IDs. Chat and roasts in
+one approved channel can use bot conversations, posted roasts, and logged chat
+from **all** approved channels in the same guild. Only approve channels whose
+audiences are allowed to share their contents; do not include private channels
+unless that sharing is intended. Outside approved channels the bot does not
+save or retrieve shared memory. An empty list disables shared memory.
+
+Bot conversations and posted roasts are retained for up to 365 days and pruned
+while memory is enabled (at startup and on scheduler ticks); relevant recent
+records are selected rather than the entire history being sent to Grok. They
+survive restarts with Supabase; the in-memory fallback does not. They are sent
+to xAI when selected as context. Reminder counts and readiness are also supplied
+to chat. Counts include older reminders recorded before the 12-hour window.
+
+Members can use `/forget-me` and confirm privately to delete their own recorded
+bot conversations, roasts directed at them, and logged messages. This does not
+remove mentions or quotations of them in other people's messages, bot responses,
+or Discord itself. At a new game release, a commissioner can run `/reset-memory`
+and confirm privately to clear **all** bot memory, logged chat, and reminder
+counts, pending score and coach-history reports, confirmed PvP scores, and
+confirmed coach history. `/forget-me` also removes the member's pending reports,
+but keeps confirmed scores and coach history. The reset is
+manual, not tied to a calendar date, and does not erase
+messages already posted in Discord. Both commands require command registration
+on bot startup. Memory operations are serialized within one bot process; run a
+single bot instance when using these deletion controls.
+
+**Reported PvP scores**
+
+First, you can teach the bot who coached each program in a past season. In an
+approved memory channel, mention it with, for example: `@Chaos Dynasty Bot In
+2032, Rob coached Michigan and Jpatt coached Indiana`. It displays the season's
+assignments for the reporter to confirm. Add or correct assignments by sending
+another season report; existing assignments are shown before confirmation.
+Known nicknames and aliases refer to the same coach, including in saved history.
+Each coach and program can appear once per season. If two coaches swapped
+programs, provide both corrections together. Reports expire after 24 hours.
+Coach history does not change current readiness teams. If the season's history
+changes while a score confirmation is pending, submit that score again.
+
+In an approved memory channel, mention the bot with a completed result, for
+example: `@Chaos Dynasty Bot Rob beat Jpatt at home 38-7 in Week 2 2032`.
+Phrasings such as `Al beat Jpatt 38 to 16. Al was at home` are supported too.
+The bot understands the advance schedule's Week 0–15, Conference Championships,
+Bowl Weeks 1–3, and National Championship. A named postseason game or round
+such as `Big10 Championship`, `Fiesta Bowl`, or `playoff semifinal` can also be used instead of a week.
+It is recorded under that name, not assigned to a Bowl Week; use the same name
+when reporting it again, since a named game and a numbered week are not
+automatically recognized as the same matchup. If both are given, the stated
+week is used. The bot asks for any missing season year, week or postseason game,
+teams, or scores; mention it again to supply or correct details. For each coach, a confirmed season assignment
+takes priority; otherwise the bot defaults to the team currently linked to their
+Discord account. It shows when it uses current-team defaults, so check them for
+historical games. If a current team conflicts with a confirmed assignment or a
+coach cannot be matched, provide and confirm the missing season assignments,
+then repeat the score report. Confirmed scores retain their coach names even if
+current registrations change. Home team is optional. Only the reporter
+can confirm or cancel the displayed result. If it conflicts with a recorded
+matchup, the bot shows both scores and requires a separate replacement
+confirmation. Pending reports expire after 24 hours.
+
+Confirmed member-reported results can be used as context for later chats and
+roasts in approved channels in the same guild, alongside season coach history,
+and may be sent to xAI for those responses. Chat and roasts receive the complete
+accessible score ledger and season coach history, with precomputed coach and
+head-to-head records; conversation and message history remain selective. Ask `rank each member by winning
+percentage`, `winning percentage for each team`, `wins and losses between Rob
+and Jpatt`, or `print all logged games` for results calculated from the complete
+accessible ledger. Team standings group results by program; member standings
+and head-to-head records group by coach. Unknown coaches are reported rather
+than guessed. Long tables are sent as a text attachment. Other statistics are not
+calculated by the chat model. If the full league data exceeds the model's context
+limit, the request may fail rather than use a partial score history. These
+records are separate from video-derived box scores. Supabase preserves
+them across restarts; the in-memory fallback does not. After applying the
+updated schema, deploy and restart the bot.
+
 **NSFW reminder roasts**
 
-When `XAI_API_KEY` is set, each recurring reminder appends a "Roast corner" with a
-unique, vulgar Grok-written roast per not-ready owner (`lib/grok/roasts.ts`). Each
-reminder increments that team's count in `reminder_stats`, and the prompt includes
-how often they've been reminded relative to the rest of the league. If Grok fails,
-times out, or returns nothing usable, the plain reminder is posted unchanged.
+When `XAI_API_KEY` is set, reminders in the final 12 hours before a cycle deadline
+can append a "Roast corner" with a unique, vulgar Grok-written roast per not-ready
+owner (`lib/grok/roasts.ts`). Only reminders in this window increment that team's
+count in `reminder_stats`, and the prompt includes how often they've been reminded
+relative to the rest of the league. If Grok fails, times out, or returns nothing
+usable, the plain reminder is posted unchanged.
 
 With `DISCORD_MESSAGE_LOGGING_ENABLED=true`, the bot also stores live non-bot guild
-messages in `discord_messages` (30-day rolling window, auto-pruned) and feeds recent
-chat involving the targets into the prompt. There is **no historical backfill** —
+messages from approved memory channels in `discord_messages` (30-day rolling window,
+auto-pruned) and feeds recent
+chat from approved memory channels involving the targets into the prompt as optional
+joke material or scene-setting, with authors and mentioned users distinguished.
+The roasts can use generic jokes
+when the chat has nothing suitable. There is **no historical backfill** —
 Discord rate limits and permissions make a bulk scrape impractical, so only messages
 sent while the bot is online are captured.
 
@@ -301,7 +415,9 @@ sent while the bot is online are captured.
    contents of [`supabase/schema.sql`](supabase/schema.sql), and run it. This
    creates `teams`, `dynasty_state`, `week_states`, `team_ready_states`,
    `newspapers`, `box_scores`, `bot_state`, `reminder_stats`, and
-   `discord_messages` (with RLS enabled).
+   `discord_messages`, `bot_memories`, `pvp_score_drafts`, `pvp_scores`,
+   `coach_history_drafts`, and `coach_history`
+   (with RLS enabled).
 
 3. Seed initial teams by running [`supabase/seed.sql`](supabase/seed.sql) the
    same way. It inserts starter teams and opens the dynasty on Preseason. To link

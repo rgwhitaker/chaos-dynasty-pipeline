@@ -1,5 +1,6 @@
 import type { Client } from "discord.js";
 import { logBot, logError } from "@/bot/logger";
+import { pruneExpiredMemories } from "@/bot/memory";
 import { sendNotReadyReminder } from "@/bot/reminders";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
 import { getBotStateStore } from "@/bot/store/botStateStore";
@@ -109,8 +110,14 @@ export function startScheduler(client: Client): void {
   void runReminderTick(client).catch((error) =>
     logError("Initial reminder tick failed", error),
   );
+  void pruneExpiredMemories().catch((error) =>
+    logError("Initial bot memory pruning failed", error),
+  );
 
   const timer = setInterval(() => {
+    void pruneExpiredMemories().catch((error) =>
+      logError("Bot memory pruning failed", error),
+    );
     void runReminderTick(client).catch((error) =>
       logError("Reminder tick failed", error),
     );

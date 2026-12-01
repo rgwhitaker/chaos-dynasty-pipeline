@@ -175,8 +175,8 @@ alter table public.bot_state
 
 -- Reminder stats --------------------------------------------------------------
 -- One row per team counting how many recurring "not ready" reminders it has
--- been pinged in. Incremented each time `sendNotReadyReminder` posts, and used
--- to rank teams against the rest of the league for the AI roasts.
+-- been pinged in. Incremented for reminders in the final 12-hour roast window,
+-- and used to rank teams against the rest of the league for the AI roasts.
 create table if not exists public.reminder_stats (
   team_id          text primary key references public.teams (id) on delete cascade,
   reminder_count   integer not null default 0,
@@ -185,7 +185,7 @@ create table if not exists public.reminder_stats (
 );
 
 -- Discord message log ---------------------------------------------------------
--- Rolling window of recent (non-bot) guild messages captured live by the bot's
+-- Rolling window of recent (non-bot) approved-channel guild messages captured live by the bot's
 -- `messageCreate` listener, used as extra roast material. Only populated when
 -- `DISCORD_MESSAGE_LOGGING_ENABLED=true` (requires the privileged Message
 -- Content intent). There is NO historical backfill: Discord API rate limits and
@@ -209,6 +209,226 @@ create index if not exists discord_messages_created_at_idx
 create index if not exists discord_messages_author_id_idx
   on public.discord_messages (author_id, created_at desc);
 
+-- Shared bot memory -----------------------------------------------------------
+-- Each row is a bot conversation or a roast that was actually posted. The
+-- user_id identifies the conversation participant or roast target.
+create table if not exists public.bot_memories (
+  id          text primary key,
+  guild_id    text not null,
+  channel_id  text not null,
+  user_id     text not null,
+  kind        text not null check (kind in ('conversation', 'roast')),
+  user_text   text,
+  bot_text    text not null,
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists bot_memories_guild_created_idx
+  on public.bot_memories (guild_id, created_at desc);
+create index if not exists bot_memories_user_idx
+  on public.bot_memories (user_id);
+
+-- Member-reported PvP results and incomplete confirmation drafts --------------
+create table if not exists public.pvp_score_drafts (
+  id text primary key,
+  guild_id text not null,
+  channel_id text not null,
+  reporter_id text not null,
+  history_revision_id text,
+  details jsonb not null,
+  updated_at timestamptz not null default now(),
+  unique (guild_id, channel_id, reporter_id)
+);
+
+alter table public.pvp_score_drafts add column if not exists history_revision_id text;
+
+create table if not exists public.pvp_scores (
+  id text primary key,
+  revision_id text not null,
+  guild_id text not null,
+  channel_id text not null,
+  reporter_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  week text not null,
+  team_one_id text not null,
+  team_one_name text not null,
+  team_one_score integer not null check (team_one_score between 0 and 999),
+  team_one_coach text,
+  team_two_id text not null,
+  team_two_name text not null,
+  team_two_score integer not null check (team_two_score between 0 and 999),
+  team_two_coach text,
+  home_team_id text,
+  confirmed_at timestamptz not null default now(),
+  check (team_one_id <> team_two_id),
+  check (home_team_id is null or home_team_id in (team_one_id, team_two_id)),
+  unique (guild_id, season_year, week, team_one_id, team_two_id)
+);
+
+alter table public.pvp_scores add column if not exists revision_id text;
+alter table public.pvp_scores add column if not exists team_one_coach text;
+alter table public.pvp_scores add column if not exists team_two_coach text;
+update public.pvp_scores set revision_id = id where revision_id is null;
+alter table public.pvp_scores alter column revision_id set not null;
+
+create index if not exists pvp_scores_guild_confirmed_idx
+  on public.pvp_scores (guild_id, confirmed_at desc);
+
+-- A confirmed season roster is separate from the current readiness roster.
+create table if not exists public.coach_history (
+  guild_id text not null,
+  channel_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  revision_id text not null,
+  assignments jsonb not null check (jsonb_typeof(assignments) = 'array'),
+  primary key (guild_id, season_year)
+);
+
+create table if not exists public.coach_history_drafts (
+  id text primary key,
+  guild_id text not null,
+  channel_id text not null,
+  reporter_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  assignments jsonb not null check (jsonb_typeof(assignments) = 'array'),
+  expected_revision_id text,
+  updated_at timestamptz not null default now(),
+  unique (guild_id, channel_id, reporter_id)
+);
+
+create or replace function public.confirm_coach_history(p_draft_id text, p_reporter_id text, p_channel_ids text[])
+returns text language plpgsql as $$
+declare
+  draft public.coach_history_drafts%rowtype;
+  existing public.coach_history%rowtype;
+begin
+  select * into draft from public.coach_history_drafts
+    where id = p_draft_id and reporter_id = p_reporter_id for update;
+  if not found then return 'missing'; end if;
+  if not coalesce(draft.channel_id = any(p_channel_ids), false) then return 'blocked'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('coach-history:' || draft.guild_id || ':' || draft.season_year, 0));
+  select * into existing from public.coach_history
+    where guild_id = draft.guild_id and season_year = draft.season_year for update;
+  if found then
+    if not coalesce(existing.channel_id = any(p_channel_ids), false) then return 'blocked'; end if;
+    if existing.revision_id is distinct from draft.expected_revision_id then return 'conflict'; end if;
+    update public.coach_history set channel_id = draft.channel_id, revision_id = draft.id,
+      assignments = draft.assignments where guild_id = draft.guild_id and season_year = draft.season_year;
+  else
+    if draft.expected_revision_id is not null then return 'conflict'; end if;
+    insert into public.coach_history (guild_id, channel_id, season_year, revision_id, assignments)
+      values (draft.guild_id, draft.channel_id, draft.season_year, draft.id, draft.assignments);
+  end if;
+  delete from public.coach_history_drafts where id = draft.id;
+  return 'saved';
+end;
+$$;
+
+-- Confirming is idempotent and a conflicting score requires an explicit replace.
+create or replace function public.confirm_pvp_score(p_draft_id text, p_reporter_id text, p_replace boolean, p_channel_ids text[], p_expected_revision_id text)
+returns text language plpgsql as $$
+declare
+  draft public.pvp_score_drafts%rowtype;
+  existing public.pvp_scores%rowtype;
+  history public.coach_history%rowtype;
+  details jsonb;
+begin
+  select * into draft from public.pvp_score_drafts
+    where id = p_draft_id and reporter_id = p_reporter_id for update;
+  if not found then return 'missing'; end if;
+  if not coalesce(draft.channel_id = any(p_channel_ids), false) then return 'blocked'; end if;
+  details := draft.details;
+  perform pg_advisory_xact_lock(hashtextextended('coach-history:' || draft.guild_id || ':' || (details->>'year'), 0));
+  select * into history from public.coach_history
+    where guild_id = draft.guild_id and season_year = (details->>'year')::integer for update;
+  if found and not coalesce(history.channel_id = any(p_channel_ids), false) then return 'blocked'; end if;
+  if history.revision_id is distinct from draft.history_revision_id then return 'history_changed'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(
+    draft.guild_id || ':' || (details->>'year') || ':' || (details->>'week') || ':' ||
+    (details->>'teamOneId') || ':' || (details->>'teamTwoId'), 0));
+  select * into existing from public.pvp_scores
+    where guild_id = draft.guild_id and season_year = (details->>'year')::integer
+      and week = details->>'week'
+      and team_one_id = details->>'teamOneId' and team_two_id = details->>'teamTwoId'
+    for update;
+  if found then
+    if not coalesce(existing.channel_id = any(p_channel_ids), false) then return 'blocked'; end if;
+    if existing.team_one_score = (details->>'teamOneScore')::integer
+       and existing.team_two_score = (details->>'teamTwoScore')::integer
+       and (details->>'homeTeamId' is null or existing.home_team_id is not distinct from (details->>'homeTeamId'))
+       and (details->>'teamOneCoach' is null or existing.team_one_coach is null or existing.team_one_coach = details->>'teamOneCoach')
+       and (details->>'teamTwoCoach' is null or existing.team_two_coach is null or existing.team_two_coach = details->>'teamTwoCoach') then
+      if (existing.team_one_coach is null and details->>'teamOneCoach' is not null)
+         or (existing.team_two_coach is null and details->>'teamTwoCoach' is not null) then
+        update public.pvp_scores set
+          team_one_coach = coalesce(existing.team_one_coach, details->>'teamOneCoach'),
+          team_two_coach = coalesce(existing.team_two_coach, details->>'teamTwoCoach'),
+          revision_id = draft.id where id = existing.id;
+      end if;
+      delete from public.pvp_score_drafts where id = draft.id;
+      return 'duplicate';
+    end if;
+    if p_replace is not true then return 'conflict'; end if;
+    if existing.revision_id is distinct from p_expected_revision_id then return 'conflict'; end if;
+    update public.pvp_scores set
+      revision_id = draft.id, channel_id = draft.channel_id, reporter_id = draft.reporter_id,
+      team_one_name = details->>'teamOneName', team_one_score = (details->>'teamOneScore')::integer,
+      team_one_coach = details->>'teamOneCoach',
+      team_two_name = details->>'teamTwoName', team_two_score = (details->>'teamTwoScore')::integer,
+      team_two_coach = details->>'teamTwoCoach',
+      home_team_id = details->>'homeTeamId', confirmed_at = now()
+      where id = existing.id;
+  else
+    if p_replace is true then return 'missing'; end if;
+    insert into public.pvp_scores (
+      id, revision_id, guild_id, channel_id, reporter_id, season_year, week, team_one_id,
+      team_one_name, team_one_score, team_one_coach, team_two_id, team_two_name, team_two_score, team_two_coach, home_team_id
+    ) values (
+      draft.id, draft.id, draft.guild_id, draft.channel_id, draft.reporter_id, (details->>'year')::integer,
+      details->>'week', details->>'teamOneId', details->>'teamOneName', (details->>'teamOneScore')::integer, details->>'teamOneCoach',
+      details->>'teamTwoId', details->>'teamTwoName', (details->>'teamTwoScore')::integer, details->>'teamTwoCoach',
+      details->>'homeTeamId'
+    );
+  end if;
+  delete from public.pvp_score_drafts where id = draft.id;
+  return 'saved';
+end;
+$$;
+
+-- Delete the member's conversations, roasts, and captured messages together.
+create or replace function public.forget_member_memory(p_user_id text)
+returns void language plpgsql as $$
+begin
+  delete from public.bot_memories where user_id = p_user_id;
+  delete from public.discord_messages where author_id = p_user_id;
+  delete from public.pvp_score_drafts where reporter_id = p_user_id;
+  delete from public.coach_history_drafts where reporter_id = p_user_id;
+end;
+$$;
+
+-- Commissioner release reset; memory data is cleared in one transaction.
+create or replace function public.reset_bot_memory()
+returns void language plpgsql as $$
+begin
+  delete from public.bot_memories;
+  delete from public.discord_messages;
+  delete from public.reminder_stats;
+  delete from public.pvp_score_drafts;
+  delete from public.pvp_scores;
+  delete from public.coach_history_drafts;
+  delete from public.coach_history;
+end;
+$$;
+
+revoke all on function public.forget_member_memory(text) from public, anon, authenticated;
+revoke all on function public.reset_bot_memory() from public, anon, authenticated;
+revoke all on function public.confirm_pvp_score(text, text, boolean, text[], text) from public, anon, authenticated;
+revoke all on function public.confirm_coach_history(text, text, text[]) from public, anon, authenticated;
+grant execute on function public.forget_member_memory(text) to service_role;
+grant execute on function public.reset_bot_memory() to service_role;
+grant execute on function public.confirm_pvp_score(text, text, boolean, text[], text) to service_role;
+grant execute on function public.confirm_coach_history(text, text, text[]) to service_role;
+
 -- Row level security ----------------------------------------------------------
 -- The Discord bot talks to Supabase with the service role key, which bypasses
 -- RLS. Enabling RLS with no public policies keeps these tables private from the
@@ -223,3 +443,8 @@ alter table public.extracted_data enable row level security;
 alter table public.bot_state enable row level security;
 alter table public.reminder_stats enable row level security;
 alter table public.discord_messages enable row level security;
+alter table public.bot_memories enable row level security;
+alter table public.pvp_score_drafts enable row level security;
+alter table public.pvp_scores enable row level security;
+alter table public.coach_history enable row level security;
+alter table public.coach_history_drafts enable row level security;
