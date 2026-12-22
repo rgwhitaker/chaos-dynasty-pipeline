@@ -84,7 +84,7 @@ Then open `http://localhost:3000`.
 The core weekly coordination flow lives in `bot/`:
 
 - `bot/commands/` – slash commands built with `SlashCommandBuilder`:
-  - `/status` – show the current Dynasty API members, their API readiness, and linked Discord users. Results are paginated and refreshable.
+  - `/status` – show a card-style image of the current Dynasty API members, their readiness, and linked Discord users, with refresh and page controls.
   - `/newspaper [week]` – manually (re)generate and post the Weekly Newspaper. Restricted to commissioners. Defaults to the most recently completed week; pass `week` to target the current or any specific week.
   - `/register <user> <member>` – link a Discord user to a Dynasty API member. Restricted to commissioners; autocomplete searches the current API members.
   - `/edit-team <team> [name] [abbreviation]` – rename a team and/or change its abbreviation. Restricted to commissioners. The `team` option has autocomplete; provide at least one of `name`/`abbreviation`.
@@ -100,7 +100,7 @@ The core weekly coordination flow lives in `bot/`:
 - `bot/store/supabaseReadyStore.ts` – persistent season calendar and team storage backed by Supabase.
 - `lib/weekSchedule.ts` – the full ordered [season schedule](#season-schedule--deadlines) (week names + `isGameWeek` / `defaultDurationHours` metadata) plus deadline-calculation helpers shared by the store and commands.
 - `lib/supabase/service.ts` – service-role Supabase client used by the bot (server-side only).
-- `bot/ui/dynastyMembers.ts` – paginated status embeds containing the API member snapshot and Discord links.
+- `bot/ui/dynastyMembers.ts` and `bot/ui/dynastyStatusPoster.ts` – compose the paginated status message, text companion, and PNG roster poster.
 - `bot/config.ts` – reads league configuration from the environment.
 
 ### Configuration
@@ -188,12 +188,14 @@ the current Dynasty API member snapshot. It edits that message in place,
 reposting only if the stored message was deleted. `/status` shows the same data
 ephemerally.
 
-Each page shows the member's team and name, role, online state,
-`ready_to_advance`, `game_result`, opponent, recruiting hours, autopilot state,
-and any linked Discord user. Member IDs, team keys, and per-member capture lines
-are omitted for readability. The embed shows the API snapshot retrieval time,
-data version, and period metadata. Page buttons and **Refresh** operate directly
-on the API snapshot.
+Each page attaches a dark, card-style PNG roster poster showing the member's
+team and name, role, online state, `ready_to_advance`, `game_result`, opponent,
+recruiting hours, autopilot state, and linked Discord nickname. Supplied WebP
+team logos are rendered into the poster; nickname emojis remain available in
+the clickable Discord-mention text companion. Member IDs, team keys, and
+per-member capture lines are omitted for readability. The poster shows the API
+snapshot retrieval time, data version, and period metadata. Page buttons and
+**Refresh** operate directly on the API snapshot.
 
 The dashboard refreshes on startup, after member registration changes, and every
 five minutes. If the API is unavailable, the bot logs the error; it never

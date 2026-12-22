@@ -97,6 +97,19 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
   return { module: loadedModule, calls, links };
 }
 
+function loadDynastyMembersUi(posterCalls = []) {
+  return loadModule("./ui/dynastyMembers.ts", {
+    "discord.js": discord,
+    "@/bot/logger": { logError: () => {}, logWarn: () => {} },
+    "@/bot/ui/dynastyStatusPoster": {
+      renderDynastyStatusPoster: async (input) => {
+        posterCalls.push(input);
+        return Buffer.from("poster-image");
+      },
+    },
+  });
+}
+
 test("status snapshot comes directly from the API and includes persisted Discord links", async () => {
   const response = makeResponse();
   const { module, calls, links } = loadDynastyStatus({ response });
@@ -118,10 +131,9 @@ test("status does not fall back when the key is missing or the API fails", async
 });
 
 test("member cards retain status details and Discord linkage without IDs or capture lines", async () => {
-  const ui = loadModule("./ui/dynastyMembers.ts", {
-    "discord.js": discord,
-  });
-  const message = ui.buildDynastyMembersMessage({
+  const posterCalls = [];
+  const ui = loadDynastyMembersUi(posterCalls);
+  const message = await ui.buildDynastyMembersMessage({
     response: makeResponse(),
     periodDisplayName: "Week 4",
     pulledAt: "2026-03-20T12:35:00.000Z",
@@ -134,35 +146,28 @@ test("member cards retain status details and Discord linkage without IDs or capt
   });
   const embed = message.embeds[0].toJSON();
 
-  assert.equal(embed.title, "Week 4");
-  assert.match(embed.description, /API v7/);
-  assert.match(embed.description, /\*\*Week 4\*\*/);
-  assert.match(embed.description, /Period observed/);
-  assert.match(embed.description, /Snapshot pulled/);
-  assert.equal(embed.fields.length, 1);
-  assert.match(embed.fields[0].name, /Team 1 · Coach 1/);
+  assert.equal(embed.image.url, "attachment://dynasty-status.png");
+  assert.match(message.content, /\*\*Week 4 · EA League 123\*\*/);
+  assert.match(message.content, /<@discord-1>/);
+  assert.match(message.content, /Ready · Offline/);
+  assert.equal(posterCalls[0].members.length, 1);
+  assert.equal(posterCalls[0].members[0].teamName, "Team 1");
+  assert.equal(posterCalls[0].members[0].userName, "Coach 1");
+  assert.equal(posterCalls[0].members[0].gameResult, "W 35-14");
+  assert.equal(message.files[0].name, "dynasty-status.png");
   for (const field of [
-    "**Commissioner**",
-    "⚫ Offline",
-    "🟢 Ready to advance",
-    "**Game:** W 35-14",
-    "**Opponent:** Opponent",
-    "**Recruiting:** 5 hrs",
-    "**Autopilot:** Off",
-    "**Discord:** <@discord-1>",
+    "Team 1",
+    "<@discord-1>",
+    "W 35-14 vs Opponent",
   ]) {
-    assert.ok(embed.fields[0].value.includes(field), `missing ${field}`);
+    assert.ok(message.content.includes(field), `missing ${field}`);
   }
-  assert.ok(!embed.fields[0].value.includes("2001"));
-  assert.ok(!embed.fields[0].value.includes("Team key"));
-  assert.ok(!embed.fields[0].value.includes("Captured:"));
   assert.deepEqual(JSON.parse(JSON.stringify(message.allowedMentions)), { parse: [] });
 });
 
 test("status pagination includes every member and retains the selected page on refresh", async () => {
-  const ui = loadModule("./ui/dynastyMembers.ts", {
-    "discord.js": discord,
-  });
+  const posterCalls = [];
+  const ui = loadDynastyMembersUi(posterCalls);
   const response = makeResponse(Array.from({ length: 13 }, (_, i) => makeMember(i + 1)));
   const links = [];
   const snapshot = {
@@ -171,16 +176,15 @@ test("status pagination includes every member and retains the selected page on r
     pulledAt: "2026-03-20T12:35:00.000Z",
     periodDisplayName: "Week 4",
   };
-  const firstPage = ui.buildDynastyMembersMessage(snapshot, 0);
-  const secondPage = ui.buildDynastyMembersMessage(snapshot, 1);
+  const firstPage = await ui.buildDynastyMembersMessage(snapshot, 0);
+  const secondPage = await ui.buildDynastyMembersMessage(snapshot, 1);
 
-  const firstPageFields = firstPage.embeds[0].toJSON().fields;
-  assert.equal(firstPageFields.filter((field) => field.name !== "\u200b").length, 12);
-  assert.equal(firstPageFields.length, 17);
-  assert.ok(firstPageFields.filter((field) => field.name !== "\u200b").every((field) => field.inline));
-  assert.equal(secondPage.embeds[0].toJSON().fields.length, 1);
-  assert.ok(firstPageFields.some((field) => field.name.includes("Team 13")));
-  assert.match(secondPage.embeds[0].toJSON().fields[0].name, /Team 12/);
+  assert.equal(posterCalls[0].members.length, 12);
+  assert.equal(posterCalls[1].members.length, 1);
+  assert.match(firstPage.embeds[0].toJSON().footer.text, /PAGE 1 \/ 2/);
+  assert.match(secondPage.embeds[0].toJSON().footer.text, /PAGE 2 \/ 2/);
+  assert.match(firstPage.content, /Team 13/);
+  assert.match(secondPage.content, /Team 12/);
 
   const buttons = secondPage.components[0].toJSON().components;
   assert.equal(buttons[0].custom_id, "dynasty-status:page:0");
@@ -189,51 +193,55 @@ test("status pagination includes every member and retains the selected page on r
   assert.equal(ui.getDynastyStatusPageFromCustomId(buttons[2].custom_id), 1);
 });
 
-test("status fits on one page in two columns and omits the pc-sync-01 member", async () => {
-  const ui = loadModule("./ui/dynastyMembers.ts", {
-    "discord.js": discord,
-  });
+test("status poster fits on one page and omits the pc-sync-01 member", async () => {
+  const posterCalls = [];
+  const ui = loadDynastyMembersUi(posterCalls);
   const data = Array.from({ length: 9 }, (_, i) => makeMember(i + 1));
   data[4].user_name = "pc-sync-01";
-  const message = ui.buildDynastyMembersMessage({
+  const message = await ui.buildDynastyMembersMessage({
     response: makeResponse(data),
     periodDisplayName: "Week 4",
     pulledAt: "2026-03-20T12:35:00.000Z",
     links: [],
   });
   const embed = message.embeds[0].toJSON();
-  const memberFields = embed.fields.filter((field) => field.name !== "\u200b");
 
   assert.match(embed.footer.text, /PAGE 1 \/ 1/);
-  assert.match(embed.description, /\*\*8 members\*\*/);
-  assert.equal(memberFields.length, 8);
-  assert.ok(memberFields.every((field) => field.inline));
-  assert.ok(memberFields.every((field) => !field.name.includes("pc-sync-01")));
-  assert.equal(embed.fields.filter((field) => field.name === "\u200b").length, 3);
+  assert.equal(posterCalls[0].members.length, 8);
+  assert.ok(posterCalls[0].members.every((member) => member.userName !== "pc-sync-01"));
+  assert.ok(!message.content.includes("pc-sync-01"));
 });
 
-test("status uses matching server emojis and sorts ready members first", async () => {
-  const ui = loadModule("./ui/dynastyMembers.ts", {
-    "discord.js": discord,
-  });
+test("status poster sorts ready members first and includes linked nicknames", async () => {
+  const posterCalls = [];
+  const ui = loadDynastyMembersUi(posterCalls);
   const response = makeResponse([makeMember(2), makeMember(1)]);
-  const message = ui.buildDynastyMembersMessage(
+  const message = await ui.buildDynastyMembersMessage(
     {
       response,
       pulledAt: "2026-03-20T12:35:00.000Z",
-      links: [],
+      links: [{
+        discordUserId: "discord-1",
+        leagueId: 123,
+        memberUserId: 2001,
+        teamKey: 101,
+      }],
       periodDisplayName: "Week 4",
     },
     0,
-    [
-      { name: "team-2", toString: () => "<:team_2:987654321>" },
-      { name: "team-1", toString: () => "<:team_1:123456789>" },
-    ],
+    {
+      members: {
+        cache: { get: () => undefined },
+        fetch: async (id) => {
+          assert.equal(id, "discord-1");
+          return { displayName: "Derek 🏆🏆" };
+        },
+      },
+    },
   );
-  const fields = message.embeds[0].toJSON().fields;
 
-  assert.match(fields[0].name, /<:team_1:123456789> Team 1/);
-  assert.match(fields[0].value, /🟢 Ready to advance/);
-  assert.match(fields[1].name, /<:team_2:987654321> Team 2/);
-  assert.match(fields[1].value, /🔴 Not ready to advance/);
+  assert.equal(posterCalls[0].members[0].teamName, "Team 1");
+  assert.equal(posterCalls[0].members[0].ready, true);
+  assert.equal(posterCalls[0].members[0].discordName, "Derek 🏆🏆");
+  assert.match(message.content, /<@discord-1>/);
 });

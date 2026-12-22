@@ -97,19 +97,19 @@ export async function handleDynastyStatusButton(
     } catch (error) {
       logError("Failed to synchronize the calendar from Dynasty API status", error);
     }
-    await interaction.editReply(
-      await buildDynastyMembersMessage(
-        snapshot,
-        page,
-        interaction.guild?.emojis.cache.values(),
-      ),
+    const message = await buildDynastyMembersMessage(
+      snapshot,
+      page,
+      interaction.guild ?? undefined,
     );
+    await interaction.editReply({ ...message, attachments: [] });
   } catch (error) {
     logError("Failed to refresh Dynasty member status data", error);
     await interaction.editReply({
       content: "Dynasty member status data is unavailable. No cached or self-reported status is being shown.",
       embeds: [],
       components: [],
+      attachments: [],
       allowedMentions: { parse: [] },
     });
   }

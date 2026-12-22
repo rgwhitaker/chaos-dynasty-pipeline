@@ -68,6 +68,7 @@ export async function updateStatusDashboard(
         content: "Dynasty member status data is unavailable. No cached or self-reported status is being shown.",
         embeds: [],
         components: [],
+        attachments: [],
         allowedMentions: { parse: [] },
       };
       if (existing) {
@@ -80,11 +81,11 @@ export async function updateStatusDashboard(
     }
 
     const page = existing ? getCurrentPage(existing) : 0;
-    const guildEmojis = "guild" in channel ? channel.guild.emojis.cache.values() : [];
-    const message = buildDynastyMembersMessage(snapshot, page, guildEmojis);
+    const guild = "guild" in channel ? channel.guild : undefined;
+    const message = await buildDynastyMembersMessage(snapshot, page, guild);
 
     if (existing) {
-      await existing.edit(message);
+      await existing.edit({ ...message, attachments: [] });
       return;
     }
 
