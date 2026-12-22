@@ -111,7 +111,7 @@ test("status does not fall back when the key is missing or the API fails", async
   await assert.rejects(unavailable.module.getDynastyMembersResponse(), /offline/);
 });
 
-test("member status includes every API field, Discord linkage, and capture time", async () => {
+test("member cards retain status details and Discord linkage without IDs or capture lines", async () => {
   const ui = loadModule("./ui/dynastyMembers.ts", {
     "discord.js": discord,
   });
@@ -134,8 +134,6 @@ test("member status includes every API field, Discord linkage, and capture time"
   assert.equal(embed.fields.length, 1);
   assert.match(embed.fields[0].name, /Team 1 · Coach 1/);
   for (const field of [
-    "`2001`",
-    "Team key `101`",
     "**Commissioner**",
     "⚫ Offline",
     "✅ Ready to advance",
@@ -143,11 +141,13 @@ test("member status includes every API field, Discord linkage, and capture time"
     "**Opponent:** Opponent",
     "**Recruiting:** 5 hrs",
     "**Autopilot:** Off",
-    "**Captured:** <t:1774010096:F>",
     "**Discord:** <@discord-1>",
   ]) {
     assert.ok(embed.fields[0].value.includes(field), `missing ${field}`);
   }
+  assert.ok(!embed.fields[0].value.includes("2001"));
+  assert.ok(!embed.fields[0].value.includes("Team key"));
+  assert.ok(!embed.fields[0].value.includes("Captured:"));
   assert.deepEqual(JSON.parse(JSON.stringify(message.allowedMentions)), { parse: [] });
 });
 
@@ -155,19 +155,44 @@ test("status pagination includes every member and retains the selected page on r
   const ui = loadModule("./ui/dynastyMembers.ts", {
     "discord.js": discord,
   });
-  const response = makeResponse(Array.from({ length: 9 }, (_, i) => makeMember(i + 1)));
+  const response = makeResponse(Array.from({ length: 13 }, (_, i) => makeMember(i + 1)));
   const links = [];
   const snapshot = { response, links, pulledAt: "2026-03-20T12:35:00.000Z" };
   const firstPage = ui.buildDynastyMembersMessage(snapshot, 0);
   const secondPage = ui.buildDynastyMembersMessage(snapshot, 1);
 
-  assert.equal(firstPage.embeds[0].toJSON().fields.length, 4);
-  assert.equal(secondPage.embeds[0].toJSON().fields.length, 4);
-  assert.match(secondPage.embeds[0].toJSON().fields[0].name, /Team 5/);
+  const firstPageFields = firstPage.embeds[0].toJSON().fields;
+  assert.equal(firstPageFields.filter((field) => field.name !== "\u200b").length, 12);
+  assert.equal(firstPageFields.length, 17);
+  assert.ok(firstPageFields.filter((field) => field.name !== "\u200b").every((field) => field.inline));
+  assert.equal(secondPage.embeds[0].toJSON().fields.length, 1);
+  assert.match(secondPage.embeds[0].toJSON().fields[0].name, /Team 13/);
 
   const buttons = secondPage.components[0].toJSON().components;
   assert.equal(buttons[0].custom_id, "dynasty-status:page:0");
   assert.equal(buttons[1].custom_id, "dynasty-status:page:2");
   assert.equal(buttons[2].custom_id, "dynasty-status:refresh:1");
   assert.equal(ui.getDynastyStatusPageFromCustomId(buttons[2].custom_id), 1);
+});
+
+test("status fits on one page in two columns and omits the pc-sync-01 member", async () => {
+  const ui = loadModule("./ui/dynastyMembers.ts", {
+    "discord.js": discord,
+  });
+  const data = Array.from({ length: 9 }, (_, i) => makeMember(i + 1));
+  data[4].user_name = "pc-sync-01";
+  const message = ui.buildDynastyMembersMessage({
+    response: makeResponse(data),
+    pulledAt: "2026-03-20T12:35:00.000Z",
+    links: [],
+  });
+  const embed = message.embeds[0].toJSON();
+  const memberFields = embed.fields.filter((field) => field.name !== "\u200b");
+
+  assert.match(embed.footer.text, /PAGE 1 \/ 1/);
+  assert.match(embed.description, /\*\*8 members\*\*/);
+  assert.equal(memberFields.length, 8);
+  assert.ok(memberFields.every((field) => field.inline));
+  assert.ok(memberFields.every((field) => !field.name.includes("pc-sync-01")));
+  assert.equal(embed.fields.filter((field) => field.name === "\u200b").length, 3);
 });

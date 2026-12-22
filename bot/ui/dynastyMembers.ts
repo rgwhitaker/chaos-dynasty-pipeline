@@ -8,8 +8,10 @@ import type { MessageMentionOptions } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 
-export const DYNASTY_STATUS_PAGE_SIZE = 4;
+export const DYNASTY_STATUS_PAGE_SIZE = 12;
 const BUTTON_PREFIX = "dynasty-status";
+const EXCLUDED_MEMBER_NAME = "pc-sync-01";
+const EMPTY_INLINE_FIELD = "\u200b";
 
 export interface DynastyMembersMessage {
   embeds: EmbedBuilder[];
@@ -38,14 +40,17 @@ function formatMember(
   const ready = member.ready_to_advance ? "✅ Ready" : "⏳ Not ready";
   const discord = discordUserId ? `<@${discordUserId}>` : "Not linked";
   const value = [
-    `🪪 \`${member.user_id}\` · Team key \`${member.team_key}\` · **${display(member.role)}**`,
+    `**${display(member.role)}**`,
     `${online}  ·  ${ready} to advance`,
     `🎮 **Game:** ${display(member.game_result)}  ·  **Opponent:** ${display(member.opponent)}`,
     `📊 **Recruiting:** ${member.recruiting_hours} hrs  ·  **Autopilot:** ${display(member.auto_pilot)}`,
-    `🕒 **Captured:** ${discordTime(member.captured_at, "F")} (${discordTime(member.captured_at, "R")})`,
     `🔗 **Discord:** ${discord}`,
   ].join("\n");
   return { name: name.slice(0, 256), value: value.slice(0, 1024) };
+}
+
+function isExcludedMember(member: MembersResponse["data"][number]): boolean {
+  return member.user_name.trim().toLowerCase() === EXCLUDED_MEMBER_NAME;
 }
 
 export function buildDynastyMembersMessage(
@@ -53,16 +58,17 @@ export function buildDynastyMembersMessage(
   requestedPage = 0,
 ): DynastyMembersMessage {
   const { response, links } = snapshot;
-  const pages = Math.max(1, Math.ceil(response.data.length / DYNASTY_STATUS_PAGE_SIZE));
+  const visibleMembers = response.data.filter((member) => !isExcludedMember(member));
+  const pages = Math.max(1, Math.ceil(visibleMembers.length / DYNASTY_STATUS_PAGE_SIZE));
   const page = Math.max(0, Math.min(requestedPage, pages - 1));
   const start = page * DYNASTY_STATUS_PAGE_SIZE;
-  const members = response.data.slice(start, start + DYNASTY_STATUS_PAGE_SIZE);
+  const members = visibleMembers.slice(start, start + DYNASTY_STATUS_PAGE_SIZE);
   const linkByMemberId = new Map(
     links.map((link) => [link.memberUserId, link.discordUserId]),
   );
   const description = [
     `🏟 **EA League \`${response.league_id}\`** · **Season ${response.period.season}** · ` +
-      `**Period #${response.period.id}** · **${response.data.length} members**`,
+      `**Period #${response.period.id}** · **${visibleMembers.length} members**`,
     `📡 **Snapshot pulled** ${discordTime(snapshot.pulledAt, "F")} ` +
       `(${discordTime(snapshot.pulledAt, "R")}) · **API v${response.data_version}**`,
     `🗓 **${display(response.period.season_text)}** · Period observed ` +
@@ -79,11 +85,17 @@ export function buildDynastyMembersMessage(
   if (members.length === 0) {
     embed.addFields({ name: "Members", value: "_No members were returned for this period._" });
   } else {
-    embed.addFields(
-      ...members.map((member) =>
-        formatMember(member, linkByMemberId.get(member.user_id)),
-      ),
-    );
+    const fields = members.flatMap((member, index) => {
+      const field = {
+        ...formatMember(member, linkByMemberId.get(member.user_id)),
+        inline: true,
+      };
+      if (index % 2 === 1 && index < members.length - 1) {
+        return [field, { name: EMPTY_INLINE_FIELD, value: EMPTY_INLINE_FIELD, inline: true }];
+      }
+      return [field];
+    });
+    embed.addFields(...fields);
   }
 
   const controls: ButtonBuilder[] = [];
