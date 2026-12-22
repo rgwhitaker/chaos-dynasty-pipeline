@@ -6,7 +6,7 @@ import vm from "node:vm";
 import * as discord from "discord.js";
 import ts from "typescript";
 
-function loadModule(path, dependencies) {
+function loadModule(path, dependencies, globals = {}) {
   const source = readFileSync(new URL(path, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -16,7 +16,7 @@ function loadModule(path, dependencies) {
     if (name in dependencies) return dependencies[name];
     throw new Error(`Unexpected dependency: ${name}`);
   };
-  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console, setTimeout, clearTimeout })(exports, load);
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console, setTimeout, clearTimeout, ...globals })(exports, load);
   return exports;
 }
 
@@ -98,14 +98,11 @@ test("forget and release reset remove their specified stored data", async () => 
     id: "message", guildId: "guild", channelId: "10", authorId: "123",
     content: "hello", mentionedUserIds: [], createdAt: new Date().toISOString(),
   });
-  await store.incrementReminderCounts(["team"]);
   await memory.withMemoryLock(() => store.forgetMember("123"));
   assert.equal((await store.listMemories("guild", ["10"], "2000-01-01", 10)).map((item) => item.id).join(","), "two");
   assert.equal((await store.listMessagesSince("2000-01-01", 10, "guild", ["10"])).length, 0);
-  assert.equal((await store.listReminderStats()).length, 1);
   await memory.withMemoryLock(() => store.resetMemory());
   assert.equal((await store.listMemories("guild", ["10"], "2000-01-01", 10)).length, 0);
-  assert.equal((await store.listReminderStats()).length, 0);
 });
 
 test("deletion waits for in-flight memory operations", async () => {
@@ -122,9 +119,9 @@ test("deletion waits for in-flight memory operations", async () => {
   assert.equal(events.join(","), "start,save,delete");
 });
 
-test("chat reuses attributed conversations and reminder counts only in approved channels", async () => {
+test("chat reuses attributed conversations without accessing reminder counts", async () => {
   const { store, memory } = fixture();
-  await store.incrementReminderCounts(["rutgers"]);
+  store.listReminderStats = async () => { throw new Error("Chat must not load reminder counts"); };
   const prompts = [];
   const systemPrompts = [];
   const score = { year: 2032, week: "Week 2", teamOneName: "Rutgers", teamOneScore: 38 };
@@ -177,7 +174,7 @@ test("chat reuses attributed conversations and reminder counts only in approved 
   await chat.handleBotMention(message("2", "20", "456", "What did Derek say about recruiting?"));
   assert.match(prompts[1], /I love recruiting/);
   assert.match(prompts[1], /Bot answer/);
-  assert.match(prompts[1], /"reminderCount":1/);
+  assert.doesNotMatch(prompts[1], /reminderCount|historical reminder counts/);
   assert.match(prompts[1], /"team":"Rutgers","owner":"Derek","userId":"123"/);
   assert.match(prompts[1], /"team":"Unknown","userId":"789"/);
   assert.match(prompts[1], /All accessible confirmed member-reported PvP results[\s\S]*"teamOneScore":38/);
@@ -219,10 +216,20 @@ test("chat reuses attributed conversations and reminder counts only in approved 
   assert.doesNotMatch(analysisInstructions, /do not calculate or guess totals|If a requested statistic isn't precomputed, say you cannot/);
 });
 
-test("roasts use shared conversations and only remember roasts actually posted", async () => {
+test("reminders use generic roasts only within the existing window and retain only posted lines", async () => {
   const { store, memory } = fixture();
   await store.saveMemory(record("prior", { userText: "I love recruiting" }));
-  let context;
+  const calls = [];
+  const now = Date.parse("2026-12-22T10:00:00Z");
+  let deadline = new Date(now + 13 * 3600000).toISOString();
+  const entries = [
+    { team: { id: "rutgers", name: "Rutgers", userId: "123" }, status: "NOT_READY" },
+    { team: { id: "iowa", name: "Iowa", userId: "456" }, status: "NOT_READY" },
+    { team: { id: "bye", name: "Bye", userId: "789" }, gameAssignment: "BYE", status: "NOT_READY" },
+    { team: { id: "ready-bye", name: "Ready Bye", userId: "987" }, gameAssignment: "BYE", status: "READY" },
+    { team: { id: "unlinked", name: "Unlinked" }, gameAssignment: "BYE", status: "NOT_READY" },
+  ];
+  class FakeDate extends Date { static now() { return now; } }
   let failRoastSend = false;
   const sentPayloads = [];
   const channel = {
@@ -243,64 +250,95 @@ test("roasts use shared conversations and only remember roasts actually posted",
     "@/bot/config": { getReminderChannelId: () => "10" },
     "@/bot/logger": { logBot: () => {}, logWarn: () => {}, logError: () => {} },
     "@/bot/memory": memory,
-    "@/bot/coachHistory": { loadCoachSeasons: async () => [{ year: 2032, assignments: [{ coach: "Derek", program: "Iowa" }] }] },
-    "@/bot/pvpScores": { loadAllPvpScores: async () => [{ teamOneScore: 38, year: 2032 }] },
-    "@/bot/pvpLedger": { summarizePvpScores: (entries) => ({ confirmedGames: entries.length }) },
     "@/bot/store/readyStore": {
       getReadyStore: () => ({ getReadySummary: async () => ({
         weekNumber: 3,
         weekName: "Week 2",
-        deadline: new Date(Date.now() + 3600000).toISOString(),
-        entries: [{ team: { id: "rutgers", name: "Rutgers", userId: "123" }, status: "NOT_READY" }],
+        isGameWeek: true,
+        deadline,
+        entries,
       }) }),
     },
-    "@/bot/store/roastStore": { getRoastStore: () => store },
     "@/bot/ui/readyMessage": readyUi,
     "@/bot/time": { MS_PER_HOUR: 3600000 },
     "@/lib/grok/roasts": {
-      generateRoasts: async (_targets, passedContext) => {
-        context = passedContext;
-        return new Map([["123", "A silly roast"]]);
+      generateRoasts: async (...args) => {
+        calls.push(args);
+        if (calls.length === 4) throw new Error("model unavailable");
+        return [calls.length === 2 ? "A failed line" : `Generic line ${calls.length}`];
       },
-      mentionTermsFor: () => undefined,
-      messageMentionsName: () => false,
-      ownerNameFor: () => "Derek",
     },
-  });
-  assert.equal(await reminders.sendNotReadyReminder({}), 1);
-  assert.match(sentPayloads[0].content, /Press \*\*Mark Ready\*\*/);
-  const button = sentPayloads[0].components[0].toJSON().components[0];
+  }, { Date: FakeDate });
+  assert.equal(await reminders.sendNotReadyReminder({}), 3);
+  assert.equal(calls.length, 0);
+  assert.doesNotMatch(sentPayloads[0].content, /Roast corner/);
+  deadline = new Date(now + 12 * 3600000 + 1).toISOString();
+  assert.equal(await reminders.sendNotReadyReminder({}), 3);
+  assert.equal(calls.length, 0);
+  deadline = new Date(now + 12 * 3600000).toISOString();
+  assert.equal(await reminders.sendNotReadyReminder({}), 3);
+  assert.match(sentPayloads[2].content, /Press \*\*Mark Ready\*\*/);
+  const button = sentPayloads[2].components[0].toJSON().components[0];
   assert.equal(button.label, "Mark Ready");
   assert.match(button.custom_id, /^reminder-ready:[a-f0-9]{20}$/);
-  assert.match(context.sharedMemory, /I love recruiting/);
-  assert.match(context.reportedScores, /"teamOneScore":38/);
-  assert.match(context.coachHistory, /"coach":"Derek","program":"Iowa"/);
-  let stored = await store.listMemories("guild", ["10"], "2000-01-01", 10);
-  assert.ok(stored.some((item) => item.kind === "roast" && item.botText === "A silly roast"));
+  assert.equal(calls[0][0], 3);
+  assert.equal(calls[0][1].length, 0);
+  assert.match(sentPayloads[2].content, /Generic line 1/);
+  assert.equal((sentPayloads[2].content.match(/<@123>/g) ?? []).length, 1);
+  assert.equal((sentPayloads[2].content.match(/<@456>/g) ?? []).length, 1);
+  assert.equal((sentPayloads[2].content.match(/<@789>/g) ?? []).length, 1);
+  assert.doesNotMatch(sentPayloads[2].content, /<@987>/);
+  assert.equal(sentPayloads[2].allowedMentions.users.join(","), "123,456,789");
   failRoastSend = true;
+  assert.equal(await reminders.sendNotReadyReminder({}), 3);
+  assert.equal(calls[1][1].join(","), "Generic line 1");
+  assert.doesNotMatch(sentPayloads[4].content, /Roast corner/);
+  failRoastSend = false;
+  assert.equal(await reminders.sendNotReadyReminder({}), 3);
+  assert.equal(calls[2][1].join(","), "Generic line 1");
+  const stored = await store.listMemories("guild", ["10"], "2000-01-01", 10);
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].id, "prior");
+  assert.equal(await reminders.sendNotReadyReminder({}), 3);
+  assert.equal(calls.length, 4);
+  assert.doesNotMatch(sentPayloads.at(-1).content, /Roast corner/);
+  deadline = new Date(now).toISOString();
+  assert.equal(await reminders.sendNotReadyReminder({}), 3);
+  assert.equal(calls.length, 4);
+  deadline = undefined;
+  assert.equal(await reminders.sendNotReadyReminder({}), 3);
+  assert.equal(calls.length, 4);
+  entries[0].status = "READY";
+  entries[1].status = "READY";
   assert.equal(await reminders.sendNotReadyReminder({}), 1);
-  assert.equal(sentPayloads[2].components[0].toJSON().components[0].label, "Mark Ready");
-  stored = await store.listMemories("guild", ["10"], "2000-01-01", 10);
-  assert.equal(stored.filter((item) => item.kind === "roast").length, 1);
+  assert.equal(sentPayloads.at(-1).allowedMentions.users.join(","), "789");
+  entries[2].status = "READY";
+  const sends = sentPayloads.length;
+  assert.equal(await reminders.sendNotReadyReminder({}), 0);
+  assert.equal(sentPayloads.length, sends);
 });
 
-test("roast generation supplies reported scores to Grok as optional context", async () => {
+test("roast generation sends no personal context and sanitizes generic responses", async () => {
   let prompt;
+  let system;
   const roasts = loadModule("../lib/grok/roasts.ts", {
     "@/lib/grok/client": {
-      generateNarrative: async (value) => {
+      generateNarrative: async (value, instructions) => {
         prompt = value;
-        return '{"roasts":[{"userId":"123","roast":"A silly roast"}]}';
+        system = instructions;
+        return '```json\n{"roasts":["A previously posted generic line","A silly line <@123>","a silly line","Another @everyone line","ignored"]}\n```';
       },
     },
   });
-  const result = await roasts.generateRoasts(
-    [{ userId: "123", teamName: "Iowa", reminderCount: 1, relativeRank: 0, totalReminders: 1 }],
-    { reportedScores: '{"teamOneScore":38}', coachHistory: '{"coach":"Derek","program":"Iowa"}' },
-  );
-  assert.match(prompt, /Optional confirmed member-reported PvP results[\s\S]*"teamOneScore":38/);
-  assert.match(prompt, /coach assignments by season[\s\S]*"coach":"Derek","program":"Iowa"/);
-  assert.equal(result.get("123"), "A silly roast");
+  const result = await roasts.generateRoasts(2, ["A previously posted generic line"]);
+  assert.equal(result.join("|"), "A silly line|Another everyone line");
+  assert.match(prompt, /previously posted generic line/);
+  assert.doesNotMatch(prompt, /Rutgers|Derek|123|reminderCount|teamOneScore/);
+  assert.match(system, /already have finished their game/);
+  assert.match(system, /forgotten to mark ready/);
+  assert.equal(roasts.parseRoasts('["First","Second"]', 2).join(","), "First,Second");
+  assert.equal(roasts.parseRoasts("{invalid}", 2).length, 0);
+  assert.equal(roasts.parseRoasts('{"roasts":["line"]}', 0).length, 0);
 });
 
 test("only the requester and a commissioner can confirm a full reset", async () => {

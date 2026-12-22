@@ -4,8 +4,8 @@ import { logError } from "@/bot/logger";
 import { getRoastStore } from "@/bot/store/roastStore";
 
 /**
- * Rolling log of recent guild chat, used as extra material for the not-ready
- * reminder roasts. Only messages seen live by the `messageCreate` listener are
+ * Rolling log of recent guild chat, used as context for bot conversations.
+ * Only messages seen live by the `messageCreate` listener are
  * captured in approved memory channels — there is intentionally no historical backfill (Discord rate limits
  * and channel permissions make a bulk scrape impractical). Bot messages and
  * DMs are skipped, and rows older than {@link MESSAGE_RETENTION_DAYS} are

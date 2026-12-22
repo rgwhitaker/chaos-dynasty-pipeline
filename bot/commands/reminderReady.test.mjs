@@ -78,6 +78,16 @@ test("unlinked users and stale reminders cannot mark a team ready", async () => 
   assert.equal(await f.handleReminderReadyButton(f.interaction("123", "unrelated")), false);
 });
 
+test("a team on a bye can mark ready from a reminder", async () => {
+  const f = setup();
+  f.summary.isGameWeek = true;
+  f.summary.entries = [{ team: { id: "team-2" }, gameAssignment: "BYE", status: "NOT_READY" }];
+  const click = f.interaction("456");
+  await f.handleReminderReadyButton(click);
+  assert.deepEqual(f.calls.changes[0], { id: "team-2", status: "READY", actor: "456", expectedWeek: 3 });
+  assert.match(click.response.content, /ready/);
+});
+
 test("a week change between validation and writing is surfaced without marking the new week ready", async () => {
   const f = setup();
   const click = f.interaction();

@@ -126,7 +126,7 @@ The core weekly coordination flow lives in `bot/`:
 | `STATUS_CHANNEL_ID` | Channel for the persistent status dashboard | none |
 | `REMINDER_CHANNEL_ID` | Channel for the recurring "not ready" reminders (falls back to `ANNOUNCE_CHANNEL_ID`, then `STATUS_CHANNEL_ID`) | none |
 | `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log chat from approved memory channels (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
-| `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, roast, logged-chat, reported-score, and coach-history context with each other | none |
+| `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, legacy roast, logged-chat, reported-score, and coach-history context with each other | none |
 | `ANNOUNCE_CHANNEL_ID` | Channel for week and early-advance announcements; early-advance notifications fall back to `STATUS_CHANNEL_ID` | channel the advance was triggered from |
 
 When `NEXT_PUBLIC_SUPABASE_URL` **and** `SUPABASE_SERVICE_ROLE_KEY` are set,
@@ -190,8 +190,8 @@ readiness, so changing weeks automatically starts every team as NOT ready.
 **Optional early game-week advance**
 
 - Set every team's assignment with `/set-game`. Incomplete or absent schedules
-  retain the original deadline, normally 48 hours. Byes do not need to mark
-  ready; both members in a head-to-head game do.
+  retain the original deadline, normally 48 hours. Bye teams should still mark
+  ready, but do not block early advance; both members in a head-to-head game do.
 - When every scheduled player is ready, the league is notified of the earlier
   advance time: 24 hours after the week started, or immediately if that time
   has passed. A manually set deadline earlier than this is never extended.
@@ -235,8 +235,8 @@ gateway connection is ready):
   the window. A sent `/remind` updates `last_reminder_at`, so the next automatic
   reminder is pushed out a full 12 hours.
 - It never spams: if every linked team is already ready, the reminder is skipped
-  entirely, and only not-ready owners without a bye are pinged (via scoped
-  `allowedMentions`).
+  entirely. All linked, not-ready owners are pinged (including teams on a bye)
+  via scoped `allowedMentions`.
 - Each reminder includes a **Mark Ready** button. It marks the clicking user's
   linked team ready, updates the dashboard, and confirms privately without
   changing the shared reminder. Buttons from an earlier cycle are rejected.
@@ -312,10 +312,10 @@ reminders are skipped (a warning is logged) — everything else works as before.
 
 Mention the bot in a public server channel to chat with the Chaos Commissioner,
 a helpful, playful college football analyst. It knows the configured owner/team
-roster, uses owner nicknames when discussing members, knows current readiness and
-recorded reminder counts, and can respond to playful follow-ups with friendly banter.
+roster, uses owner nicknames when discussing members, knows current readiness,
+and can respond to playful follow-ups with friendly banter.
 It is instructed to use context that helps answer the question, rather than bringing
-up unrelated readiness or reminder history in matchup predictions.
+up unrelated readiness in matchup predictions.
 Set `XAI_API_KEY`,
 and ensure the bot can view and send messages
 in the channel. This does not require
@@ -326,19 +326,19 @@ that mention the app.
 
 Apply the [database migrations](#versioned-migrations--railway) before deploying;
 they create the private memory, score, and coach-history tables and their functions. Configure
-`DISCORD_MEMORY_CHANNEL_IDS` with comma-separated channel IDs. Chat and roasts in
+`DISCORD_MEMORY_CHANNEL_IDS` with comma-separated channel IDs. Chat in
 one approved channel can use bot conversations, posted roasts, and logged chat
 from **all** approved channels in the same guild. Only approve channels whose
 audiences are allowed to share their contents; do not include private channels
 unless that sharing is intended. Outside approved channels the bot does not
 save or retrieve shared memory. An empty list disables shared memory.
 
-Bot conversations and posted roasts are retained for up to 365 days and pruned
+Bot conversations and legacy posted roasts are retained for up to 365 days and pruned
 while memory is enabled (at startup and on scheduler ticks); relevant recent
 records are selected rather than the entire history being sent to Grok. They
 survive restarts with Supabase; the in-memory fallback does not. They are sent
-to xAI when selected as context. Reminder counts and readiness are also supplied
-to chat. Counts include older reminders recorded before the 12-hour window.
+to xAI when selected as context. Readiness is also supplied to chat; historical
+reminder counts are no longer used.
 
 Members can use `/forget-me` and confirm privately to delete their own recorded
 bot conversations, roasts directed at them, and logged messages. This does not
@@ -387,9 +387,9 @@ can confirm or cancel the displayed result. If it conflicts with a recorded
 matchup, the bot shows both scores and requires a separate replacement
 confirmation. Pending reports expire after 24 hours.
 
-Confirmed member-reported results can be used as context for later chats and
-roasts in approved channels in the same guild, alongside season coach history,
-and may be sent to xAI for those responses. Chat and roasts receive the complete
+Confirmed member-reported results can be used as context for later chats in
+approved channels in the same guild, alongside season coach history,
+and may be sent to xAI for those responses. Chat receives the complete
 accessible score ledger and season coach history, with precomputed coach and
 head-to-head records; conversation and message history remain selective. Ask `rank each member by winning
 percentage`, `winning percentage for each team`, `wins and losses between Rob
@@ -412,21 +412,18 @@ updated schema, deploy and restart the bot.
 **NSFW reminder roasts**
 
 When `XAI_API_KEY` is set, reminders in the final 12 hours before a cycle deadline
-can append a "Roast corner" with a unique, vulgar Grok-written roast per not-ready
-owner (`lib/grok/roasts.ts`). Only reminders in this window increment that team's
-count in `reminder_stats`, and the prompt includes how often they've been reminded
-relative to the rest of the league. If Grok fails, times out, or returns nothing
-usable, the plain reminder is posted unchanged.
+can append a "Roast corner" with generic Grok-written banter (`lib/grok/roasts.ts`).
+The prompt contains no names, teams, user IDs, scores, chat, or reminder counts.
+Players may have finished their game and simply forgotten to mark ready. Normal
+reminder mentions and timing are unchanged. The bot keeps a short, unassociated
+in-memory list of successfully posted lines to discourage repetition; it resets on
+restart and does not record who was tagged. Existing reminder counts remain in the
+database for legacy reset cleanup but are no longer updated or used. If Grok fails,
+times out, or returns nothing usable, the plain reminder is posted unchanged.
 
 With `DISCORD_MESSAGE_LOGGING_ENABLED=true`, the bot also stores live non-bot guild
-messages from approved memory channels in `discord_messages` (30-day rolling window,
-auto-pruned) and feeds recent
-chat from approved memory channels involving the targets into the prompt as optional
-joke material or scene-setting, with authors and mentioned users distinguished.
-The roasts can use generic jokes
-when the chat has nothing suitable. There is **no historical backfill** —
-Discord rate limits and permissions make a bulk scrape impractical, so only messages
-sent while the bot is online are captured.
+messages from approved memory channels in `discord_messages` for chat context
+(30-day rolling window, auto-pruned). There is **no historical backfill**.
 
 ### Supabase setup
 

@@ -210,9 +210,8 @@ alter table public.bot_state
   add column if not exists early_advance_notice jsonb;
 
 -- Reminder stats --------------------------------------------------------------
--- One row per team counting how many recurring "not ready" reminders it has
--- been pinged in. Incremented for reminders in the final 12-hour roast window,
--- and used to rank teams against the rest of the league for the AI roasts.
+-- Legacy reminder counts retained for existing deployments and reset cleanup.
+-- The bot no longer records or uses these counts.
 create table if not exists public.reminder_stats (
   team_id          text primary key references public.teams (id) on delete cascade,
   reminder_count   integer not null default 0,

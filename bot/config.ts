@@ -113,7 +113,7 @@ export function isBotEnabled(): boolean {
 
 /**
  * Whether the bot should log recent approved-channel guild chat to
- * `discord_messages` (roast material for reminders). Opt-in because it requests the
+ * `discord_messages` (context for bot chat). Opt-in because it requests the
  * privileged Message Content intent, which must first be enabled in the Discord
  * Developer Portal — requesting it otherwise makes login fail.
  */

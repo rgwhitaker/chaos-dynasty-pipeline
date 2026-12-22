@@ -13,6 +13,7 @@ import {
   DASHBOARD_ADVANCE_BUTTON_IDS,
   DASHBOARD_BUTTON_IDS,
   formatDeadline,
+  formatReadyProgress,
 } from "@/bot/ui/readyMessage";
 
 const READY_EMOJI = "✅";
@@ -98,18 +99,9 @@ export async function buildStatusDashboardMessage(
 ): Promise<Pick<MessageCreateOptions, "embeds" | "content" | "components">> {
   const { EmbedBuilder } = await import(/* webpackIgnore: true */ "discord.js");
 
-  const byeEntries = summary.isGameWeek
-    ? summary.entries.filter((entry) => entry.gameAssignment === "BYE")
-    : [];
-  const activeEntries = summary.entries.filter((entry) => !byeEntries.includes(entry));
-  const readyEntries = activeEntries.filter((entry) => entry.status === "READY");
-  const notReadyEntries = activeEntries.filter((entry) => entry.status !== "READY");
-
-  const progress =
-    `${summary.readyCount}/${summary.requiredCount} ready` +
-    (summary.requiredCount !== summary.totalCount
-      ? ` (of ${summary.totalCount} teams)`
-      : "");
+  const readyEntries = summary.entries.filter((entry) => entry.status === "READY");
+  const notReadyEntries = summary.entries.filter((entry) => entry.status !== "READY");
+  const progress = formatReadyProgress(summary);
 
   const deadline = formatDeadline(summary.deadline);
 
@@ -134,9 +126,6 @@ export async function buildStatusDashboardMessage(
     })
     .setTimestamp(new Date());
 
-  if (byeEntries.length) {
-    embed.addFields(...formatTeamFields(byeEntries, "🏖️", summary, `Bye (${byeEntries.length})`));
-  }
   const row: ActionRowBuilder<ButtonBuilder> = await buildReadyButtonRow(
     DASHBOARD_BUTTON_IDS,
   );

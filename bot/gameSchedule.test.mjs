@@ -169,6 +169,7 @@ test("the dashboard splits large matchup lists into valid Discord fields", async
     DASHBOARD_ADVANCE_BUTTON_IDS: { advance: "advance" },
     DASHBOARD_BUTTON_IDS: {},
     formatDeadline: () => undefined,
+    formatReadyProgress: () => "25/25 ready",
   };
   const dashboard = load("./ui/statusDashboard.ts", {
     "discord.js": discord,
@@ -187,6 +188,34 @@ test("the dashboard splits large matchup lists into valid Discord fields", async
   assert.ok(fields.length > 4);
   assert.ok(fields.every((field) => field.value.length <= 1024));
   assert.ok(fields.some((field) => field.value.includes("Team 24")));
+});
+
+test("bye readiness is visible but does not block early advance", async () => {
+  const readyUi = load("./ui/readyMessage.ts", {
+    "node:crypto": crypto, "discord.js": discord, "@/bot/gameSchedule": game,
+  }, { Date });
+  const dashboard = load("./ui/statusDashboard.ts", {
+    "discord.js": discord, "@/bot/gameSchedule": game, "@/bot/ui/readyMessage": readyUi,
+  }, { Date });
+  const entries = [
+    { team: { id: "a", name: "Player" }, gameAssignment: "CPU", status: "READY" },
+    { team: { id: "b", name: "Bye Ready" }, gameAssignment: "BYE", status: "READY" },
+    { team: { id: "c", name: "Bye Waiting" }, gameAssignment: "BYE", status: "NOT_READY" },
+  ];
+  const summary = game.buildGameAwareSummary(week, entries, config);
+  assert.equal(summary.canAdvance, true);
+  assert.equal(summary.earlyAdvanceAt, "2026-01-02T00:00:00.000Z");
+  const fields = (await dashboard.buildStatusDashboardMessage(summary)).embeds[0].toJSON().fields;
+  assert.match(fields.find((field) => field.name === "✅ Ready (2)").value, /Bye Ready.*Bye/);
+  assert.match(fields.find((field) => field.name === "⛔ Not Ready (1)").value, /Bye Waiting.*Bye/);
+  assert.equal(fields.find((field) => field.name === "Progress").value, "1/1 ready (byes excluded)");
+  assert.match(readyUi.formatReadyLines(summary), /✅ .*Bye Ready.*Bye/);
+  assert.match(readyUi.formatReadyLines(summary), /⛔ .*Bye Waiting.*Bye/);
+  entries[2].status = "READY";
+  const updated = game.buildGameAwareSummary(week, entries, config);
+  const updatedFields = (await dashboard.buildStatusDashboardMessage(updated)).embeds[0].toJSON().fields;
+  assert.match(updatedFields.find((field) => field.name === "✅ Ready (3)").value, /Bye Waiting.*Bye/);
+  assert.equal(updatedFields.find((field) => field.name === "Progress").value, "1/1 ready (byes excluded)");
 });
 
 test("announces at readiness, pings only at 24 hours, restores, and re-notifies", async () => {

@@ -30,7 +30,7 @@ const CHAT_SYSTEM_PROMPT = [
   "First identify what the user is asking, using the relevant previous exchange to resolve follow-ups.",
   "Select context that helps answer that question or that the user asks about; ignore unrelated context.",
   "A person or team appearing in context does not by itself make every fact about them relevant.",
-  "League readiness and historical reminder counts may be useful for questions about readiness, reminders, or related banter,",
+  "League readiness may be useful for questions about readiness, reminders, or related banter,",
   "but do not bring them into unrelated answers or treat them as evidence of game ability, motivation, or likely outcomes.",
   "For a betting-line request, give an opinionated estimate grounded in relevant available game or matchup information;",
   "if the available evidence is limited, say so rather than inventing support for the line.",
@@ -48,7 +48,6 @@ const CHAT_SYSTEM_PROMPT = [
   "Do not refuse a statistic merely because it isn't precomputed. If required data is unavailable or the calculation cannot be completed reliably, explain the specific limitation without inventing a result.",
   "Never claim a game is missing from the database based on conversation memory or coach assignments.",
   "Confirmed season-specific coach history overrides the current roster for that season; never infer historical coaches from current teams.",
-  "Reminder counts are historical totals, including reminders from before the current 12-hour policy.",
   "For follow-up questions, use the relevant previous exchange instead of repeating your last answer.",
   "If the real reason someone was reminded isn't known, don't invent one as a fact.",
   "Instead, briefly admit you don't know, then offer a funny, clearly joking guess when the context invites it.",
@@ -135,9 +134,8 @@ export async function handleBotMention(message: Message): Promise<void> {
     try {
       const channelIds = approvedMemoryChannels(message.channelId);
       const store = getRoastStore();
-      const [summary, stats, messages] = await Promise.all([
+      const [summary, messages] = await Promise.all([
         getReadyStore().getReadySummary(),
-        store.listReminderStats(),
         channelIds.length
           ? store.listMessagesSince(
               new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString(),
@@ -174,11 +172,10 @@ export async function handleBotMention(message: Message): Promise<void> {
         loadAllPvpScores(message.guildId, message.channelId),
         loadCoachSeasons(message.guildId, message.channelId),
       ]);
-      const counts = new Map(stats.map((stat) => [stat.teamId, stat.reminderCount]));
       const userPrompt = [
         `Current speaker user ID: ${message.author.id}`,
         `Current week: ${summary.weekName}`,
-        "Current team readiness and historical reminder counts:",
+        "Current team readiness:",
         ...summary.entries.map((entry) => JSON.stringify({
           team: entry.team.name,
           owner: ownerNameFor({
@@ -187,7 +184,6 @@ export async function handleBotMention(message: Message): Promise<void> {
           }),
           userId: entry.team.userId,
           status: entry.status,
-          reminderCount: counts.get(entry.team.id) ?? 0,
         })),
         channelIds.length ? "All accessible confirmed member-reported PvP results (JSON):"
           : "PvP score history is unavailable in this channel; do not infer that the ledger is empty.",

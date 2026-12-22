@@ -107,15 +107,21 @@ export function formatReadyLines(summary: ReadySummary): string {
 
   return summary.entries
     .map((entry) => {
-      const emoji = summary.isGameWeek && entry.gameAssignment === "BYE"
-        ? "🏖️"
-        : entry.status === "READY" ? READY_EMOJI : NOT_READY_EMOJI;
+      const emoji = entry.status === "READY" ? READY_EMOJI : NOT_READY_EMOJI;
       const teamEmoji = entry.team.emoji ? `${entry.team.emoji} ` : "";
       const owner = entry.team.userId ? ` — <@${entry.team.userId}>` : " — _unlinked_";
       const game = summary.isGameWeek ? ` — ${gameAssignmentLabel(entry, summary.entries)}` : "";
       return `${emoji} ${teamEmoji}**${entry.team.name}**${owner}${game}`;
     })
     .join("\n");
+}
+
+export function formatReadyProgress(summary: ReadySummary): string {
+  const progress = `${summary.readyCount}/${summary.requiredCount} ready` +
+    (summary.requiredCount !== summary.totalCount ? ` (of ${summary.totalCount} teams)` : "");
+  return summary.isGameWeek && summary.entries.some((entry) => entry.gameAssignment === "BYE")
+    ? `${progress} (byes excluded)`
+    : progress;
 }
 
 /**
@@ -159,10 +165,7 @@ export async function buildReadyStatusMessage(
 ): Promise<Pick<InteractionReplyOptions, "embeds" | "components">> {
   const { EmbedBuilder } = await import(/* webpackIgnore: true */ "discord.js");
 
-  const progress = `${summary.readyCount}/${summary.requiredCount} ready` +
-    (summary.requiredCount !== summary.totalCount
-      ? ` (of ${summary.totalCount} teams)`
-      : "");
+  const progress = formatReadyProgress(summary);
 
   const embed: EmbedBuilder = new EmbedBuilder()
     .setTitle(`${summary.weekName} — Ready Check`)
