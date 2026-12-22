@@ -23,7 +23,7 @@ It combines:
 - `bot/start.ts` – bot startup entry point (config validation, login, graceful shutdown)
 - `bot/client.ts` – Discord client factory, command registration, gateway lifecycle logging
 - `bot/config.ts` / `bot/logger.ts` – env configuration/validation and structured logging
-- `bot/commands/` – slash command modules (`/ready`, `/status`, `/advance`, `/set-week`, `/remind`, `/newspaper`, `/register`, `/set-ready`, `/set-emoji`, `/edit-team`, `/unlink`, `/delete-team`, `/ping`, `/process-video`, `/process-screenshot`, `/sync-onedrive`, `/import-from-onedrive`)
+- `bot/commands/` – slash command modules (`/ready`, `/status`, `/advance`, `/set-week`, `/set-game`, `/remind`, `/newspaper`, `/register`, `/set-ready`, `/set-emoji`, `/edit-team`, `/unlink`, `/delete-team`, `/ping`, `/process-video`, `/process-screenshot`, `/sync-onedrive`, `/import-from-onedrive`)
 - `bot/store/` – ready-to-advance state store + weekly newspaper store + box score store + extracted-data store + bot-state store (Supabase-backed, with an in-memory fallback)
 - `bot/newspaper.ts` – Weekly Newspaper orchestration (generate → store → post)
 - `bot/boxScore.ts` – `/process-video` orchestration (download → frame extract → vision → store)
@@ -84,8 +84,9 @@ The core weekly coordination flow lives in `bot/`:
 - `bot/commands/` – slash commands built with `SlashCommandBuilder`:
   - `/ready [ready:true|false]` – mark **your** team ready (or not ready) for the current week. Only users linked to a team may use it.
   - `/status` – show the current week and which teams are ready / not ready.
-  - `/advance [deadline_hours]` – advance to the next week in the [season schedule](#season-schedule--deadlines). **Open to any user.** **Advancing no longer requires teams to be ready** — it always proceeds after a confirmation step, forcing the advance through so anyone can advance at any time. Automatically calculates the new week's deadline (48h for game weeks, 24h otherwise); pass `deadline_hours` to override it. On confirmation it posts a **public announcement that mass-tags the whole league** (the configured [league role](#configuration), or `@everyone`) in the [announce channel](#configuration) with the new week, its deadline, and when the next advance will happen (e.g. "advance again in ~48 hours"), and refreshes the [persistent status dashboard](#recurring-reminders--persistent-status-dashboard). When **every** team was already marked ready, it also sends a separate heads-up to the commissioners (via `DISCORD_COMMISSIONER_ROLE_ID`) so they know they can safely force the advance in-game. The Weekly Newspaper is **not** generated automatically — run `/newspaper` for that.
+  - `/advance [deadline_hours]` – advance to the next week in the [season schedule](#season-schedule--deadlines). **Open to any user.** Advancing always proceeds after confirmation, regardless of readiness. It sets the next deadline (48h for game weeks, 24h otherwise, unless overridden), announces the week, and refreshes the dashboard. The Weekly Newspaper is **not** generated automatically — run `/newspaper` for that.
   - `/set-week <week> [deadline_hours]` – jump the dynasty to any week in the schedule (e.g. skip ahead to `Bowl Week 1` or reset to `Preseason`). Restricted to commissioners. The `week` option has autocomplete over the full schedule; the deadline is recalculated from the target week's default duration unless `deadline_hours` overrides it.
+  - `/set-game <team> <opponent>` – set the current game week's assignment to **Bye**, **CPU**, or another registered team; choose **Clear assignment** to remove it. Restricted to commissioners. Member matchups are assigned reciprocally; clear an existing member matchup before assigning that opponent elsewhere. Changing a matchup resets readiness for affected teams. The **Manage Teams** panel links to this command.
   - `/remind` – send the not-ready reminder (roasts included) **right now** instead of waiting for the next scheduled 12h reminder. Restricted to commissioners. Skips silently when every linked team is ready; when a reminder is posted, the next automatic reminder is rescheduled a full interval out so the league isn't double-pinged.
   - `/newspaper [week]` – manually (re)generate and post the Weekly Newspaper. Restricted to commissioners. Defaults to the most recently completed week; pass `week` to target the current or any specific week.
   - `/register <user> <team>` – link a Discord user to a team, creating the team if it doesn't exist yet. Restricted to commissioners (configured role or Manage Server permission). The `team` option has autocomplete that searches existing teams by name or abbreviation.
@@ -113,9 +114,9 @@ The core weekly coordination flow lives in `bot/`:
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL (enables persistence) | none |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key used by the bot (server-side only) | none |
 | `LEAGUE_START_WEEK` | Schedule index a fresh dynasty starts on (0 = Preseason) | `0` |
-| `LEAGUE_ADVANCE_THRESHOLD` | Ready teams required to advance, or `ALL` | `ALL` |
+| `LEAGUE_ADVANCE_THRESHOLD` | Ready-team threshold for non-game weeks; early game-week eligibility always requires all scheduled players | `ALL` |
 | `LEAGUE_DYNASTY_ID` | Dynasty id the bot coordinates | `default` |
-| `DISCORD_COMMISSIONER_ROLE_ID` | Role pinged after an advance when everyone was ready, and as soon as every team is marked ready (`/advance` is open to any user) | Manage Server permission |
+| `DISCORD_COMMISSIONER_ROLE_ID` | Role pinged when a game week is ready for force advance after 24 hours; also pinged when all teams are ready during non-game weeks | none (Manage Server permission still permits commissioner commands) |
 | `DISCORD_LEAGUE_ROLE_ID` | Role mass-tagged in the public advance announcement | `@everyone` |
 | `DISCORD_TEAM_LINKS` | JSON linking Discord users to seeded teams (**in-memory fallback only**) | none |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (web app) | none |
@@ -126,12 +127,18 @@ The core weekly coordination flow lives in `bot/`:
 | `REMINDER_CHANNEL_ID` | Channel for the recurring "not ready" reminders (falls back to `ANNOUNCE_CHANNEL_ID`, then `STATUS_CHANNEL_ID`) | none |
 | `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log chat from approved memory channels (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
 | `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, roast, logged-chat, reported-score, and coach-history context with each other | none |
-| `ANNOUNCE_CHANNEL_ID` | Channel the public "week advanced" announcement (mass-tag) is posted to; also where commissioners are pinged when every team is ready (falls back to `STATUS_CHANNEL_ID` for that ping) | channel the advance was triggered from |
+| `ANNOUNCE_CHANNEL_ID` | Channel for week and early-advance announcements; early-advance notifications fall back to `STATUS_CHANNEL_ID` | channel the advance was triggered from |
 
 When `NEXT_PUBLIC_SUPABASE_URL` **and** `SUPABASE_SERVICE_ROLE_KEY` are set,
 `getReadyStore()` uses the persistent `SupabaseReadyStore`. Otherwise it falls
 back to the in-memory store (state resets on restart) so local development works
 with no external dependencies.
+
+Apply the [versioned database migrations](#versioned-migrations--railway)
+before deploying the bot. Existing weeks do not have a reliably recorded start
+time, so early advance remains disabled for the current cycle. The next
+`/advance` records a start time; alternatively, `/set-week` starts a new cycle
+immediately and resets that week's readiness and deadline.
 
 ### Season schedule & deadlines
 
@@ -180,6 +187,22 @@ readiness, so changing weeks automatically starts every team as NOT ready.
 - `/status`, `/ready`, and `/set-ready` all show the current week name and its
   deadline in the ready-check embed.
 
+**Optional early game-week advance**
+
+- Set every team's assignment with `/set-game`. Incomplete or absent schedules
+  retain the original deadline, normally 48 hours. Byes do not need to mark
+  ready; both members in a head-to-head game do.
+- When every scheduled player is ready, the league is notified of the earlier
+  advance time: 24 hours after the week started, or immediately if that time
+  has passed. A manually set deadline earlier than this is never extended.
+  Once 24 hours have elapsed, the bot pings `DISCORD_COMMISSIONER_ROLE_ID` to
+  force the advance in-game. It does not advance the game or run `/advance`.
+- If readiness or the schedule invalidates an announced early advance, the
+  original deadline is restored and announced. Game assignments reset with
+  each new cycle. The bot schedules a check at the 24-hour boundary, with
+  minute-by-minute and startup checks as a fallback; notification state persists
+  with Supabase.
+
 **Validation**
 
 - `/advance` refuses to move past the last week of the schedule (Offseason) and
@@ -212,7 +235,8 @@ gateway connection is ready):
   the window. A sent `/remind` updates `last_reminder_at`, so the next automatic
   reminder is pushed out a full 12 hours.
 - It never spams: if every linked team is already ready, the reminder is skipped
-  entirely, and only not-ready owners are pinged (via scoped `allowedMentions`).
+  entirely, and only not-ready owners without a bye are pinged (via scoped
+  `allowedMentions`).
 - Each reminder includes a **Mark Ready** button. It marks the clicking user's
   linked team ready, updates the dashboard, and confirms privately without
   changing the shared reminder. Buttons from an earlier cycle are rejected.
@@ -247,7 +271,7 @@ gateway connection is ready):
   abbreviation or name instead. The panel supports multiple pages and refreshes
   if the cycle or a team's readiness has changed since it was opened. Changes
   update the existing dashboard without posting a new readiness message; the
-  usual all-ready notification still applies.
+  panel also points commissioners to `/set-game` for matchup assignments.
 - A separate green **Advance Week** button gives everyone a one-click way
   to advance without typing `/advance`:
   - It is **open to everyone** — any member can click it to advance the week.
@@ -258,8 +282,7 @@ gateway connection is ready):
     week, recalculate the deadline, reset readiness, and refresh this dashboard).
     Advancing does **not** require any team to be ready. The clicker gets a short
     ephemeral receipt; the announcement itself is posted publicly in the announce
-    channel, mass-tagging the whole league, and — when everyone was already ready
-    — the commissioners get a separate heads-up.
+    channel, mass-tagging the whole league.
   - Like the other buttons, its handler is dispatched from the client's global
     interaction listener, so it survives bot restarts with no re-registration.
 - The message id is stored in `bot_state` (`status_message_id`), so the same
@@ -301,8 +324,8 @@ that mention the app.
 
 **Shared memory**
 
-Run the updated `supabase/schema.sql` in the Supabase SQL editor before deploying;
-it creates the private memory, score, and coach-history tables and their functions. Configure
+Apply the [database migrations](#versioned-migrations--railway) before deploying;
+they create the private memory, score, and coach-history tables and their functions. Configure
 `DISCORD_MEMORY_CHANNEL_IDS` with comma-separated channel IDs. Chat and roasts in
 one approved channel can use bot conversations, posted roasts, and logged chat
 from **all** approved channels in the same guild. Only approve channels whose
@@ -419,13 +442,10 @@ sent while the bot is online are captured.
    > The service role key bypasses row level security. Keep it server-side only —
    > never expose it to the browser or commit it.
 
-2. Create the tables. In the Supabase dashboard open **SQL Editor**, paste the
-   contents of [`supabase/schema.sql`](supabase/schema.sql), and run it. This
-   creates `teams`, `dynasty_state`, `week_states`, `team_ready_states`,
-   `newspapers`, `box_scores`, `bot_state`, `reminder_stats`, and
-   `discord_messages`, `bot_memories`, `pvp_score_drafts`, `pvp_scores`,
-   `coach_history_drafts`, and `coach_history`
-   (with RLS enabled).
+2. Create the tables by following [Versioned migrations & Railway](#versioned-migrations--railway).
+   On a new empty database, both migrations run normally. The existing
+   [`supabase/schema.sql`](supabase/schema.sql) is a schema reference, not the
+   deployment mechanism.
 
 3. Seed initial teams by running [`supabase/seed.sql`](supabase/seed.sql) the
    same way. It inserts starter teams and opens the dynasty on Preseason. To link
@@ -436,9 +456,87 @@ sent while the bot is online are captured.
    update public.teams set discord_user_id = 'YOUR_USER_ID' where id = 'team-thunder';
    ```
 
-Both files are idempotent, so they are safe to re-run.
+The seed inserts example teams. Review it before running it; production
+migrations do not automatically run seed data.
 
-The seed provides four demo teams: `team-thunder`, `team-reign`, `team-blitz`, `team-surge`.
+### Versioned migrations & Railway
+
+[`supabase/migrations/`](supabase/migrations/) contains ordered, immutable
+Supabase CLI migrations. `20261222000000_baseline.sql` snapshots the schema
+that existed before migration tracking; `20261222000001_game_week_schedule.sql`
+adds game-week scheduling. The baseline intentionally refuses to run on a
+database with existing application objects so it cannot overwrite live
+functions or silently assume its schema matches.
+
+**One-time setup for an existing production database (before merging):**
+
+1. Back up the database and compare its tables, columns, indexes, functions,
+   grants, and RLS settings with the baseline migration. Investigate and
+   reconcile any differences first; do not mark the baseline applied unless it
+   actually represents the production schema. The CLI's
+   `supabase db dump --schema public --remote=<project-ref>` can help inspect
+   the schema; keep any dump private. Check the existing migration history too.
+   If it contains versions not represented in this repository, stop and
+   reconcile that history instead of repairing it blindly.
+2. Install dependencies with `npm install`. Set `SUPABASE_PROJECT_REF` to the
+   target project's 20-letter reference and `SUPABASE_ACCESS_TOKEN` to a
+   suitably scoped Supabase access token in your local shell. Never commit or
+   paste the token into chat. In PowerShell, inspect the remote history:
+
+   ```powershell
+   npm.cmd exec -- supabase migration list "--remote=$env:SUPABASE_PROJECT_REF"
+   ```
+
+3. Only after verifying the baseline, record **only** that version as already
+   applied. This changes migration history, not the application schema:
+
+   ```powershell
+   npm.cmd exec -- supabase migration repair 20261222000000 --status applied --yes "--remote=$env:SUPABASE_PROJECT_REF"
+   npm.cmd run db:migrate -- --dry-run
+   npm.cmd run db:migrate
+   ```
+
+   Review the dry run first: for this rollout, the game-week migration should be
+   pending and the baseline should not. The migration is additive, so the old
+   bot can keep running while the database is upgraded. Do not repair the
+   game-week version as applied unless it really has been applied.
+4. Add `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` to the Railway
+   service's variables. Use a scoped token with the Supabase permissions needed
+   to access the project and apply database migrations; it is a server-side
+   secret, distinct from the service-role API key. The CLI uses a temporary
+   database login; no database URL needs to be passed on the command line.
+   Configure each Railway environment with its own intended Supabase project;
+   never give previews the production reference and token.
+5. Merge and let Railway deploy the new code. Then, before merging further
+   changes, set the service's **Pre-deploy Command** to `npm run db:migrate`
+   and redeploy once to verify it succeeds. This ordering avoids trying to run
+   a command that the currently deployed old revision does not yet contain.
+   Configure a reasonable pre-deploy timeout, for example 300 seconds.
+
+For a **new, empty database**, set the same project reference and access token,
+run `npm run db:migrate -- --dry-run`, confirm both migrations are pending, and
+then run `npm run db:migrate`. Do not repair the baseline on an empty database.
+
+After setup, Railway runs the command after the build and before starting the
+new deployment. A nonzero exit blocks deployment; inspect the deployment logs
+and fix the migration or credentials rather than bypassing the check. The
+command explicitly targets the configured project, skips vault changes, and
+does not run seed data. Migrations run in a separate pre-deploy container; its
+filesystem changes do not persist.
+
+For future schema changes, add a new timestamped migration with
+`npm exec -- supabase migration new <description>`, test it on a separate
+database, and commit it without modifying already-applied migrations. Update
+`schema.sql` as a reference. Use backward-compatible changes while the previous
+deployment is still running, and coordinate so only one service or operator
+pushes migrations to a database at a time. Never use `db reset` or
+`migration repair` as a routine production deployment step.
+
+To test the baseline and game-week migration without connecting to a server, set
+`TEST_POSTGRES_BIN` to a PostgreSQL installation's `bin` directory and run
+`node --test scripts/migrations.test.mjs`. The test creates and removes an
+isolated temporary database using PostgreSQL's single-user mode; without that
+variable, the test is skipped.
 
 ### Test the ready system locally
 
@@ -517,10 +615,8 @@ ready-check messages. Commissioners set it with `/set-emoji`:
 - **Removing an emoji:** run `/set-emoji` for the team and leave the `emoji`
   option empty.
 
-The `emoji` value is stored on the `teams` table (`emoji` column). Databases
-created before this feature are upgraded automatically when you re-run
-[`supabase/schema.sql`](supabase/schema.sql) (it adds the column with
-`alter table ... add column if not exists`).
+The `emoji` value is stored on the `teams` table (`emoji` column). The baseline
+migration includes this column.
 
 ### Weekly Newspaper
 

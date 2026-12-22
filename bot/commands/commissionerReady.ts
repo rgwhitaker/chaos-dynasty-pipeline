@@ -84,7 +84,7 @@ export function buildCommissionerReadyPanel(
     .setFooter({ text: `Page ${page + 1} of ${pages} · Red = not ready, green = ready` });
 
   return {
-    content: notice ?? "Select a team to toggle its readiness.",
+    content: notice ?? "Select a team to toggle readiness. Use `/set-game` to set its Bye, CPU, or member matchup.",
     embeds: [embed],
     components: rows,
     allowedMentions: { parse: [] },

@@ -15,6 +15,14 @@ export interface StatusMessageRef {
   messageId: string;
 }
 
+export interface EarlyAdvanceNotice {
+  cycle: string;
+  announced: boolean;
+  pinged: boolean;
+  announcedFor?: string;
+  shortened?: boolean;
+}
+
 /**
  * Storage contract for small pieces of bot runtime state that must survive
  * restarts: the id of the persistent status message and the last time the
@@ -51,6 +59,8 @@ export interface BotStateStore {
    * sent. Pass `null` to clear it (e.g. when a team un-readies again).
    */
   setAllReadyNotifiedWeek(weekNumber: number | null): Promise<void>;
+  getEarlyAdvanceNotice(): Promise<EarlyAdvanceNotice | undefined>;
+  setEarlyAdvanceNotice(notice: EarlyAdvanceNotice | null): Promise<void>;
 
   /**
    * The persisted Microsoft Graph delta link for the OneDrive monitor, if the
@@ -76,10 +86,11 @@ interface BotStateRow {
   last_reminder_at: string | null;
   all_ready_notified_week: number | null;
   onedrive_delta_link: string | null;
+  early_advance_notice: EarlyAdvanceNotice | null;
 }
 
 const BOT_STATE_COLUMNS =
-  "dynasty_id, status_channel_id, status_message_id, last_advance_at, last_reminder_at, all_ready_notified_week, onedrive_delta_link";
+  "dynasty_id, status_channel_id, status_message_id, last_advance_at, last_reminder_at, all_ready_notified_week, onedrive_delta_link, early_advance_notice";
 
 /**
  * In-memory bot-state store used when Supabase credentials are absent. State
@@ -92,6 +103,15 @@ export class InMemoryBotStateStore implements BotStateStore {
   private lastReminderAt?: string;
   private allReadyNotifiedWeek?: number;
   private onedriveDeltaLink?: string;
+  private earlyAdvanceNotice?: EarlyAdvanceNotice;
+
+  async getEarlyAdvanceNotice(): Promise<EarlyAdvanceNotice | undefined> {
+    return this.earlyAdvanceNotice ? { ...this.earlyAdvanceNotice } : undefined;
+  }
+
+  async setEarlyAdvanceNotice(notice: EarlyAdvanceNotice | null): Promise<void> {
+    this.earlyAdvanceNotice = notice ? { ...notice } : undefined;
+  }
 
   async getStatusMessageRef(): Promise<StatusMessageRef | undefined> {
     return this.statusMessageRef ? { ...this.statusMessageRef } : undefined;
@@ -178,10 +198,19 @@ export class SupabaseBotStateStore implements BotStateStore {
     if (!row?.status_channel_id || !row.status_message_id) {
       return undefined;
     }
+
     return {
       channelId: row.status_channel_id,
       messageId: row.status_message_id,
     };
+  }
+
+  async getEarlyAdvanceNotice(): Promise<EarlyAdvanceNotice | undefined> {
+    return (await this.fetchRow())?.early_advance_notice ?? undefined;
+  }
+
+  async setEarlyAdvanceNotice(notice: EarlyAdvanceNotice | null): Promise<void> {
+    await this.upsert({ early_advance_notice: notice });
   }
 
   async setStatusMessageRef(ref: StatusMessageRef): Promise<void> {

@@ -1,8 +1,10 @@
 import { SlashCommandBuilder } from "discord.js";
 import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
+import { notifyCommissionersIfEveryoneReady } from "@/bot/allReadyNotifier";
 import { getLeagueConfig } from "@/bot/config";
 import { isCommissioner } from "@/bot/permissions";
+import { updateStatusDashboard } from "@/bot/statusDashboard";
 import { getReadyStore } from "@/bot/store/readyStore";
 import { MAX_TEAM_NAME_LENGTH, normalizeTeamName } from "@/bot/store/teamNaming";
 
@@ -91,6 +93,10 @@ export const registerCommand: BotCommand = {
       }
 
       const linked = await store.linkTeamToDiscordUser(team.id, targetUser.id);
+      if (created) {
+        await notifyCommissionersIfEveryoneReady(interaction.client);
+        await updateStatusDashboard(interaction.client);
+      }
 
       const moved = existing ? ` (moved from **${existing.name}**)` : "";
       const createdNote = created ? " (new team created)" : "";

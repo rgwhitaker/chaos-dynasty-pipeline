@@ -235,7 +235,8 @@ async function sendNotReadyReminderLocked(client: Client): Promise<number> {
 
     // Only remind teams that are both not ready and linked to a user we can ping.
     const notReady = summary.entries.filter(
-      (entry) => entry.status !== "READY" && entry.team.userId,
+      (entry) => entry.status !== "READY" && entry.team.userId &&
+        (!summary.isGameWeek || entry.gameAssignment !== "BYE"),
     );
 
     if (notReady.length === 0) {

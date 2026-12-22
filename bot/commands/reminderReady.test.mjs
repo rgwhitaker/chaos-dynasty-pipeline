@@ -90,8 +90,10 @@ test("a week change between validation and writing is surfaced without marking t
 
 test("both ready stores reject an unexpected week before writing", async () => {
   const weeks = loadModule("../../lib/weekSchedule.ts", {});
+  const gameSchedule = loadModule("../gameSchedule.ts", { "@/bot/time": { MS_PER_HOUR: 3600000 } });
   const ready = loadModule("../store/readyStore.ts", {
     "@/bot/config": {},
+    "@/bot/gameSchedule": gameSchedule,
     "@/bot/store/supabaseReadyStore": {},
     "@/bot/store/teamNaming": {},
     "@/lib/supabase/service": {},
@@ -102,6 +104,7 @@ test("both ready stores reject an unexpected week before writing", async () => {
   assert.equal((await memory.getReadySummary()).entries[0].status, "NOT_READY");
 
   const supabase = loadModule("../store/supabaseReadyStore.ts", {
+    "@/bot/gameSchedule": gameSchedule,
     "@/bot/store/teamNaming": {},
     "@/lib/weekSchedule": weeks,
   });

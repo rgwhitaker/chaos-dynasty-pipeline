@@ -6,6 +6,7 @@ import type {
   InteractionReplyOptions,
 } from "discord.js";
 import type { ReadySummary } from "@/lib/types";
+import { gameAssignmentLabel } from "@/bot/gameSchedule";
 
 /** Custom ids for the ready-status buttons (namespaced by feature). */
 export const READY_BUTTON_IDS = {
@@ -45,12 +46,12 @@ export const COMMISSIONER_READY_BUTTON_ID = "status-dashboard:manage-ready";
 
 export const REMINDER_READY_BUTTON_PREFIX = "reminder-ready:";
 
-export function readyCycleId(summary: Pick<ReadySummary, "weekNumber" | "deadline">): string {
-  return createHash("sha256").update(`${summary.weekNumber}:${summary.deadline ?? ""}`).digest("hex").slice(0, 20);
+export function readyCycleId(summary: Pick<ReadySummary, "weekNumber" | "deadline" | "originalDeadline">): string {
+  return createHash("sha256").update(`${summary.weekNumber}:${summary.originalDeadline ?? summary.deadline ?? ""}`).digest("hex").slice(0, 20);
 }
 
 export async function buildReminderReadyButtonRow(
-  summary: Pick<ReadySummary, "weekNumber" | "deadline">,
+  summary: Pick<ReadySummary, "weekNumber" | "deadline" | "originalDeadline">,
 ): Promise<ActionRowBuilder<ButtonBuilder>> {
   const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = await import(
     /* webpackIgnore: true */ "discord.js"
@@ -106,10 +107,13 @@ export function formatReadyLines(summary: ReadySummary): string {
 
   return summary.entries
     .map((entry) => {
-      const emoji = entry.status === "READY" ? READY_EMOJI : NOT_READY_EMOJI;
+      const emoji = summary.isGameWeek && entry.gameAssignment === "BYE"
+        ? "🏖️"
+        : entry.status === "READY" ? READY_EMOJI : NOT_READY_EMOJI;
       const teamEmoji = entry.team.emoji ? `${entry.team.emoji} ` : "";
       const owner = entry.team.userId ? ` — <@${entry.team.userId}>` : " — _unlinked_";
-      return `${emoji} ${teamEmoji}**${entry.team.name}**${owner}`;
+      const game = summary.isGameWeek ? ` — ${gameAssignmentLabel(entry, summary.entries)}` : "";
+      return `${emoji} ${teamEmoji}**${entry.team.name}**${owner}${game}`;
     })
     .join("\n");
 }
@@ -167,8 +171,10 @@ export async function buildReadyStatusMessage(
     .setColor(summary.canAdvance ? 0x2ecc71 : 0xe67e22)
     .setFooter({
       text: summary.canAdvance
-        ? "Enough teams are ready — a commissioner can run /advance."
-        : "Waiting on more teams to mark ready.",
+        ? "All required teams are ready."
+        : summary.isGameWeek && !summary.gameScheduleComplete
+          ? "Early advance requires a game assignment for every team."
+          : "Waiting on more teams to mark ready.",
     })
     .setTimestamp(new Date());
 

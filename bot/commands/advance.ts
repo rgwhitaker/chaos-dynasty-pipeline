@@ -74,7 +74,7 @@ export async function buildAdvanceReplyPayload(
   // Announce, in plain language, when the next advance will happen.
   const nextAdvanceLine = formatNextAdvanceLine(result.deadline);
   const forcedLine = result.forced
-    ? "\n⚠️ Forced advance — not all teams were marked ready in the bot."
+    ? "\n⚠️ Forced advance — the bot's readiness requirements were not met."
     : "";
 
   return {
@@ -185,7 +185,7 @@ export async function postAdvanceAnnouncements(
 
     // When everyone was already ready, ping the commissioners separately so they
     // know they can force the advance in-game. Needs a role to tag.
-    if (result.everyoneReady && config.commissionerRoleId) {
+    if (result.everyoneReady && !result.previousIsGameWeek && config.commissionerRoleId) {
       await channel.send({
         content:
           `<@&${config.commissionerRoleId}> ✅ Every team is marked ready for ` +

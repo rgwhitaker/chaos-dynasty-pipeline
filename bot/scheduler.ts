@@ -1,4 +1,5 @@
 import type { Client } from "discord.js";
+import { notifyCommissionersIfEveryoneReady } from "@/bot/allReadyNotifier";
 import { logBot, logError } from "@/bot/logger";
 import { pruneExpiredMemories } from "@/bot/memory";
 import { sendNotReadyReminder } from "@/bot/reminders";
@@ -15,10 +16,12 @@ export const REMINDER_INTERVAL_MS = 12 * MS_PER_HOUR; // 12 hours
  * when the bot restarts, without busy-looping.
  */
 export const SCHEDULER_TICK_MS = 30 * MS_PER_MINUTE; // 30 minutes
+export const EARLY_ADVANCE_TICK_MS = MS_PER_MINUTE;
 
 const globalForScheduler = globalThis as typeof globalThis & {
   reminderSchedulerStarted?: boolean;
   reminderSchedulerTimer?: ReturnType<typeof setInterval>;
+  earlyAdvanceSchedulerTimer?: ReturnType<typeof setInterval>;
 };
 
 /**
@@ -113,6 +116,7 @@ export function startScheduler(client: Client): void {
   void pruneExpiredMemories().catch((error) =>
     logError("Initial bot memory pruning failed", error),
   );
+  void notifyCommissionersIfEveryoneReady(client);
 
   const timer = setInterval(() => {
     void pruneExpiredMemories().catch((error) =>
@@ -126,4 +130,9 @@ export function startScheduler(client: Client): void {
   // Don't keep the event loop alive solely for this timer.
   timer.unref?.();
   globalForScheduler.reminderSchedulerTimer = timer;
+  const earlyTimer = setInterval(() => {
+    void notifyCommissionersIfEveryoneReady(client);
+  }, EARLY_ADVANCE_TICK_MS);
+  earlyTimer.unref?.();
+  globalForScheduler.earlyAdvanceSchedulerTimer = earlyTimer;
 }
