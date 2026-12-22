@@ -43,6 +43,7 @@ export const DASHBOARD_ADVANCE_BUTTON_IDS = {
 
 /** Opens the private commissioner readiness panel from the dashboard. */
 export const COMMISSIONER_READY_BUTTON_ID = "status-dashboard:manage-ready";
+export const COMMISSIONER_GAMES_BUTTON_ID = "wg:open";
 
 export const REMINDER_READY_BUTTON_PREFIX = "reminder-ready:";
 

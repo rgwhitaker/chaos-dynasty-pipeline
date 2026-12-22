@@ -1,5 +1,5 @@
 import { getLeagueConfig } from "@/bot/config";
-import { assignGame, buildGameAwareSummary, type GameSchedule } from "@/bot/gameSchedule";
+import { assertGameScheduleSnapshot, assignGame, buildGameAwareSummary, type GameSchedule, type GameScheduleSnapshot } from "@/bot/gameSchedule";
 import { SupabaseReadyStore } from "@/bot/store/supabaseReadyStore";
 import {
   generateAbbreviation,
@@ -143,7 +143,7 @@ export interface ReadyStore {
   ): Promise<TeamReadyState>;
 
   /** Set or clear a team's game for the current game week. */
-  setGameAssignment(teamId: string, assignment: GameAssignment | null, expectedWeekNumber: number, expectedStartedAt?: string): Promise<void>;
+  setGameAssignment(teamId: string, assignment: GameAssignment | null, expectedWeekNumber: number, expectedStartedAt?: string, expectedSchedule?: GameScheduleSnapshot): Promise<void>;
 
   /** Aggregated readiness snapshot for the current week. */
   getReadySummary(): Promise<ReadySummary>;
@@ -492,11 +492,13 @@ export class InMemoryReadyStore implements ReadyStore {
     return buildGameAwareSummary(weekState, entries, this.config);
   }
 
-  async setGameAssignment(teamId: string, assignment: GameAssignment | null, expectedWeekNumber: number, expectedStartedAt?: string): Promise<void> {
+  async setGameAssignment(teamId: string, assignment: GameAssignment | null, expectedWeekNumber: number, expectedStartedAt?: string, expectedSchedule?: GameScheduleSnapshot): Promise<void> {
     if (expectedWeekNumber !== this.currentWeekIndex || expectedStartedAt !== this.startedAt || !this.buildWeekState().isGameWeek) {
       throw new Error("The current game week changed; refresh and try again.");
     }
-    const result = assignGame(this.gameSchedule, this.teams.map((team) => team.id), teamId, assignment);
+    const teamIds = this.teams.map((team) => team.id);
+    assertGameScheduleSnapshot(expectedSchedule, this.gameSchedule, teamIds);
+    const result = assignGame(this.gameSchedule, teamIds, teamId, assignment);
     this.gameSchedule = result.schedule;
     if (result.changedTeamIds.length) this.gameScheduleUpdatedAt = new Date().toISOString();
     for (const id of result.changedTeamIds) {

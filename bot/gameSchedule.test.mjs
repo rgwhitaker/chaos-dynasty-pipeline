@@ -100,7 +100,9 @@ test("in-memory game changes reset affected readiness and new cycles clear assig
   const firstReady = await store.setReadyStatus(a, "READY");
   assert.equal(firstReady.updatedAt, (await store.getReadySummary()).entries[0].updatedAt);
   await store.setReadyStatus(b, "READY");
+  const staleSchedule = game.gameScheduleSnapshot((await store.getReadySummary()).entries);
   await store.setGameAssignment(a, "CPU", initial.weekNumber, initial.startedAt);
+  await assert.rejects(() => store.setGameAssignment(a, "BYE", initial.weekNumber, initial.startedAt, staleSchedule), /schedule changed/i);
   const changed = await store.getReadySummary();
   assert.equal(changed.entries[0].status, "NOT_READY");
   assert.equal(changed.entries[1].status, "NOT_READY");
@@ -108,6 +110,25 @@ test("in-memory game changes reset affected readiness and new cycles clear assig
   await store.advanceWeek({ force: true });
   assert.equal((await store.getReadySummary()).entries[0].gameAssignment, undefined);
   await assert.rejects(() => store.setGameAssignment(a, "BYE", initial.weekNumber, initial.startedAt), /week changed/i);
+});
+
+test("Supabase rejects an outdated panel snapshot before writing", async () => {
+  const { SupabaseReadyStore } = load("./store/supabaseReadyStore.ts", {
+    "@/bot/gameSchedule": game, "@/bot/store/teamNaming": {}, "@/lib/weekSchedule": {},
+  });
+  let writes = 0;
+  const data = { current_week: 3, week_started_at: week.advancedAt, game_schedule: { a: "CPU" } };
+  const client = {
+    from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data, error: null }) }) }) }),
+    rpc: async () => { writes++; return { error: null }; },
+  };
+  const store = new SupabaseReadyStore({ dynastyId: "test" }, client);
+  store.getWeekState = async () => ({ ...week });
+  store.fetchTeamRows = async () => [{ id: "a" }, { id: "b" }];
+  await assert.rejects(() => store.setGameAssignment("b", "BYE", 3, week.advancedAt, { a: null, b: null }), /schedule changed/i);
+  assert.equal(writes, 0);
+  await store.setGameAssignment("b", "BYE", 3, week.advancedAt, { a: "CPU", b: null });
+  assert.equal(writes, 1);
 });
 
 test("the commissioner command accepts autocomplete selections and protects long team ids", async () => {
@@ -190,7 +211,7 @@ test("the dashboard splits large matchup lists into valid Discord fields", async
   assert.ok(fields.some((field) => field.value.includes("Team 24")));
 });
 
-test("bye readiness is visible but does not block early advance", async () => {
+test("bye teams show their readiness on the dashboard and status without blocking early advance", async () => {
   const readyUi = load("./ui/readyMessage.ts", {
     "node:crypto": crypto, "discord.js": discord, "@/bot/gameSchedule": game,
   }, { Date });
@@ -206,11 +227,14 @@ test("bye readiness is visible but does not block early advance", async () => {
   assert.equal(summary.canAdvance, true);
   assert.equal(summary.earlyAdvanceAt, "2026-01-02T00:00:00.000Z");
   const fields = (await dashboard.buildStatusDashboardMessage(summary)).embeds[0].toJSON().fields;
-  assert.match(fields.find((field) => field.name === "✅ Ready (2)").value, /Bye Ready.*Bye/);
-  assert.match(fields.find((field) => field.name === "⛔ Not Ready (1)").value, /Bye Waiting.*Bye/);
+  const ready = fields.find((field) => field.name === "✅ Ready (2)");
+  const waiting = fields.find((field) => field.name === "⛔ Not Ready (1)");
+  assert.match(ready.value, /Bye Ready.*Bye/);
+  assert.match(waiting.value, /Bye Waiting.*Bye/);
   assert.equal(fields.find((field) => field.name === "Progress").value, "1/1 ready (byes excluded)");
-  assert.match(readyUi.formatReadyLines(summary), /✅ .*Bye Ready.*Bye/);
-  assert.match(readyUi.formatReadyLines(summary), /⛔ .*Bye Waiting.*Bye/);
+  const lines = readyUi.formatReadyLines(summary);
+  assert.match(lines, /✅ .*Bye Ready.*Bye/);
+  assert.match(lines, /⛔ .*Bye Waiting.*Bye/);
   entries[2].status = "READY";
   const updated = game.buildGameAwareSummary(week, entries, config);
   const updatedFields = (await dashboard.buildStatusDashboardMessage(updated)).embeds[0].toJSON().fields;

@@ -3,6 +3,7 @@ import type { BotCommand } from "@/bot/commands/types";
 import { notifyCommissionersIfEveryoneReady } from "@/bot/allReadyNotifier";
 import { advanceCommand } from "@/bot/commands/advance";
 export { handleCommissionerReadyButton } from "@/bot/commands/commissionerReady";
+export { handleCommissionerGamesButton } from "@/bot/commands/commissionerGames";
 export { handleReminderReadyButton } from "@/bot/commands/reminderReady";
 import { deleteTeamCommand } from "@/bot/commands/deleteTeam";
 import { editTeamCommand } from "@/bot/commands/editTeam";
