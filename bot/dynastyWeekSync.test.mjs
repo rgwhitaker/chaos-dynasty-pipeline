@@ -83,7 +83,13 @@ const snapshot = {
 
 test("API period labels map to the in-bot schedule without guessing unknown periods", () => {
   const { module } = loadWeekSync();
-  assert.equal(module.getWeekIndexFromApiPeriod(snapshot.response.period), 6);
+  assert.equal(module.getWeekIndexFromApiPeriod(snapshot.response.period), 5);
+  assert.equal(
+    module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Wk 1" }),
+    1,
+  );
+  assert.equal(module.getApiPeriodDisplayName({ season: 2027, season_text: "2027 Wk 1" }), "Week 0");
+  assert.equal(module.getApiPeriodDisplayName(snapshot.response.period), "Week 4");
   assert.equal(
     module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Offseason X" }),
     undefined,
@@ -96,12 +102,12 @@ test("first API period synchronizes the calendar silently", async () => {
       initialized: true,
       changed: false,
       previousWeekNumber: 0,
-      weekState: { weekName: "Week 5" },
+      weekState: { weekName: "Week 4" },
     },
   });
   await module.syncDynastyWeekFromSnapshot({}, snapshot);
 
-  assert.deepEqual(calls.sync, [{ periodKey: "123:2027:8", weekNumber: 6 }]);
+  assert.deepEqual(calls.sync, [{ periodKey: "123:2027:8", weekNumber: 5 }]);
   assert.equal(calls.sent.length, 0);
 });
 
@@ -110,15 +116,15 @@ test("a changed API period sends the configured league ping and deadline", async
     syncResult: {
       initialized: false,
       changed: true,
-      previousWeekNumber: 5,
-      weekState: { weekName: "Week 5", deadline: "2026-12-24T12:00:00Z" },
+      previousWeekNumber: 4,
+      weekState: { weekName: "Week 4", deadline: "2026-12-24T12:00:00Z" },
     },
   });
   await module.syncDynastyWeekFromSnapshot({}, snapshot);
 
   assert.equal(calls.sent.length, 1);
   assert.equal(calls.sent[0].content.split("\n")[0], "<@&league-role>");
-  assert.match(calls.sent[0].content, /Week 4 → 2027 Wk 5/);
+  assert.match(calls.sent[0].content, /Week 3 → Week 4/);
   assert.match(calls.sent[0].content, /Deadline: tomorrow/);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.sent[0].allowedMentions)), {
     roles: ["league-role"],

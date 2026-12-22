@@ -82,6 +82,8 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
       }),
     },
     "@/bot/dynastyWeekSync": {
+      getApiPeriodDisplayName: (period) =>
+        period.season_text === "2027 Wk 5" ? "Week 4" : period.season_text,
       syncDynastyWeekFromSnapshot: async () => {},
     },
     "@/bot/ui/dynastyMembers": {
@@ -102,6 +104,7 @@ test("status snapshot comes directly from the API and includes persisted Discord
 
   assert.equal(snapshot.response, response);
   assert.deepEqual(snapshot.links, links);
+  assert.equal(snapshot.periodDisplayName, "Week 4");
   assert.equal(calls[0].options.apiKey, "test-key");
   assert.equal(calls[1].query, undefined);
 });
@@ -120,6 +123,7 @@ test("member cards retain status details and Discord linkage without IDs or capt
   });
   const message = ui.buildDynastyMembersMessage({
     response: makeResponse(),
+    periodDisplayName: "Week 4",
     pulledAt: "2026-03-20T12:35:00.000Z",
     links: [{
       discordUserId: "discord-1",
@@ -130,8 +134,9 @@ test("member cards retain status details and Discord linkage without IDs or capt
   });
   const embed = message.embeds[0].toJSON();
 
+  assert.equal(embed.title, "Week 4");
   assert.match(embed.description, /API v7/);
-  assert.match(embed.description, /2027 Wk 5/);
+  assert.match(embed.description, /\*\*Week 4\*\*/);
   assert.match(embed.description, /Period observed/);
   assert.match(embed.description, /Snapshot pulled/);
   assert.equal(embed.fields.length, 1);
@@ -160,7 +165,12 @@ test("status pagination includes every member and retains the selected page on r
   });
   const response = makeResponse(Array.from({ length: 13 }, (_, i) => makeMember(i + 1)));
   const links = [];
-  const snapshot = { response, links, pulledAt: "2026-03-20T12:35:00.000Z" };
+  const snapshot = {
+    response,
+    links,
+    pulledAt: "2026-03-20T12:35:00.000Z",
+    periodDisplayName: "Week 4",
+  };
   const firstPage = ui.buildDynastyMembersMessage(snapshot, 0);
   const secondPage = ui.buildDynastyMembersMessage(snapshot, 1);
 
@@ -187,6 +197,7 @@ test("status fits on one page in two columns and omits the pc-sync-01 member", a
   data[4].user_name = "pc-sync-01";
   const message = ui.buildDynastyMembersMessage({
     response: makeResponse(data),
+    periodDisplayName: "Week 4",
     pulledAt: "2026-03-20T12:35:00.000Z",
     links: [],
   });
@@ -207,7 +218,12 @@ test("status uses matching server emojis and sorts ready members first", async (
   });
   const response = makeResponse([makeMember(2), makeMember(1)]);
   const message = ui.buildDynastyMembersMessage(
-    { response, pulledAt: "2026-03-20T12:35:00.000Z", links: [] },
+    {
+      response,
+      pulledAt: "2026-03-20T12:35:00.000Z",
+      links: [],
+      periodDisplayName: "Week 4",
+    },
     0,
     [
       { name: "team-2", toString: () => "<:team_2:987654321>" },

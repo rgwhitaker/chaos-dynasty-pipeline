@@ -9,8 +9,11 @@ const binDir = process.env.TEST_POSTGRES_BIN;
 const executable = (name) => path.join(binDir, process.platform === "win32" ? `${name}.exe` : name);
 const baseline = readFileSync(new URL("../supabase/migrations/20261222000000_baseline.sql", import.meta.url), "utf8");
 const gameWeek = readFileSync(new URL("../supabase/migrations/20261222000001_game_week_schedule.sql", import.meta.url), "utf8");
+const dynastyMemberLinks = readFileSync(new URL("../supabase/migrations/20261222000002_dynasty_member_links.sql", import.meta.url), "utf8");
+const apiWeekDetection = readFileSync(new URL("../supabase/migrations/20261222000003_api_week_detection.sql", import.meta.url), "utf8");
+const apiWeekIndexAlignment = readFileSync(new URL("../supabase/migrations/20261222000004_api_week_index_alignment.sql", import.meta.url), "utf8");
 
-test("baseline guards an existing database and game-week migration preserves data", { skip: !binDir }, () => {
+test("migrations preserve existing data and align the calendar with API week indices", { skip: !binDir }, () => {
   const root = mkdtempSync(path.join(process.env.TEST_MIGRATION_TMPDIR || tmpdir(), "chaos-migration-"));
   const data = path.join(root, "data");
   try {
@@ -74,6 +77,57 @@ test("baseline guards an existing database and game-week migration preserves dat
       select 'MIGRATION_TEST_PASSED';
     `);
     sql(`${gameWeek}\nselect 'MIGRATION_TEST_PASSED';`);
+    sql(`
+      ${dynastyMemberLinks}
+      ${apiWeekDetection}
+      ${apiWeekIndexAlignment}
+      do $test$
+      declare
+        sync_result record;
+      begin
+        select * into sync_result
+          from public.sync_dynasty_api_period(
+            'api-test', 'league:2027:8', 2,
+            '2026-12-24T12:00:00Z', '2026-12-22T12:00:00Z'
+          );
+        if not sync_result.initialized or sync_result.period_changed
+          or sync_result.current_week <> 2 then
+          raise exception 'first API sync was not initialized silently';
+        end if;
+
+        select * into sync_result
+          from public.sync_dynasty_api_period(
+            'api-test', 'league:2027:8', 1,
+            '2026-12-25T12:00:00Z', '2026-12-23T12:00:00Z'
+          );
+        if sync_result.initialized or sync_result.period_changed
+          or sync_result.current_week <> 1 then
+          raise exception 'same-period week-index correction changed or failed to update the period';
+        end if;
+
+        select * into sync_result
+          from public.sync_dynasty_api_period(
+            'api-test', 'league:2027:8', 1,
+            '2026-12-26T12:00:00Z', '2026-12-24T12:00:00Z'
+          );
+        if sync_result.period_changed
+          or sync_result.week_started_at <> '2026-12-23T12:00:00Z'::timestamptz then
+          raise exception 'unchanged API period reset its calendar state';
+        end if;
+
+        select * into sync_result
+          from public.sync_dynasty_api_period(
+            'api-test', 'league:2027:9', 2,
+            '2026-12-27T12:00:00Z', '2026-12-25T12:00:00Z'
+          );
+        if sync_result.initialized or not sync_result.period_changed
+          or sync_result.previous_week <> 1 or sync_result.current_week <> 2 then
+          raise exception 'changed API period did not report the week transition';
+        end if;
+      end;
+      $test$;
+      select 'MIGRATION_TEST_PASSED';
+    `);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -153,7 +153,8 @@ begin
   v_previous_period_key := current_state.api_period_key;
   v_previous_week := current_state.current_week;
 
-  if v_previous_period_key is not distinct from p_period_key then
+  if v_previous_period_key is not distinct from p_period_key
+    and current_state.current_week = p_week then
     return query select
       v_previous_period_key,
       v_previous_week,
@@ -193,7 +194,7 @@ begin
     v_previous_period_key,
     v_previous_week,
     v_previous_period_key is null,
-    v_previous_period_key is not null,
+    v_previous_period_key is not null and v_previous_period_key is distinct from p_period_key,
     current_state.dynasty_id,
     current_state.current_week,
     current_state.deadline,

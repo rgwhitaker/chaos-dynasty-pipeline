@@ -13,15 +13,27 @@ export function getWeekIndexFromApiPeriod(
   const yearPrefix = new RegExp(`^${period.season}\\s*[-:]?\\s*`, "i");
   const label = period.season_text
     .trim()
-    .replace(yearPrefix, "")
-    .replace(/\bwk\.?\s*(\d+)\b/i, "Week $1");
+    .replace(yearPrefix, "");
+  const numberedWeek = label.match(/^(?:wk\.?|week)\s*(\d+)$/i);
+  if (numberedWeek) {
+    const apiWeekNumber = Number(numberedWeek[1]);
+    // API period labels start at 1; the game's regular-season weeks start at 0.
+    const gameWeekNumber = Math.max(0, apiWeekNumber - 1);
+    const gameWeekIndex = findWeekIndexByName(`Week ${gameWeekNumber}`);
+    return gameWeekIndex >= 0 ? gameWeekIndex : undefined;
+  }
+
   const exactMatch = findWeekIndexByName(label);
   return exactMatch >= 0 ? exactMatch : undefined;
 }
 
+export function getApiPeriodDisplayName(period: MembersResponse["period"]): string {
+  const weekIndex = getWeekIndexFromApiPeriod(period);
+  return weekIndex === undefined ? period.season_text : getWeekName(weekIndex);
+}
+
 async function postWeekChangeAnnouncement(
   client: Client,
-  snapshot: { response: MembersResponse },
   previousWeekNumber: number,
   currentWeekName: string,
   deadline?: string,
@@ -49,8 +61,7 @@ async function postWeekChangeAnnouncement(
     await channel.send({
       content:
         `${mention}\n📢 Dynasty API detected a new week: **${getWeekName(previousWeekNumber)} → ` +
-        `${snapshot.response.period.season_text}**.\n` +
-        `The in-bot calendar is now **${currentWeekName}**.${deadlineLine}`,
+        `${currentWeekName}**.${deadlineLine}`,
       allowedMentions,
     });
   } catch (error) {
@@ -88,7 +99,6 @@ export async function syncDynastyWeekFromSnapshot(
   );
   await postWeekChangeAnnouncement(
     client,
-    snapshot,
     result.previousWeekNumber,
     result.weekState.weekName,
     result.weekState.deadline,

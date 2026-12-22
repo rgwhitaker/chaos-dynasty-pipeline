@@ -5,7 +5,10 @@ import { getDynastyApiKey } from "@/bot/config";
 import { logError } from "@/bot/logger";
 import type { DynastyMemberLink } from "@/bot/store/dynastyMemberLinks";
 import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
-import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
+import {
+  getApiPeriodDisplayName,
+  syncDynastyWeekFromSnapshot,
+} from "@/bot/dynastyWeekSync";
 import {
   buildDynastyMembersMessage,
   getDynastyStatusPageFromCustomId,
@@ -15,6 +18,7 @@ export interface DynastyStatusSnapshot {
   response: MembersResponse;
   links: DynastyMemberLink[];
   pulledAt: string;
+  periodDisplayName: string;
 }
 
 let apiClient: DynastyClient | undefined;
@@ -69,7 +73,12 @@ export async function getDynastyStatusSnapshot(options?: {
   const response = await getDynastyMembersResponse(options);
   const pulledAt = new Date().toISOString();
   const links = await getDynastyMemberLinkStore().listForLeague(response.league_id);
-  return { response, links, pulledAt };
+  return {
+    response,
+    links,
+    pulledAt,
+    periodDisplayName: getApiPeriodDisplayName(response.period),
+  };
 }
 
 export async function handleDynastyStatusButton(

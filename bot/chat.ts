@@ -178,7 +178,7 @@ export async function handleBotMention(message: Message): Promise<void> {
       );
       const userPrompt = [
         `Current speaker user ID: ${message.author.id}`,
-        `Dynasty API period: ${dynastySnapshot?.response.period.season_text ?? "unavailable"}`,
+        `Current in-game week (from Dynasty API): ${dynastySnapshot?.periodDisplayName ?? "unavailable"}`,
         "Current Dynasty API member data (JSON; captured_at is the in-game data timestamp):",
         ...(dynastySnapshot?.response.data.map((member) => JSON.stringify({
           ...member,

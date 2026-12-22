@@ -146,6 +146,7 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
           }],
         },
         links: [{ memberUserId: 2001, discordUserId: "123" }],
+        periodDisplayName: "Week 4",
       }),
     },
     "@/bot/logger": { logError: (...args) => { throw new Error(args.join(" ")); } },
@@ -192,7 +193,7 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
   assert.match(prompts[1], /I love recruiting/);
   assert.match(prompts[1], /Bot answer/);
   assert.doesNotMatch(prompts[1], /reminderCount|historical reminder counts/);
-  assert.match(prompts[1], /Dynasty API period: 2027 Wk 5/);
+  assert.match(prompts[1], /Current in-game week \(from Dynasty API\): Week 4/);
   assert.match(prompts[1], /"captured_at":"2026-03-20T12:34:56.000Z"/);
   assert.match(prompts[1], /"discord_user_id":"123"/);
   assert.doesNotMatch(prompts[1], /"status":"NOT_READY"/);

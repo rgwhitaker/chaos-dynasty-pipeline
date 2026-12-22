@@ -169,7 +169,8 @@ The full schedule, in order, is:
 The **current week and its deadline** are stored per dynasty in the
 `dynasty_state` table (Supabase) or in memory for local development. Every five
 minutes, the bot checks the Dynasty API period and maps its label to this
-schedule. The first successful sync initializes the calendar silently; later
+schedule. API labels `Wk 1` through `Wk 16` map to in-game `Week 0` through
+`Week 15`. The first successful sync initializes the calendar silently; later
 period changes update the calendar and announce the new week in
 `ANNOUNCE_CHANNEL_ID`, mentioning `DISCORD_LEAGUE_ROLE_ID` or `@everyone`.
 Deadlines use each schedule entry's default duration and render as native
@@ -339,9 +340,13 @@ migrations do not automatically run seed data.
 [`supabase/migrations/`](supabase/migrations/) contains ordered, immutable
 Supabase CLI migrations. `20261222000000_baseline.sql` snapshots the schema
 that existed before migration tracking; `20261222000001_game_week_schedule.sql`
-adds game-week scheduling. The baseline intentionally refuses to run on a
-database with existing application objects so it cannot overwrite live
-functions or silently assume its schema matches.
+adds game-week scheduling; `20261222000002_dynasty_member_links.sql` stores
+Discord-to-member links; `20261222000003_api_week_detection.sql` tracks API
+periods; and `20261222000004_api_week_index_alignment.sql` keeps the calendar
+aligned when API week labels map differently from a previously stored period.
+The baseline intentionally refuses to run on a database with existing
+application objects so it cannot overwrite live functions or silently assume
+its schema matches.
 
 **One-time setup for an existing production database (before merging):**
 
@@ -371,10 +376,11 @@ functions or silently assume its schema matches.
    npm.cmd run db:migrate
    ```
 
-   Review the dry run first: for this rollout, the game-week migration should be
-   pending and the baseline should not. The migration is additive, so the old
-   bot can keep running while the database is upgraded. Do not repair the
-   game-week version as applied unless it really has been applied.
+   Review the dry run first: the baseline should not be pending; later
+   migrations should be pending only if they have not already been applied.
+   These migrations are additive, so the old bot can keep running while the
+   database is upgraded. Do not repair a version as applied unless it really
+   has been applied.
 4. Add `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` to the Railway
    service's variables. Use a scoped token with the Supabase permissions needed
    to access the project and apply database migrations; it is a server-side
@@ -389,8 +395,9 @@ functions or silently assume its schema matches.
    Configure a reasonable pre-deploy timeout, for example 300 seconds.
 
 For a **new, empty database**, set the same project reference and access token,
-run `npm run db:migrate -- --dry-run`, confirm both migrations are pending, and
-then run `npm run db:migrate`. Do not repair the baseline on an empty database.
+run `npm run db:migrate -- --dry-run`, confirm all repository migrations are
+pending, and then run `npm run db:migrate`. Do not repair the baseline on an
+empty database.
 
 After setup, Railway runs the command after the build and before starting the
 new deployment. A nonzero exit blocks deployment; inspect the deployment logs

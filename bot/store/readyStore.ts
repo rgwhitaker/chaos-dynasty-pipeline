@@ -267,6 +267,14 @@ export class InMemoryReadyStore implements ReadyStore {
 
     const previousWeekNumber = this.currentWeekIndex;
     if (this.lastApiPeriodKey === periodKey) {
+      if (previousWeekNumber !== weekNumber) {
+        return {
+          initialized: false,
+          changed: false,
+          previousWeekNumber,
+          weekState: await this.setCurrentWeek(weekNumber),
+        };
+      }
       return {
         initialized: false,
         changed: false,

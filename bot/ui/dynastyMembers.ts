@@ -114,6 +114,7 @@ export function buildDynastyMembersMessage(
   const page = Math.max(0, Math.min(requestedPage, pages - 1));
   const start = page * DYNASTY_STATUS_PAGE_SIZE;
   const members = sortedMembers.slice(start, start + DYNASTY_STATUS_PAGE_SIZE);
+  const periodDisplayName = snapshot.periodDisplayName;
   const linkByMemberId = new Map(
     links.map((link) => [link.memberUserId, link.discordUserId]),
   );
@@ -122,13 +123,13 @@ export function buildDynastyMembersMessage(
       `**Period #${response.period.id}** · **${sortedMembers.length} members**`,
     `📡 **Snapshot pulled** ${discordTime(snapshot.pulledAt, "F")} ` +
       `(${discordTime(snapshot.pulledAt, "R")}) · **API v${response.data_version}**`,
-    `🗓 **${display(response.period.season_text)}** · Period observed ` +
+    `🗓 **${display(periodDisplayName)}** · Period observed ` +
       `${discordTime(response.period.first_seen_at, "F")} → ${discordTime(response.period.last_seen_at, "F")}`,
   ].join("\n");
 
   const embed = new EmbedBuilder()
     .setAuthor({ name: "DYNASTY · MEMBER STATUS" })
-    .setTitle(display(response.period.season_text, 180))
+    .setTitle(display(periodDisplayName, 180))
     .setDescription(description)
     .setColor(0x2563eb)
     .setFooter({ text: `PAGE ${page + 1} / ${pages} · LIVE DYNASTY API DATA` });
