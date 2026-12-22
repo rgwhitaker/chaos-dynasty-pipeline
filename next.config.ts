@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
     "fluent-ffmpeg",
     "ffmpeg-static",
     "ffprobe-static",
+    "fontkit",
   ],
 };
 
