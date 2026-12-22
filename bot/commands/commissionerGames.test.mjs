@@ -88,8 +88,12 @@ test("commissioners can repeatedly assign member games, CPU, byes, and clear fro
   fixture.setCommissioner(false);
   assert.equal((await fixture.click("wg:open")).denied.ephemeral, true);
   fixture.setCommissioner(true);
+  fixture.summary.entries[0].gameAssignment = "BYE";
+  fixture.summary.entries[1].gameAssignment = "BYE";
   let panel = (await fixture.click("wg:open")).payload;
   panel = (await fixture.click(button(panel, "Team 0"))).payload;
+  assert.ok(button(panel, "PvP / Member"));
+  panel = (await fixture.click(button(panel, "PvP / Member"))).payload;
   panel = (await fixture.click(button(panel, "Team 1"))).payload;
   assert.equal(fixture.summary.entries[0].gameAssignment, "team-1");
   assert.equal(fixture.summary.entries[1].gameAssignment, "team-0");
@@ -146,8 +150,10 @@ test("opponent conflicts remain editable and missing week start disables schedul
   fixture.summary.entries[2].gameAssignment = "team-1";
   let panel = (await fixture.click("wg:open")).payload;
   panel = (await fixture.click(button(panel, "Team 0"))).payload;
+  panel = (await fixture.click(button(panel, "PvP / Member"))).payload;
   panel = (await fixture.click(button(panel, "Team 1"))).payload;
   assert.match(panel.content, /already assigned/);
+  panel = (await fixture.click(button(panel, "Back to Game"))).payload;
   assert.ok(button(panel, "CPU"));
   assert.equal(fixture.calls.changes.length, 0);
 
@@ -168,7 +174,8 @@ test("large leagues can page through teams and opponents within Discord limits",
   assert.equal(panel.components.length, 5);
   panel = (await fixture.click(button(panel, "Next"))).payload;
   panel = (await fixture.click(button(panel, "Team 23"))).payload;
-  assert.equal(panel.components.length, 5);
+  panel = (await fixture.click(button(panel, "PvP / Member"))).payload;
+  assert.equal(panel.components.length, 4);
   assert.ok(buttons(panel).every((item) => item.custom_id.length <= 100));
   panel = (await fixture.click(button(panel, "Next"))).payload;
   panel = (await fixture.click(button(panel, "Next"))).payload;

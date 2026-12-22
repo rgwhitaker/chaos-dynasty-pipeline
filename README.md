@@ -86,7 +86,7 @@ The core weekly coordination flow lives in `bot/`:
   - `/status` – show the current week and which teams are ready / not ready.
   - `/advance [deadline_hours]` – advance to the next week in the [season schedule](#season-schedule--deadlines). **Open to any user.** Advancing always proceeds after confirmation, regardless of readiness. It sets the next deadline (48h for game weeks, 24h otherwise, unless overridden), announces the week, and refreshes the dashboard. The Weekly Newspaper is **not** generated automatically — run `/newspaper` for that.
   - `/set-week <week> [deadline_hours]` – jump the dynasty to any week in the schedule (e.g. skip ahead to `Bowl Week 1` or reset to `Preseason`). Restricted to commissioners. The `week` option has autocomplete over the full schedule; the deadline is recalculated from the target week's default duration unless `deadline_hours` overrides it.
-  - **Manage Teams → Manage Games** – privately set each team's **Bye**, **CPU**, or member matchup using buttons; changes save immediately and the panel stays open. Member matchups are reciprocal, and changing a matchup resets readiness for affected teams. Clear an existing member matchup before assigning that opponent elsewhere. Commissioners can also use `/set-game <team> <opponent>` for an individual assignment.
+  - **Manage Teams → Manage Games** – privately select a team, then choose **Bye**, **CPU**, or **PvP / Member** and its opponent using buttons; changes save immediately and the panel stays open. Member matchups are reciprocal, and changing a matchup resets readiness for affected teams. Clear an existing member matchup before assigning that opponent elsewhere. Commissioners can also use `/set-game <team> <opponent>` for an individual assignment.
   - `/remind` – send the not-ready reminder (roasts included) **right now** instead of waiting for the next scheduled 12h reminder. Restricted to commissioners. Skips silently when every linked team is ready; when a reminder is posted, the next automatic reminder is rescheduled a full interval out so the league isn't double-pinged.
   - `/newspaper [week]` – manually (re)generate and post the Weekly Newspaper. Restricted to commissioners. Defaults to the most recently completed week; pass `week` to target the current or any specific week.
   - `/register <user> <team>` – link a Discord user to a team, creating the team if it doesn't exist yet. Restricted to commissioners (configured role or Manage Server permission). The `team` option has autocomplete that searches existing teams by name or abbreviation.
@@ -191,8 +191,9 @@ readiness, so changing weeks automatically starts every team as NOT ready.
 
 - Set every team's assignment with **Manage Teams → Manage Games** or
   `/set-game`. Incomplete or absent schedules
-  retain the original deadline, normally 48 hours. Byes do not need to mark
-  ready; both members in a head-to-head game do.
+  retain the original deadline, normally 48 hours. Bye teams' readiness is still
+  displayed, but they do not need to mark ready for early advance; both members
+  in a head-to-head game do.
 - When every scheduled player is ready, the league is notified of the earlier
   advance time: 24 hours after the week started, or immediately if that time
   has passed. A manually set deadline earlier than this is never extended.
