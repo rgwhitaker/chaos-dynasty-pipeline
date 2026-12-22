@@ -3,7 +3,6 @@ import {
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
 } from "discord.js";
 import type { Guild, MessageMentionOptions } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
@@ -18,11 +17,10 @@ export const DYNASTY_STATUS_PAGE_SIZE = 12;
 const BUTTON_PREFIX = "dynasty-status";
 const EXCLUDED_MEMBER_NAME = "pc-sync-01";
 const POSTER_FILE_NAME = "dynasty-status.png";
-const MAX_COMPANION_LENGTH = 1900;
 
 export interface DynastyMembersMessage {
   content: string;
-  embeds: EmbedBuilder[];
+  embeds: [];
   components: ActionRowBuilder<ButtonBuilder>[];
   files: AttachmentBuilder[];
   allowedMentions: MessageMentionOptions;
@@ -96,38 +94,20 @@ function buildTextCompanion(
   snapshot: DynastyStatusSnapshot,
   members: MembersResponse["data"],
   linkByMemberId: Map<number, string>,
+  page: number,
+  pages: number,
 ): string {
   const header =
     `**${snapshot.periodDisplayName} · EA League ${snapshot.response.league_id}** · ` +
-    `Pulled ${discordTime(snapshot.pulledAt, "F")} · API v${snapshot.response.data_version}`;
-  const lines = [header];
-
-  for (const member of members) {
+    `Pulled ${discordTime(snapshot.pulledAt, "F")} · API v${snapshot.response.data_version} · ` +
+    `Page ${page + 1}/${pages}`;
+  const links = members.map((member) => {
     const discordUserId = linkByMemberId.get(member.user_id);
     const user = discordUserId ? `<@${discordUserId}>` : `${display(member.user_name, 32)} (not linked)`;
-    const readiness = member.ready_to_advance ? "Ready" : "Not ready";
-    const online = member.online ? "Online" : "Offline";
-    const game = member.opponent.trim().toLowerCase() === "bye"
-      ? "Bye"
-      : `${display(member.game_result, 18)} vs ${display(member.opponent, 24)}`;
-    const line = [
-      member.ready_to_advance ? "🟢" : "🔴",
-      `**${display(member.team_name, 32)}**`,
-      user,
-      `${readiness} · ${online}`,
-      `${display(member.recruiting_hours, 5)} hrs`,
-      `Autopilot ${display(member.auto_pilot, 12)}`,
-      game,
-    ].join(" · ");
+    return `**${display(member.team_name, 32)}** · ${user}`;
+  });
 
-    if (lines.join("\n").length + line.length + 1 > MAX_COMPANION_LENGTH) {
-      lines.push("Additional roster details are shown in the poster.");
-      break;
-    }
-    lines.push(line);
-  }
-
-  return lines.join("\n");
+  return `${header}\n${links.join("　·　")}`;
 }
 
 export async function buildDynastyMembersMessage(
@@ -175,11 +155,6 @@ export async function buildDynastyMembersMessage(
     name: POSTER_FILE_NAME,
     description: altText.slice(0, 1024),
   });
-  const embed = new EmbedBuilder()
-    .setAuthor({ name: "DYNASTY · MEMBER STATUS" })
-    .setImage(`attachment://${POSTER_FILE_NAME}`)
-    .setColor(0x171e26)
-    .setFooter({ text: `PAGE ${page + 1} / ${pages} · LIVE DYNASTY API DATA` });
 
   const controls: ButtonBuilder[] = [];
   if (pages > 1) {
@@ -204,8 +179,8 @@ export async function buildDynastyMembersMessage(
   );
 
   return {
-    content: buildTextCompanion(snapshot, members, linkByMemberId),
-    embeds: [embed],
+    content: buildTextCompanion(snapshot, members, linkByMemberId, page, pages),
+    embeds: [],
     components: [new ActionRowBuilder<ButtonBuilder>().addComponents(...controls)],
     files: [attachment],
     allowedMentions: { parse: [] },

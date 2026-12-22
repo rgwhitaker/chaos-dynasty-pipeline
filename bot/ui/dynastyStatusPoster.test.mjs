@@ -40,19 +40,34 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
     pulledAt: "2026-12-22T18:27:00.000Z",
     firstSeenAt: "2026-12-22T17:22:00.000Z",
     lastSeenAt: "2026-12-22T18:27:00.000Z",
-    members: [{
-      teamName: "Iowa",
-      userName: "Alonius38",
-      role: "User",
-      online: true,
-      ready: true,
-      gameResult: "",
-      opponent: "Bye",
-      recruitingHours: 0,
-      autoPilot: "Off",
-      discordName: "Albert 🏆",
-      linked: true,
-    }],
+    members: [
+      {
+        teamName: "Iowa",
+        userName: "Alonius38",
+        role: "User",
+        online: true,
+        ready: true,
+        gameResult: "",
+        opponent: "Bye",
+        recruitingHours: 0,
+        autoPilot: "Off",
+        discordName: "Albert 🏆",
+        linked: true,
+      },
+      {
+        teamName: "Stanford",
+        userName: "Dodgerblue2544",
+        role: "User",
+        online: false,
+        ready: true,
+        gameResult: "",
+        opponent: "Bye",
+        recruitingHours: 0,
+        autoPilot: "Off",
+        discordName: "afrog rice8113",
+        linked: true,
+      },
+    ],
   });
   const metadata = await sharp(image).metadata();
   const { data: pixels, info } = await sharp(image)
@@ -62,6 +77,7 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   assert.equal(metadata.format, "png");
   assert.equal(metadata.width, 1200);
   assert.ok(metadata.height >= 330);
+  assert.ok(metadata.height < 450, "two member cards share one poster row");
   assert.ok(image.length > 1000);
 
   let yellowLogoPixels = 0;

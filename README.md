@@ -188,11 +188,12 @@ the current Dynasty API member snapshot. It edits that message in place,
 reposting only if the stored message was deleted. `/status` shows the same data
 ephemerally.
 
-Each page attaches a dark, card-style PNG roster poster showing the member's
-team and name, role, online state, `ready_to_advance`, `game_result`, opponent,
-recruiting hours, autopilot state, and linked Discord nickname. Supplied WebP
-team logos are rendered into the poster; nickname emojis remain available in
-the clickable Discord-mention text companion. Member IDs, team keys, and
+Each page posts a dark, card-style PNG roster directly as an image attachment,
+with member cards arranged in two columns. It shows the member's team and name,
+role, online state, `ready_to_advance`, `game_result`, opponent, recruiting
+hours, autopilot state, and linked Discord nickname. Supplied WebP team logos
+are rendered into the poster; nickname emojis remain available in the compact,
+clickable team-and-Discord-link companion. Member IDs, team keys, and
 per-member capture lines are omitted for readability. The poster shows the API
 snapshot retrieval time, data version, and period metadata. Page buttons and
 **Refresh** operate directly on the API snapshot.

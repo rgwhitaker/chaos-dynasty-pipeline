@@ -130,7 +130,7 @@ test("status does not fall back when the key is missing or the API fails", async
   await assert.rejects(unavailable.module.getDynastyMembersResponse(), /offline/);
 });
 
-test("member cards retain status details and Discord linkage without IDs or capture lines", async () => {
+test("status message attaches the poster and keeps its Discord-link companion compact", async () => {
   const posterCalls = [];
   const ui = loadDynastyMembersUi(posterCalls);
   const message = await ui.buildDynastyMembersMessage({
@@ -144,24 +144,19 @@ test("member cards retain status details and Discord linkage without IDs or capt
       teamKey: 101,
     }],
   });
-  const embed = message.embeds[0].toJSON();
-
-  assert.equal(embed.image.url, "attachment://dynasty-status.png");
+  assert.equal(message.embeds.length, 0);
   assert.match(message.content, /\*\*Week 4 · EA League 123\*\*/);
   assert.match(message.content, /<@discord-1>/);
-  assert.match(message.content, /Ready · Offline/);
+  assert.match(message.content, /Page 1\/1/);
+  assert.ok(!message.content.includes("Ready"));
+  assert.ok(!message.content.includes("W 35-14"));
+  assert.ok(!message.content.includes("Autopilot"));
   assert.equal(posterCalls[0].members.length, 1);
   assert.equal(posterCalls[0].members[0].teamName, "Team 1");
   assert.equal(posterCalls[0].members[0].userName, "Coach 1");
   assert.equal(posterCalls[0].members[0].gameResult, "W 35-14");
   assert.equal(message.files[0].name, "dynasty-status.png");
-  for (const field of [
-    "Team 1",
-    "<@discord-1>",
-    "W 35-14 vs Opponent",
-  ]) {
-    assert.ok(message.content.includes(field), `missing ${field}`);
-  }
+  assert.match(message.content, /\*\*Team 1\*\* · <@discord-1>/);
   assert.deepEqual(JSON.parse(JSON.stringify(message.allowedMentions)), { parse: [] });
 });
 
@@ -181,8 +176,8 @@ test("status pagination includes every member and retains the selected page on r
 
   assert.equal(posterCalls[0].members.length, 12);
   assert.equal(posterCalls[1].members.length, 1);
-  assert.match(firstPage.embeds[0].toJSON().footer.text, /PAGE 1 \/ 2/);
-  assert.match(secondPage.embeds[0].toJSON().footer.text, /PAGE 2 \/ 2/);
+  assert.match(firstPage.content, /Page 1\/2/);
+  assert.match(secondPage.content, /Page 2\/2/);
   assert.match(firstPage.content, /Team 13/);
   assert.match(secondPage.content, /Team 12/);
 
@@ -204,9 +199,7 @@ test("status poster fits on one page and omits the pc-sync-01 member", async () 
     pulledAt: "2026-03-20T12:35:00.000Z",
     links: [],
   });
-  const embed = message.embeds[0].toJSON();
-
-  assert.match(embed.footer.text, /PAGE 1 \/ 1/);
+  assert.match(message.content, /Page 1\/1/);
   assert.equal(posterCalls[0].members.length, 8);
   assert.ok(posterCalls[0].members.every((member) => member.userName !== "pc-sync-01"));
   assert.ok(!message.content.includes("pc-sync-01"));

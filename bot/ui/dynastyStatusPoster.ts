@@ -4,8 +4,10 @@ import sharp from "sharp";
 
 const POSTER_WIDTH = 1200;
 const HEADER_HEIGHT = 178;
-const CARD_HEIGHT = 166;
+const CARD_WIDTH = 568;
+const CARD_HEIGHT = 178;
 const CARD_GAP = 14;
+const COLUMN_GAP = 16;
 const PAGE_PADDING = 28;
 const TEAM_LOGO_FILES: Record<string, string> = {
   florida: "florida-100.webp",
@@ -150,10 +152,11 @@ function renderCard(
   index: number,
   hasLogo: boolean,
 ): string {
-  const y = HEADER_HEIGHT + 8 + index * (CARD_HEIGHT + CARD_GAP);
+  const x = 24 + (index % 2) * (CARD_WIDTH + COLUMN_GAP);
+  const y = HEADER_HEIGHT + 8 + Math.floor(index / 2) * (CARD_HEIGHT + CARD_GAP);
   const logo = hasLogo
     ? ""
-    : `<rect x="44" y="${y + 40}" width="84" height="84" rx="14" fill="#26313d"/>${svgText(member.teamName.slice(0, 3).toUpperCase(), 86, y + 91, { size: 23, weight: 700, anchor: "middle" })}`;
+    : `<rect x="${x + 20}" y="${y + 50}" width="68" height="68" rx="14" fill="#26313d"/>${svgText(member.teamName.slice(0, 3).toUpperCase(), x + 54, y + 92, { size: 20, weight: 700, anchor: "middle" })}`;
   const isBye = member.opponent.trim().toLowerCase() === "bye";
   const gameResult = isBye ? "Bye" : cleanText(member.gameResult, 20);
   const opponent = isBye
@@ -162,76 +165,76 @@ function renderCard(
       ? `vs ${cleanText(member.opponent, 30)}`
       : "Opponent unavailable";
   const discordLabel = member.linked
-    ? `@${cleanPosterNickname(member.discordName ?? "Linked", 20)}`
+    ? `@${cleanPosterNickname(member.discordName ?? "Linked", 18)}`
     : "Not linked";
   const roleColor = member.role.toLowerCase() === "owner" ? "#713338" : "#303944";
 
   return [
-    `<rect x="24" y="${y}" width="1152" height="${CARD_HEIGHT}" rx="18" fill="#171e26" stroke="#303a46" stroke-width="2"/>`,
+    `<rect x="${x}" y="${y}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="18" fill="#171e26" stroke="#303a46" stroke-width="2"/>`,
     logo,
-    svgText(`${member.teamName} · ${member.userName}`, 154, y + 48, {
-      size: 25,
+    svgText(`${member.teamName} · ${member.userName}`, x + 106, y + 38, {
+      size: 21,
       weight: 700,
-      limit: 42,
+      limit: 35,
     }),
-    svgText(gameResult, 750, y + 47, {
-      size: 22,
-      color: getResultColor(gameResult),
-      weight: 700,
-      limit: 28,
-    }),
-    opponent
-      ? svgText(opponent, 750, y + 73, { size: 16, color: "#aeb7c2", limit: 34 })
-      : "",
-    `<rect x="154" y="${y + 79}" width="105" height="31" rx="8" fill="${roleColor}"/>`,
-    svgText(cleanText(member.role, 14), 206, y + 101, {
-      size: 15,
+    `<rect x="${x + 106}" y="${y + 50}" width="78" height="23" rx="7" fill="${roleColor}"/>`,
+    svgText(cleanText(member.role, 14), x + 145, y + 66, {
+      size: 13,
       weight: 600,
       anchor: "middle",
     }),
-    `<circle cx="293" cy="${y + 94}" r="7" fill="${member.online ? "#55c978" : "#9299a3"}"/>`,
-    svgText(member.online ? "Online" : "Offline", 308, y + 100, {
-      size: 17,
+    `<circle cx="${x + 203}" cy="${y + 62}" r="6" fill="${member.online ? "#55c978" : "#9299a3"}"/>`,
+    svgText(member.online ? "Online" : "Offline", x + 216, y + 68, {
+      size: 14,
       color: "#c5cbd2",
     }),
-    `<circle cx="293" cy="${y + 128}" r="7" fill="${member.ready ? "#55c978" : "#eb4248"}"/>`,
-    svgText(member.ready ? "Ready" : "Not ready", 308, y + 134, {
-      size: 17,
+    `<circle cx="${x + 315}" cy="${y + 62}" r="6" fill="${member.ready ? "#55c978" : "#eb4248"}"/>`,
+    svgText(member.ready ? "Ready" : "Not ready", x + 328, y + 68, {
+      size: 14,
       color: member.ready ? "#55c978" : "#f05252",
     }),
-    `<path d="M530 ${y + 81}v67 M710 ${y + 81}v67 M890 ${y + 81}v67" stroke="#46515e" stroke-width="2"/>`,
-    svgText("RECRUITING", 554, y + 101, {
-      size: 13,
+    svgText(gameResult, x + 106, y + 96, {
+      size: 17,
+      color: getResultColor(gameResult),
+      weight: 700,
+      limit: 20,
+    }),
+    opponent
+      ? svgText(opponent, x + 200, y + 96, { size: 14, color: "#aeb7c2", limit: 32 })
+      : "",
+    `<path d="M${x + 16} ${y + 111}h${CARD_WIDTH - 32} M${x + 176} ${y + 120}v46 M${x + 334} ${y + 120}v46" stroke="#46515e" stroke-width="2"/>`,
+    svgText("RECRUITING", x + 18, y + 135, {
+      size: 11,
       color: "#aeb7c2",
       weight: 600,
-      limit: 18,
     }),
-    svgText(`${member.recruitingHours} hrs`, 554, y + 133, {
-      size: 18,
+    svgText(`${member.recruitingHours} hrs`, x + 18, y + 158, {
+      size: 14,
       color: member.recruitingHours > 0 ? "#55c978" : "#e7ebf0",
       weight: 600,
     }),
-    svgText("AUTOPILOT", 734, y + 101, {
-      size: 13,
+    svgText("AUTOPILOT", x + 194, y + 135, {
+      size: 11,
       color: "#aeb7c2",
       weight: 600,
     }),
-    svgText(member.autoPilot, 734, y + 133, { size: 18, limit: 18 }),
-    svgText("DISCORD", 914, y + 101, {
-      size: 13,
+    svgText(member.autoPilot, x + 194, y + 158, { size: 14, limit: 18 }),
+    svgText("DISCORD", x + 352, y + 135, {
+      size: 11,
       color: "#aeb7c2",
       weight: 600,
     }),
-    svgText(discordLabel, 914, y + 133, { size: 17, limit: 25 }),
+    svgText(discordLabel, x + 352, y + 158, { size: 14, limit: 22 }),
   ].join("");
 }
 
 export async function renderDynastyStatusPoster(
   input: DynastyStatusPosterInput,
 ): Promise<Buffer> {
+  const rows = Math.ceil(input.members.length / 2);
   const height = Math.max(
     330,
-    HEADER_HEIGHT + 16 + input.members.length * (CARD_HEIGHT + CARD_GAP) - CARD_GAP + PAGE_PADDING,
+    HEADER_HEIGHT + 16 + rows * (CARD_HEIGHT + CARD_GAP) - CARD_GAP + PAGE_PADDING,
   );
   const logos = await Promise.all(input.members.map((member) => getTeamLogoBuffer(member.teamName)));
   const pulledAt = formatUtc(input.pulledAt);
@@ -276,16 +279,17 @@ export async function renderDynastyStatusPoster(
       if (!logo) {
         return undefined;
       }
-      const top = HEADER_HEIGHT + 8 + index * (CARD_HEIGHT + CARD_GAP) + 37;
+      const left = 24 + (index % 2) * (CARD_WIDTH + COLUMN_GAP) + 20;
+      const top = HEADER_HEIGHT + 8 + Math.floor(index / 2) * (CARD_HEIGHT + CARD_GAP) + 50;
       return {
         input: await sharp(logo)
-          .resize(88, 88, {
+          .resize(68, 68, {
             fit: "contain",
             background: { r: 0, g: 0, b: 0, alpha: 0 },
           })
           .png()
           .toBuffer(),
-        left: 42,
+        left,
         top,
       };
     }),
