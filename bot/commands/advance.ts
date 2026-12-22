@@ -11,17 +11,15 @@ import { fetchSendableTextChannel } from "@/bot/channels";
 import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
 import { logError } from "@/bot/logger";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
-import { getBotStateStore } from "@/bot/store/botStateStore";
 import { getReadyStore } from "@/bot/store/readyStore";
 import type { AdvanceOptions } from "@/bot/store/readyStore";
 import { MS_PER_HOUR } from "@/bot/time";
-import { buildReadyStatusMessage, formatDeadline } from "@/bot/ui/readyMessage";
+import { formatDeadline } from "@/bot/ui/weekDeadline";
 import type { AdvanceResult } from "@/lib/types";
 
 /**
- * A minimal channel we can post the public advance announcement to. Both the
- * dashboard button's interaction channel and a fetched announce channel satisfy
- * this, so the announcement helper can accept either.
+ * A minimal channel that can receive the public advance announcement. Both a
+ * fetched announce channel and the interaction channel satisfy this.
  */
 type SendableChannel = { send: (options: MessageCreateOptions) => Promise<unknown> };
 
@@ -45,54 +43,29 @@ const MAX_DEADLINE_HOURS = 720; // 30 days
 /** A ready-to-send message payload describing the outcome of an advance attempt. */
 export type AdvanceReplyPayload = Pick<
   InteractionReplyOptions,
-  "content" | "embeds" | "components"
+  "content"
 >;
 
-/**
- * Render the message payload (announcement + status embed + buttons) that
- * describes the outcome of an {@link AdvanceResult}. Shared by the `/advance`
- * command and the dashboard Advance button so both surfaces speak identically,
- * covering all three outcomes: end-of-season, not-enough-ready, and advanced.
- */
 export async function buildAdvanceReplyPayload(
   result: AdvanceResult,
 ): Promise<AdvanceReplyPayload> {
   if (!result.advanced) {
-    const { summary } = result;
-    const message = await buildReadyStatusMessage(summary);
     return {
-      content:
-        `The week could not be advanced right now for ${summary.weekName} ` +
-        `(${summary.readyCount}/${summary.totalCount} ready). Please try again shortly.`,
-      ...message,
+      content: "The dynasty is already at the end of the season and cannot advance further.",
     };
   }
 
-  const message = await buildReadyStatusMessage(result.summary);
   const deadline = formatDeadline(result.deadline);
   const deadlineLine = deadline ? `\n🗓️ Deadline: ${deadline}` : "";
-  // Announce, in plain language, when the next advance will happen.
   const nextAdvanceLine = formatNextAdvanceLine(result.deadline);
-  const forcedLine = result.forced
-    ? "\n⚠️ Forced advance — the bot's readiness requirements were not met."
-    : "";
 
   return {
     content:
       `📢 The dynasty has advanced from **${result.previousWeekName}** to ` +
-      `**${result.currentWeekName}**! Ready statuses have been reset.` +
-      `${deadlineLine}${nextAdvanceLine}${forcedLine}`,
-    ...message,
+      `**${result.currentWeekName}**!${deadlineLine}${nextAdvanceLine}`,
   };
 }
 
-/**
- * Run the shared advance logic against the ready store and, on a successful
- * advance, refresh the persistent status dashboard so it reflects the new week
- * and freshly-reset readiness. Returns both the raw {@link AdvanceResult} and a
- * ready-to-send {@link AdvanceReplyPayload}. This is the single entry point
- * reused by the `/advance` command and the dashboard Advance button.
- */
 export async function executeAdvance(
   client: Client,
   options: AdvanceOptions,
@@ -102,16 +75,6 @@ export async function executeAdvance(
   const payload = await buildAdvanceReplyPayload(result);
 
   if (result.advanced) {
-    // Anchor the recurring reminder window on this advance so the next reminder
-    // fires 12h from now (not on a fixed global schedule). Persisted so the
-    // timing survives bot restarts. Best-effort — never block the advance.
-    try {
-      await getBotStateStore().setLastAdvanceAt(new Date().toISOString());
-    } catch (error) {
-      console.error("[advance] Failed to record last advance time", error);
-    }
-
-    // Best-effort — the updater never throws.
     await updateStatusDashboard(client);
   }
 
@@ -135,9 +98,7 @@ function buildMassTag(): { mention: string; allowedMentions: Record<string, unkn
 }
 
 /**
- * Post the public "week advanced" announcement (mass-tagging the whole league)
- * and, when every team was already marked ready, a separate heads-up to the
- * commissioners so they know they can safely force the advance in-game.
+ * Post the public "week advanced" announcement, mass-tagging the whole league.
  *
  * The announcement is posted to the configured announce channel (falling back to
  * `fallbackChannel` — usually the channel the advance was triggered from — when
@@ -155,7 +116,6 @@ export async function postAdvanceAnnouncements(
   }
 
   try {
-    const config = getLeagueConfig();
     const channelId = getAnnounceChannelId();
 
     // Prefer the configured announce channel; otherwise post wherever the
@@ -177,42 +137,27 @@ export async function postAdvanceAnnouncements(
     const { mention, allowedMentions } = buildMassTag();
     const announcement = payload.content ? `${mention}\n${payload.content}` : mention;
     await channel.send({
-      embeds: payload.embeds,
-      components: payload.components,
       content: announcement,
       allowedMentions,
     } as MessageCreateOptions);
-
-    // When everyone was already ready, ping the commissioners separately so they
-    // know they can force the advance in-game. Needs a role to tag.
-    if (result.everyoneReady && !result.previousIsGameWeek && config.commissionerRoleId) {
-      await channel.send({
-        content:
-          `<@&${config.commissionerRoleId}> ✅ Every team is marked ready for ` +
-          `**${result.previousWeekName}** — you're clear to force the advance in-game.`,
-        allowedMentions: { roles: [config.commissionerRoleId] },
-      } as MessageCreateOptions);
-    }
   } catch (error) {
     logError("Failed to post the advance announcement", error);
   }
 }
 
 /**
- * `/advance` — advance the league to the next week. Open to any user; advancing
- * always forces through regardless of who is marked ready, after a confirmation
- * step.
+ * `/advance` — advance the in-bot calendar to the next week after confirmation.
  *
  * An optional `deadline_hours` overrides the automatically-calculated deadline
  * window for the new week (e.g. force 24h even on a 48h game week).
  *
- * Advancing only rolls the week forward, resets readiness, and announces the new
- * week. Generating the Weekly Newspaper is fully manual via `/newspaper`.
+ * Advancing rolls the week forward and announces the new week. Generating the
+ * Weekly Newspaper is fully manual via `/newspaper`.
  */
 export const advanceCommand: BotCommand = {
   data: new SlashCommandBuilder()
     .setName("advance")
-    .setDescription("Advance the league to the next week, forcing it through if needed.")
+    .setDescription("Advance the league to the next week after confirmation.")
     .addIntegerOption((option) =>
       option
         .setName("deadline_hours")
@@ -235,8 +180,8 @@ export const advanceCommand: BotCommand = {
     await interaction.reply({
       content:
         "⚠️ **Advance the dynasty to the next week?**\n" +
-        "This advances regardless of who is marked ready, resets every team's ready " +
-        "status, and posts a public announcement. Use `/set-week` to move back.",
+        "This moves the in-bot season calendar forward and posts a public announcement. " +
+        "It does not advance the game in Dynasty. Use `/set-week` to move back.",
       components: [row],
       ephemeral: true,
     });
@@ -264,5 +209,5 @@ function formatNextAdvanceLine(deadline?: string): string {
   }
 
   const unit = hours === 1 ? "hour" : "hours";
-  return `\n⏭️ We will advance again in ~${hours} ${unit} (once enough teams are ready).`;
+  return `\n⏭️ Next calendar advance window: ~${hours} ${unit}.`;
 }

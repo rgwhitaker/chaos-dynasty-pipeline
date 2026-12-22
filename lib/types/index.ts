@@ -116,10 +116,6 @@ export interface ReadySummary {
   /** Earliest 24-hour force advance, once the complete schedule is ready. */
   earlyAdvanceAt?: string;
   gameScheduleComplete?: boolean;
-  statusSource?: "dynasty_api" | "discord";
-  statusSourceNote?: string;
-  statusPeriod?: string;
-  statusCapturedAt?: string;
   phase: WeekPhase;
   entries: ReadySummaryEntry[];
   readyCount: number;

@@ -22,14 +22,14 @@ It combines:
 - `bot/` – Discord bot client and interaction handlers
 - `bot/start.ts` – bot startup entry point (config validation, login, graceful shutdown)
 - `bot/client.ts` – Discord client factory, command registration, gateway lifecycle logging
-- `bot/dynastyStatus.ts` – read-only in-game readiness from the Dynasty API, with Discord-backed fallback
+- `bot/dynastyStatus.ts` – read-only Dynasty API member snapshots and status-button handling
 - `bot/config.ts` / `bot/logger.ts` – env configuration/validation and structured logging
-- `bot/commands/` – slash command modules (`/ready`, `/status`, `/advance`, `/set-week`, `/set-game`, `/remind`, `/newspaper`, `/register`, `/set-ready`, `/set-emoji`, `/edit-team`, `/unlink`, `/delete-team`, `/ping`, `/process-video`, `/process-screenshot`, `/sync-onedrive`, `/import-from-onedrive`)
-- `bot/store/` – ready-to-advance state store + weekly newspaper store + box score store + extracted-data store + bot-state store (Supabase-backed, with an in-memory fallback)
+- `bot/commands/` – slash command modules (`/status`, `/advance`, `/set-week`, `/newspaper`, `/register`, `/edit-team`, `/unlink`, `/delete-team`, `/ping`, `/process-video`, `/process-screenshot`, `/sync-onedrive`, `/import-from-onedrive`)
+- `bot/store/` – Dynasty member links + season calendar + newspaper, box score, extracted-data, and bot-state stores
 - `bot/newspaper.ts` – Weekly Newspaper orchestration (generate → store → post)
 - `bot/boxScore.ts` – `/process-video` orchestration (download → frame extract → vision → store)
 - `bot/onedrive/monitor.ts` – OneDrive screenshot monitoring orchestration + background poller (delta poll → infer → vision → store)
-- `bot/scheduler.ts` / `bot/reminders.ts` / `bot/statusDashboard.ts` – recurring 12h reminders and the persistent status dashboard (`STATUS_CHANNEL_ID`)
+- `bot/scheduler.ts` / `bot/statusDashboard.ts` – periodic refresh of the persistent Dynasty API dashboard (`STATUS_CHANNEL_ID`)
 - `bot/ui/` – Discord message/embed + button builders
 - `lib/types/` – Core domain types
 - `lib/supabase/` – Supabase SSR/browser clients + service-role client (`service.ts`)
@@ -78,34 +78,30 @@ Then open `http://localhost:3000`.
   a **separate process/service** on Railway (its own start command calling
   `startBot()`), independent of the Next.js server.
 
-## Ready-to-Advance system
+## Dynasty member status and season calendar
 
 The core weekly coordination flow lives in `bot/`:
 
 - `bot/commands/` – slash commands built with `SlashCommandBuilder`:
-  - `/ready [ready:true|false]` – mark **your** team ready (or not ready) for the current week. Only users linked to a team may use it.
-  - `/status` – show the current week and which teams are ready / not ready; reads in-game readiness from the Dynasty API when configured.
-  - `/advance [deadline_hours]` – advance to the next week in the [season schedule](#season-schedule--deadlines). **Open to any user.** Advancing always proceeds after confirmation, regardless of readiness. It sets the next deadline (48h for game weeks, 24h otherwise, unless overridden), announces the week, and refreshes the dashboard. The Weekly Newspaper is **not** generated automatically — run `/newspaper` for that.
-  - `/set-week <week> [deadline_hours]` – jump the dynasty to any week in the schedule (e.g. skip ahead to `Bowl Week 1` or reset to `Preseason`). Restricted to commissioners. The `week` option has autocomplete over the full schedule; the deadline is recalculated from the target week's default duration unless `deadline_hours` overrides it.
-  - **Manage Teams → Manage Games** – privately select a team, then choose **Bye**, **CPU**, or **PvP / Member** and its opponent using buttons; changes save immediately and the panel stays open. Member matchups are reciprocal, and changing a matchup resets readiness for affected teams. Clear an existing member matchup before assigning that opponent elsewhere. Commissioners can also use `/set-game <team> <opponent>` for an individual assignment.
-  - `/remind` – send the not-ready reminder (roasts included) **right now** instead of waiting for the next scheduled 12h reminder. Restricted to commissioners. Skips silently when every linked team is ready; when a reminder is posted, the next automatic reminder is rescheduled a full interval out so the league isn't double-pinged.
+  - `/status` – show all current Dynasty API members and their captured in-game data, including each member's `captured_at` timestamp. Results are paginated and refreshable.
+  - `/advance [deadline_hours]` – advance the in-bot calendar to the next week after confirmation. It does not advance the game in Dynasty. The Weekly Newspaper is **not** generated automatically — run `/newspaper`.
+  - `/set-week <week> [deadline_hours]` – jump the in-bot calendar to any week in the schedule. Restricted to commissioners.
   - `/newspaper [week]` – manually (re)generate and post the Weekly Newspaper. Restricted to commissioners. Defaults to the most recently completed week; pass `week` to target the current or any specific week.
-  - `/register <user> <team>` – link a Discord user to a team, creating the team if it doesn't exist yet. Restricted to commissioners (configured role or Manage Server permission). The `team` option has autocomplete that searches existing teams by name or abbreviation.
-  - `/set-ready <user> <ready>` – set another user's team ready status for the current week, even if they never marked ready themselves. Restricted to commissioners (configured role or Manage Server permission). Returns a clear error if the target user isn't linked to a team, and shows an updated ready summary.
-  - `/set-emoji <team> [emoji]` – set (or clear) the emoji shown next to a team's name in `/status` and other messages. Restricted to commissioners. The `team` option has autocomplete; leave `emoji` empty to remove a team's emoji.
+  - `/register <user> <member>` – link a Discord user to a Dynasty API member. Restricted to commissioners; autocomplete searches the current API members.
   - `/edit-team <team> [name] [abbreviation]` – rename a team and/or change its abbreviation. Restricted to commissioners. The `team` option has autocomplete; provide at least one of `name`/`abbreviation`.
-  - `/unlink <user>` – remove a user's link to their current team (without deleting the team). Restricted to commissioners.
+  - `/unlink <user>` – remove a user's Dynasty member link and any legacy local team link. Restricted to commissioners.
   - `/delete-team <team> [force]` – permanently delete a team. Restricted to commissioners. The `team` option has autocomplete. As a safety check, deletion is refused while a user is still linked unless `force:true` is passed.
   - `/ping` – simple liveness check.
   - `/process-video <video> [week]` – extract structured game data (v1: a **Box Score**) from a recorded game video. See [Video processing](#video-processing-process-video) below.
   - `/process-screenshot <image> [type] [week]` – extract structured data from a single screenshot uploaded to Discord (manual fallback for the OneDrive monitor). See [OneDrive screenshot monitoring](#onedrive-screenshot-monitoring) below.
   - `/sync-onedrive [full]` – poll OneDrive for new screenshots now instead of waiting for the background monitor. Restricted to commissioners. Pass `full:true` to re-scan the whole monitored folder.
   - `/import-from-onedrive [path]` – re-scan a specific OneDrive folder (defaults to the monitored folder) and process every image under it. Restricted to commissioners.
-- `bot/store/readyStore.ts` – the `ReadyStore` interface plus the in-memory implementation (`InMemoryReadyStore`) used as a local-dev fallback. `getReadyStore()` selects the Supabase-backed store when credentials are present.
-- `bot/store/supabaseReadyStore.ts` – `SupabaseReadyStore`, the persistent implementation of `ReadyStore` backed by Supabase (`teams`, `dynasty_state`, `team_ready_states`).
+- `bot/store/dynastyMemberLinks.ts` – persistent mapping between Discord users and Dynasty API members.
+- `bot/store/readyStore.ts` – season calendar and legacy team storage; `getReadyStore()` selects the Supabase-backed store when credentials are present.
+- `bot/store/supabaseReadyStore.ts` – persistent season calendar and team storage backed by Supabase.
 - `lib/weekSchedule.ts` – the full ordered [season schedule](#season-schedule--deadlines) (week names + `isGameWeek` / `defaultDurationHours` metadata) plus deadline-calculation helpers shared by the store and commands.
 - `lib/supabase/service.ts` – service-role Supabase client used by the bot (server-side only).
-- `bot/ui/readyMessage.ts` – builds the status embed and the reusable **Mark Ready / Mark Not Ready / Refresh** button row (shared by `/status` and the persistent dashboard).
+- `bot/ui/dynastyMembers.ts` – paginated status embeds containing the API member snapshot and Discord links.
 - `bot/config.ts` – reads league configuration from the environment.
 
 ### Configuration
@@ -115,42 +111,35 @@ The core weekly coordination flow lives in `bot/`:
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL (enables persistence) | none |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key used by the bot (server-side only) | none |
 | `LEAGUE_START_WEEK` | Schedule index a fresh dynasty starts on (0 = Preseason) | `0` |
-| `LEAGUE_ADVANCE_THRESHOLD` | Ready-team threshold for non-game weeks; early game-week eligibility always requires all scheduled players | `ALL` |
 | `LEAGUE_DYNASTY_ID` | Dynasty id the bot coordinates | `default` |
-| `DYNASTY_API_KEY` | Read-only Dynasty API key for actual in-game readiness in `/status` and the dashboard | none (uses Discord readiness) |
-| `DISCORD_COMMISSIONER_ROLE_ID` | Role pinged when a game week is ready for force advance after 24 hours; also pinged when all teams are ready during non-game weeks | none (Manage Server permission still permits commissioner commands) |
+| `DYNASTY_API_KEY` | Read-only Dynasty API key for member status and registration autocomplete | required for `/status` and `/register` |
+| `DISCORD_COMMISSIONER_ROLE_ID` | Role allowed to run commissioner commands | none (Manage Server permission also permits them) |
 | `DISCORD_LEAGUE_ROLE_ID` | Role mass-tagged in the public advance announcement | `@everyone` |
-| `DISCORD_TEAM_LINKS` | JSON linking Discord users to seeded teams (**in-memory fallback only**) | none |
+| `DISCORD_TEAM_LINKS` | Legacy JSON team links used by the in-memory team-store fallback | none |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (web app) | none |
-| `XAI_API_KEY` | xAI Grok API key (required for bot chat, roast generation, and newspapers) | none |
+| `XAI_API_KEY` | xAI Grok API key (required for bot chat and newspapers) | none |
 | `NEWSPAPER_CHANNEL_ID` | Discord channel id the Weekly Newspaper is posted to | none |
 | `NEWSPAPER_IMAGE_URL` | Optional image shown as the newspaper embed thumbnail | none |
 | `STATUS_CHANNEL_ID` | Channel for the persistent status dashboard | none |
-| `REMINDER_CHANNEL_ID` | Channel for the recurring "not ready" reminders (falls back to `ANNOUNCE_CHANNEL_ID`, then `STATUS_CHANNEL_ID`) | none |
 | `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log chat from approved memory channels (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
 | `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, legacy roast, logged-chat, reported-score, and coach-history context with each other | none |
-| `ANNOUNCE_CHANNEL_ID` | Channel for week and early-advance announcements; early-advance notifications fall back to `STATUS_CHANNEL_ID` | channel the advance was triggered from |
+| `ANNOUNCE_CHANNEL_ID` | Channel for week announcements | channel the advance was triggered from |
 
 When `NEXT_PUBLIC_SUPABASE_URL` **and** `SUPABASE_SERVICE_ROLE_KEY` are set,
 `getReadyStore()` uses the persistent `SupabaseReadyStore`. Otherwise it falls
 back to the in-memory store (state resets on restart) so local development works
 with no external dependencies.
 
-When `DYNASTY_API_KEY` is set, `/status` and the persistent dashboard read each
-team's in-game `ready_to_advance` status from the Dynasty API. Keep the key
-server-side; the bot falls back to Discord readiness if the API is unavailable
-or its team names do not map one-to-one to configured teams. The dashboard
-refreshes API status every five minutes. Discord readiness commands remain
-available as a fallback and do not write to the read-only API. API-backed status
-views only offer refresh; mark-ready controls remain on Discord-backed views.
-Week advancement and its automation are still Discord-backed while the API
-integration is being verified.
+`/status` and the persistent dashboard use the Dynasty API as their sole source
+of member/status data; they do not fall back to self-reported Discord readiness.
+Keep `DYNASTY_API_KEY` server-side. The dashboard refreshes every five minutes,
+and each member's exact `captured_at` time is shown alongside the API data
+version and period metadata. `/register` links Discord accounts to API members
+using `league_id`, `user_id`, and `team_key`.
 
 Apply the [versioned database migrations](#versioned-migrations--railway)
-before deploying the bot. Existing weeks do not have a reliably recorded start
-time, so early advance remains disabled for the current cycle. The next
-`/advance` records a start time; alternatively, `/set-week` starts a new cycle
-immediately and resets that week's readiness and deadline.
+before deploying the bot, including the migration that creates
+`dynasty_member_links`.
 
 ### Season schedule & deadlines
 
@@ -180,8 +169,8 @@ The full schedule, in order, is:
 
 The **current week and its deadline** are stored per dynasty in the
 `dynasty_state` table (Supabase) or in memory for local dev. A week's position in
-the schedule (its 0-based index above) is the stable identifier used for
-readiness, so changing weeks automatically starts every team as NOT ready.
+the schedule (its 0-based index above) is the stable identifier used by the
+in-bot calendar.
 
 **Deadline calculation & overrides**
 
@@ -196,26 +185,6 @@ readiness, so changing weeks automatically starts every team as NOT ready.
   mass-tagging the whole league (the configured `DISCORD_LEAGUE_ROLE_ID`, or
   `@everyone`). Deadlines render as native Discord timestamps, so every member
   sees them in their own timezone with a relative "in N hours" hint.
-- `/status`, `/ready`, and `/set-ready` all show the current week name and its
-  deadline in the ready-check embed.
-
-**Optional early game-week advance**
-
-- Set every team's assignment with **Manage Teams → Manage Games** or
-  `/set-game`. Incomplete or absent schedules retain the original deadline,
-  normally 48 hours. Bye teams should still mark ready, but do not block early
-  advance; both members in a head-to-head game do.
-- When every scheduled player is ready, the league is notified of the earlier
-  advance time: 24 hours after the week started, or immediately if that time
-  has passed. A manually set deadline earlier than this is never extended.
-  Once 24 hours have elapsed, the bot pings `DISCORD_COMMISSIONER_ROLE_ID` to
-  force the advance in-game. It does not advance the game or run `/advance`.
-- If readiness or the schedule invalidates an announced early advance, the
-  original deadline is restored and announced. Game assignments reset with
-  each new cycle. The bot schedules a check at the 24-hour boundary, with
-  minute-by-minute and startup checks as a fallback; notification state persists
-  with Supabase.
-
 **Validation**
 
 - `/advance` refuses to move past the last week of the schedule (Offseason) and
@@ -227,108 +196,32 @@ readiness, so changing weeks automatically starts every team as NOT ready.
 > defaults to `0` (Preseason). It only sets the week a **fresh** dynasty starts
 > on; after that, the current week is persisted.
 
-### Recurring reminders & persistent status dashboard
+### Persistent Dynasty API status dashboard
 
-When `STATUS_CHANNEL_ID` is set to a channel the bot can post in, two background
-features come online (both driven by `bot/scheduler.ts`, which starts once the
-gateway connection is ready):
+When `STATUS_CHANNEL_ID` is set, the bot maintains one persistent message with
+the current Dynasty API member snapshot. It edits that message in place,
+reposting only if the stored message was deleted. `/status` shows the same data
+ephemerally.
 
-**Recurring reminders (every 12 hours, anchored on the last advance)**
+Each page includes every member field returned by `/members`, including the
+member's `user_id`, team key/name, role, online state, `ready_to_advance`,
+`game_result`, opponent, recruiting hours, autopilot state, and exact
+`captured_at` timestamp. The embed also shows the API data version and period
+metadata. Discord users linked through `/register` are shown beside their API
+member. Page buttons and **Refresh** operate directly on the API snapshot.
 
-- Reminders post to `REMINDER_CHANNEL_ID` when set, so you can keep them in a
-  dedicated channel separate from the status dashboard. When
-  `REMINDER_CHANNEL_ID` is unset they fall back to `ANNOUNCE_CHANNEL_ID` (same
-  channel as week-advance announcements), then `STATUS_CHANNEL_ID`; when none
-  are set, reminders are skipped.
-- The first reminder for a week fires **12 hours after the week was advanced**
-  (`/advance` or the dashboard **Advance Week** button), not on a fixed global
-  clock. After that, reminders **recur every 12 hours** until the next advance.
-- Commissioners can also fire a reminder **on demand** with `/remind` — handy
-  for nudging the league ad hoc (or testing the roast flow) without waiting for
-  the window. A sent `/remind` updates `last_reminder_at`, so the next automatic
-  reminder is pushed out a full 12 hours.
-- It never spams: if every linked team is already ready, the reminder is skipped
-  entirely. All linked, not-ready owners are pinged (including teams on a bye)
-  via scoped `allowedMentions`.
-- Each reminder includes a **Mark Ready** button. It marks the clicking user's
-  linked team ready, updates the dashboard, and confirms privately without
-  changing the shared reminder. Buttons from an earlier cycle are rejected.
-- The cadence is **resilient across restarts**. Both the last advance time and
-  the last reminder time are persisted in the `bot_state` table
-  (`last_advance_at` / `last_reminder_at`), and a lightweight scheduler tick
-  (every 30 minutes) compares against them — so a redeploy in the middle of the
-  window resumes the schedule instead of resetting it. On a brand-new dynasty
-  (no advance yet) the first run only records a baseline, so a fresh deploy never
-  immediately pings everyone. (With the in-memory fallback — no Supabase — the
-  cadence resets on restart.)
-
-**Persistent status dashboard**
-
-- The bot maintains **one fixed message** in `STATUS_CHANNEL_ID` that acts as a
-  live dashboard, editing that same message in place instead of reposting.
-- It shows the current **week name**, the **time remaining** until the deadline
-  (as a native Discord timestamp, so the countdown updates on its own in every
-  viewer's client), and the **ready vs. not-ready** teams with ✅ / ⛔ markers.
-- The dashboard carries the same interactive **Mark Ready / Mark Not Ready /
-  Refresh** buttons as `/status`, so members can check in without running a
-  command. **Refresh** re-renders the message for anyone; the **Mark Ready /
-  Mark Not Ready** buttons only work for users linked to a team (others get an
-  ephemeral note asking a commissioner to link them). Each click updates the
-  ready status in the database, edits the dashboard in place, and sends the
-  clicker an ephemeral confirmation. The button handlers live on the client's
-  global interaction listener, so they keep working across bot restarts with no
-  re-registration.
-- **Manage Teams** opens a private panel for commissioners (configured role or
-  Manage Server permission). Each team's emoji button toggles its readiness:
-  red means not ready, green means ready. Teams without an emoji use their
-  abbreviation or name instead. The panel supports multiple pages and refreshes
-  if the cycle or a team's readiness has changed since it was opened. Changes
-  update the existing dashboard without posting a new readiness message.
-  **Manage Games** opens a button-based matchup editor in the same private panel.
-- A separate green **Advance Week** button gives everyone a one-click way
-  to advance without typing `/advance`:
-  - It is **open to everyone** — any member can click it to advance the week.
-    (The `/advance` slash command is also open to any user.)
-  - Clicking it opens an **ephemeral confirmation** with **Confirm Advance /
-    Cancel** buttons, so an accidental click can't roll the week forward.
-  - On **Confirm**, it runs the exact same logic as `/advance` (roll to the next
-    week, recalculate the deadline, reset readiness, and refresh this dashboard).
-    Advancing does **not** require any team to be ready. The clicker gets a short
-    ephemeral receipt; the announcement itself is posted publicly in the announce
-    channel, mass-tagging the whole league.
-  - Like the other buttons, its handler is dispatched from the client's global
-    interaction listener, so it survives bot restarts with no re-registration.
-- The message id is stored in `bot_state` (`status_message_id`), so the same
-  message is re-edited across restarts. If it is deleted, the bot notices and
-  reposts a fresh one on the next update.
-- The dashboard refreshes automatically whenever someone uses `/ready`,
-  `/set-ready`, or the ready buttons (on `/status` or the dashboard itself);
-  when the week advances (`/advance` or the dashboard **Advance Week** button)
-  or is set (`/set-week`); when a reminder runs; and on startup.
-
-The moment **every** team is marked ready — via `/ready`, the ready buttons, or
-`/set-ready` — the bot pings the commissioner role
-(`DISCORD_COMMISSIONER_ROLE_ID`) in the announce channel (`ANNOUNCE_CHANNEL_ID`,
-falling back to `STATUS_CHANNEL_ID`) so they know to jump into the video game and
-advance the week, even if nobody has run `/advance`. This is handy when a manager
-only sets their status in the bot without logging into the game. The ping fires
-**once per week** (tracked in `bot_state.all_ready_notified_week`); if a team then
-un-readies, the marker resets so reaching an all-ready state again pings once
-more. It is skipped when no commissioner role or announce/status channel is
-configured.
-
-When `STATUS_CHANNEL_ID` is **unset**, the dashboard is not maintained. Reminders
-post to `REMINDER_CHANNEL_ID` if it is set; when both are unset, the recurring
-reminders are skipped (a warning is logged) — everything else works as before.
+The dashboard refreshes on startup, after member registration changes, after
+calendar changes, and every five minutes. If the API is unavailable, the bot
+logs the error; it never replaces API data with self-reported readiness.
 
 **Chat with the bot**
 
 Mention the bot in a public server channel to chat with the Chaos Commissioner,
 a helpful, playful college football analyst. It knows the configured owner/team
-roster, uses owner nicknames when discussing members, knows current readiness,
-and can respond to playful follow-ups with friendly banter.
+roster, uses owner nicknames when discussing members, and can use the latest
+Dynasty API member snapshot when available.
 It is instructed to use context that helps answer the question, rather than bringing
-up unrelated readiness in matchup predictions.
+up unrelated member status in matchup predictions.
 Set `XAI_API_KEY`,
 and ensure the bot can view and send messages
 in the channel. This does not require
@@ -350,15 +243,15 @@ Bot conversations and legacy posted roasts are retained for up to 365 days and p
 while memory is enabled (at startup and on scheduler ticks); relevant recent
 records are selected rather than the entire history being sent to Grok. They
 survive restarts with Supabase; the in-memory fallback does not. They are sent
-to xAI when selected as context. Readiness is also supplied to chat; historical
-reminder counts are no longer used.
+to xAI when selected as context. The latest Dynasty API member snapshot may also
+be supplied to chat, including the per-member capture time.
 
 Members can use `/forget-me` and confirm privately to delete their own recorded
 bot conversations, roasts directed at them, and logged messages. This does not
 remove mentions or quotations of them in other people's messages, bot responses,
 or Discord itself. At a new game release, a commissioner can run `/reset-memory`
-and confirm privately to clear **all** bot memory, logged chat, and reminder
-counts, pending score and coach-history reports, confirmed PvP scores, and
+and confirm privately to clear **all** bot memory, logged chat, pending score and
+coach-history reports, confirmed PvP scores, and
 confirmed coach history. `/forget-me` also removes the member's pending reports,
 but keeps confirmed scores and coach history. The reset is
 manual, not tied to a calendar date, and does not erase
@@ -376,7 +269,7 @@ another season report; existing assignments are shown before confirmation.
 Known nicknames and aliases refer to the same coach, including in saved history.
 Each coach and program can appear once per season. If two coaches swapped
 programs, provide both corrections together. Reports expire after 24 hours.
-Coach history does not change current readiness teams. If the season's history
+Coach history does not change current Dynasty API member links. If the season's history
 changes while a score confirmation is pending, submit that score again.
 
 In an approved memory channel, mention the bot with a completed result, for
@@ -421,18 +314,6 @@ limit, the request may fail rather than use a partial score history. These
 records are separate from video-derived box scores. Supabase preserves
 them across restarts; the in-memory fallback does not. After applying the
 updated schema, deploy and restart the bot.
-
-**NSFW reminder roasts**
-
-When `XAI_API_KEY` is set, reminders in the final 12 hours before a cycle deadline
-can append a "Roast corner" with generic Grok-written banter (`lib/grok/roasts.ts`).
-The prompt contains no names, teams, user IDs, scores, chat, or reminder counts.
-Players may have finished their game and simply forgotten to mark ready. Normal
-reminder mentions and timing are unchanged. The bot keeps a short, unassociated
-in-memory list of successfully posted lines to discourage repetition; it resets on
-restart and does not record who was tagged. Existing reminder counts remain in the
-database for legacy reset cleanup but are no longer updated or used. If Grok fails,
-times out, or returns nothing usable, the plain reminder is posted unchanged.
 
 With `DISCORD_MESSAGE_LOGGING_ENABLED=true`, the bot also stores live non-bot guild
 messages from approved memory channels in `discord_messages` for chat context
@@ -548,7 +429,7 @@ To test the baseline and game-week migration without connecting to a server, set
 isolated temporary database using PostgreSQL's single-user mode; without that
 variable, the test is skipped.
 
-### Test the ready system locally
+### Test the Dynasty API status locally
 
 1. Create a Discord application + bot, invite it to a test server with the `applications.commands` scope.
 2. Copy env and fill in Discord values:
@@ -558,15 +439,8 @@ variable, the test is skipped.
    ```
 
    Set at least `DISCORD_BOT_ENABLED=true`, `DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID`, and `DISCORD_GUILD_ID`.
-3. Link your Discord account to a team so you can mark ready:
-   - **With Supabase:** set the team's `discord_user_id` (see step 3 of *Supabase setup* above).
-   - **Without Supabase (in-memory):** find your user id (enable Developer Mode → right-click your name → Copy User ID) and set:
-
-     ```bash
-     DISCORD_TEAM_LINKS=[{"discordUserId":"YOUR_USER_ID","teamId":"team-thunder"}]
-     ```
-
-   Optionally lower the bar for a solo test with `LEAGUE_ADVANCE_THRESHOLD=1`.
+3. Set `DYNASTY_API_KEY` in `.env.local` and apply the versioned Supabase
+   migrations to persist Discord-to-member links.
 4. Start the app (this also starts the bot and registers the guild commands):
 
    ```bash
@@ -574,59 +448,30 @@ variable, the test is skipped.
    ```
 
 5. In your server, try the flow:
-   - `/status` – see the current week (Preseason on a fresh dynasty) with all teams NOT ready.
-   - `/ready` – mark your team ready; the status message updates. Or click the **Mark Ready** button.
-   - `/advance` – confirm the prompt to advance the week at any time (readiness is not required; anyone can force it through). Ready statuses reset for the new week, its deadline is announced with a league-wide tag, and — if everyone was ready — the commissioners get a heads-up.
+   - `/status` – see the latest paginated member snapshot, including per-member capture times.
+   - `/register user:@Alex member:<member>` – link a Discord user to an API member using autocomplete.
+   - `/advance` – confirm to advance the in-bot calendar; this does not advance the game in Dynasty.
 
 > With Supabase configured, state persists across restarts. Without it, the
 > in-memory fallback resets when the dev server restarts.
 
-### Registering users to teams
+### Registering Discord users to Dynasty members
 
-Commissioners link Discord users to teams with `/register` instead of editing
-`discord_user_id` by hand. Only users with the commissioner role
-(`DISCORD_COMMISSIONER_ROLE_ID`) or the Manage Server permission can run it.
+Commissioners link Discord accounts to current Dynasty API members with
+`/register`. Only users with the commissioner role
+(`DISCORD_COMMISSIONER_ROLE_ID`) or Manage Server permission can run it.
 
 ```text
-/register user:@Alex team:Oregon State Beavers
+/register user:@Alex member:<choose from autocomplete>
 ```
 
-- **Existing team:** matched case-insensitively by name **or** abbreviation, so
-  `/register user:@Alex team:ORST` links to the same "Oregon State Beavers" team.
-  Start typing in the `team` field to pick from autocomplete suggestions
-  (existing teams matching what you've typed, up to 25 results).
-- **New team:** if no team matches, one is created automatically. A short
-  abbreviation is generated from the name when an obvious one isn't provided
-  (initials for multi-word names, e.g. "Oregon State Beavers" → `OSB`; the first
-  few letters for single-word names, e.g. "Liberty" → `LIBE`).
-- **Re-assigning a user:** if the user was already linked to a different team,
-  they are removed from it first so each user is only ever on one team. The reply
-  notes the move, e.g. *"Registered @Alex to **Liberty Flames** (moved from
-  **Oregon State Beavers**)."*
-- **Edge cases:** a user already on the requested team gets a friendly no-op
-  message, and team names longer than 100 characters are rejected.
+- Autocomplete searches the latest API member name, team name, and member ID.
+- A Discord user can be relinked to another API member. A Dynasty member already
+  linked to another Discord user cannot be claimed twice.
+- Links are stored by `league_id`, API `user_id`, and `team_key` in
+  `dynasty_member_links`; `/unlink` removes the API link.
 
 Replies are ephemeral so registration actions stay out of the public channel.
-
-### Team emojis
-
-Give each team an emoji that shows up next to its name in `/status` and the other
-ready-check messages. Commissioners set it with `/set-emoji`:
-
-```text
-/set-emoji team:Oregon State Beavers emoji:🦫
-```
-
-- **Team selection** uses autocomplete (search existing teams by name or
-  abbreviation).
-- **Emoji** may be a standard Unicode emoji or a Discord custom emoji. Custom
-  emojis only render in embeds when the bot shares a server that has them, so
-  prefer Unicode emojis for cross-server reliability.
-- **Removing an emoji:** run `/set-emoji` for the team and leave the `emoji`
-  option empty.
-
-The `emoji` value is stored on the `teams` table (`emoji` column). The baseline
-migration includes this column.
 
 ### Weekly Newspaper
 
@@ -836,15 +681,14 @@ selection where relevant.
   deleting the team. Returns a friendly no-op message if the user isn't linked.
 - `/delete-team team:<team> [force:true]` – permanently delete a team. If a user
   is still linked, the command refuses and suggests running `/unlink` first;
-  pass `force:true` to delete anyway. Deleting a team also removes its readiness
-  history.
+  pass `force:true` to delete anyway. Deleting a team also removes its legacy
+  local team history.
 
 ## Near-term roadmap
 
-1. ✅ Interactive ready-status command flow (in-memory)
-2. ✅ Move ready/week state persistence to Supabase
-3. ✅ Full custom season schedule + commissioner deadline controls (`/advance` overrides, `/set-week`)
-4. ✅ Screenshot ingestion + OneDrive monitoring pipeline (`/process-screenshot`, `/sync-onedrive`, `/import-from-onedrive`, background poller)
+1. ✅ Dynasty API member snapshots in `/status` and the persistent dashboard
+2. ✅ Discord-to-Dynasty member registration
+3. ✅ Full custom season calendar + commissioner deadline controls (`/advance`, `/set-week`)
+4. ✅ Screenshot ingestion + OneDrive monitoring pipeline
 5. ✅ AI dynasty newspaper generation and publishing (`/newspaper`)
 6. ✅ Video → Box Score extraction (`/process-video`, ffmpeg + Grok Vision)
-7. ✅ Recurring deadline reminders + a persistent status dashboard (Phase 2, `STATUS_CHANNEL_ID`)

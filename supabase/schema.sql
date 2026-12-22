@@ -1,7 +1,7 @@
--- Chaos Dynasty Pipeline — Ready-to-Advance schema
+-- Chaos Dynasty Pipeline — Supabase schema
 --
 -- Run this in the Supabase SQL editor (or via the Supabase CLI) to create the
--- tables backing the `/ready`, `/status`, and `/advance` Discord commands.
+-- tables backing the season calendar, team registry, and bot features.
 --
 -- Design notes:
 --  * `teams`             — one row per team in a dynasty.
@@ -10,12 +10,8 @@
 --                          and its deadline. This is the single source of truth for
 --                          "what week is it now?", so `/set-week` can jump backwards
 --                          or forwards freely.
---  * `week_states`       — legacy per-(dynasty, week) status history. Retained for
---                          backwards compatibility; the current week now lives in
---                          `dynasty_state`.
---  * `team_ready_states` — one row per (week, team); a missing row means the
---                          team is NOT ready, so advancing to a new week starts
---                          everyone as not-ready automatically.
+--  * `week_states` and `team_ready_states` — legacy readiness history retained
+--                          for compatibility with existing databases.
 
 -- Teams -----------------------------------------------------------------------
 create table if not exists public.teams (
@@ -32,6 +28,18 @@ create table if not exists public.teams (
 alter table public.teams add column if not exists emoji text;
 
 create index if not exists teams_dynasty_id_idx on public.teams (dynasty_id);
+
+-- A Discord account linked to the corresponding in-game Dynasty member.
+create table if not exists public.dynasty_member_links (
+  discord_user_id text primary key,
+  league_id integer not null,
+  member_user_id integer not null,
+  team_key integer not null,
+  updated_at timestamptz not null default now(),
+  unique (league_id, member_user_id)
+);
+
+alter table public.dynasty_member_links enable row level security;
 
 -- Week state ------------------------------------------------------------------
 -- Legacy per-(dynasty, week) status history. The *current* week now lives in

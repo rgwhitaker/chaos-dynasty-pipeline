@@ -7,7 +7,7 @@ import { approvedMemoryChannels, withMemoryLock } from "@/bot/memory";
 import { getPvpScoreStore, type PvpScore, type ScoreDetails } from "@/bot/store/pvpScoreStore";
 import { extractScoreReport, type ScoreTeam } from "@/lib/grok/scoreReport";
 import { findLeagueOwnerByName, LEAGUE_OWNERS, messageMentionsName } from "@/lib/grok/roasts";
-import type { ReadySummaryEntry } from "@/lib/types";
+import type { Team } from "@/lib/types";
 import type { CoachAssignment, CoachSeason } from "@/bot/store/coachHistoryStore";
 
 const PREFIX = "pvp-score";
@@ -38,8 +38,8 @@ function coachForScore(assignments: CoachAssignment[], program: string, saved?: 
   return canonicalCoachName(saved);
 }
 
-async function roster(entries: ReadySummaryEntry[], seasons: CoachSeason[], guild: Guild): Promise<ScoreTeam[]> {
-  const resolved = await Promise.all(entries.map(async ({ team }) => {
+async function roster(teams: Team[], seasons: CoachSeason[], guild: Guild): Promise<ScoreTeam[]> {
+  const resolved = await Promise.all(teams.map(async (team) => {
     if (!team.userId) return { id: team.id, name: team.name, source: "current" as const };
     let member;
     try {
@@ -163,7 +163,7 @@ async function extractWithTimeout(
 
 /** Called under the shared memory lock. Returns whether the message was handled. */
 export async function handleScoreMessage(
-  message: Message<true>, text: string, entries: ReadySummaryEntry[],
+  message: Message<true>, text: string, teams: Team[],
 ): Promise<boolean> {
   const channels = approvedMemoryChannels(message.channelId);
   const store = getPvpScoreStore();
@@ -182,8 +182,8 @@ export async function handleScoreMessage(
   }
 
   const seasons = channels.length ? await loadCoachSeasons(message.guildId, message.channelId) : [];
-  const teams = await roster(entries, seasons, message.guild);
-  const result = await extractWithTimeout(text, message.author.id, teams, draft?.details);
+  const scoreTeams = await roster(teams, seasons, message.guild);
+  const result = await extractWithTimeout(text, message.author.id, scoreTeams, draft?.details);
   if (!result.isReport) {
     if (draft && (/^\s*\d/.test(text) || /\b(?:week|bowl|playoffs?|cfp|quarterfinals?|semifinals?|championship|natty)\b/i.test(text))) {
       await message.reply({
@@ -224,8 +224,10 @@ export async function handleScoreMessage(
       allowedMentions: { parse: [], repliedUser: false },
     });
   } else {
-    const seasonTeams = teams.filter((team) => team.season === details.year);
-    const displayTeams = seasonTeams.length ? seasonTeams : teams.filter((team) => team.season === undefined);
+    const seasonTeams = scoreTeams.filter((team) => team.season === details.year);
+    const displayTeams = seasonTeams.length
+      ? seasonTeams
+      : scoreTeams.filter((team) => team.season === undefined);
     const usesCurrent = [details.teamOneId, details.teamTwoId].some((id) =>
       displayTeams.some((team) => team.id === id && team.source === "current"));
     const warning = usesCurrent ? "\nUnspecified programs use the currently registered teams; check them for an older season." : "";

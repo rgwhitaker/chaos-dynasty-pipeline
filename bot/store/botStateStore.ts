@@ -15,20 +15,9 @@ export interface StatusMessageRef {
   messageId: string;
 }
 
-export interface EarlyAdvanceNotice {
-  cycle: string;
-  announced: boolean;
-  pinged: boolean;
-  announcedFor?: string;
-  shortened?: boolean;
-}
-
 /**
  * Storage contract for small pieces of bot runtime state that must survive
- * restarts: the id of the persistent status message and the last time the
- * recurring reminder ran. Mirrors the {@link import("./readyStore").ReadyStore}
- * design so the Supabase-backed implementation can be swapped for the in-memory
- * one without touching callers.
+ * restarts: the persistent status message id and the OneDrive delta link.
  */
 export interface BotStateStore {
   /** The persistent status-dashboard message reference, if one has been posted. */
@@ -37,30 +26,6 @@ export interface BotStateStore {
   setStatusMessageRef(ref: StatusMessageRef): Promise<void>;
   /** Forget the persistent status-dashboard message (e.g. it was deleted). */
   clearStatusMessageRef(): Promise<void>;
-
-  /** ISO timestamp of the last week advance, if one has happened. */
-  getLastAdvanceAt(): Promise<string | undefined>;
-  /** Record when the week was last advanced (anchors the reminder window). */
-  setLastAdvanceAt(iso: string): Promise<void>;
-
-  /** ISO timestamp of the last recurring reminder, if one has run. */
-  getLastReminderAt(): Promise<string | undefined>;
-  /** Record when the recurring reminder last ran. */
-  setLastReminderAt(iso: string): Promise<void>;
-
-  /**
-   * The week number (0-based schedule index) for which the commissioners were
-   * last pinged that every team is ready, if any. Used to fire that ping only
-   * once per week.
-   */
-  getAllReadyNotifiedWeek(): Promise<number | undefined>;
-  /**
-   * Record the week for which the "everyone is ready" commissioner ping was
-   * sent. Pass `null` to clear it (e.g. when a team un-readies again).
-   */
-  setAllReadyNotifiedWeek(weekNumber: number | null): Promise<void>;
-  getEarlyAdvanceNotice(): Promise<EarlyAdvanceNotice | undefined>;
-  setEarlyAdvanceNotice(notice: EarlyAdvanceNotice | null): Promise<void>;
 
   /**
    * The persisted Microsoft Graph delta link for the OneDrive monitor, if the
@@ -82,36 +47,20 @@ interface BotStateRow {
   dynasty_id: string;
   status_channel_id: string | null;
   status_message_id: string | null;
-  last_advance_at: string | null;
-  last_reminder_at: string | null;
-  all_ready_notified_week: number | null;
   onedrive_delta_link: string | null;
-  early_advance_notice: EarlyAdvanceNotice | null;
 }
 
 const BOT_STATE_COLUMNS =
-  "dynasty_id, status_channel_id, status_message_id, last_advance_at, last_reminder_at, all_ready_notified_week, onedrive_delta_link, early_advance_notice";
+  "dynasty_id, status_channel_id, status_message_id, onedrive_delta_link";
 
 /**
  * In-memory bot-state store used when Supabase credentials are absent. State
- * lives for the lifetime of the process only, so the persistent dashboard and
- * reminder cadence reset on restart (Supabase is required for true resilience).
+ * lives for the lifetime of the process only, so the persistent status message
+ * reference resets on restart (Supabase is required for true resilience).
  */
 export class InMemoryBotStateStore implements BotStateStore {
   private statusMessageRef?: StatusMessageRef;
-  private lastAdvanceAt?: string;
-  private lastReminderAt?: string;
-  private allReadyNotifiedWeek?: number;
   private onedriveDeltaLink?: string;
-  private earlyAdvanceNotice?: EarlyAdvanceNotice;
-
-  async getEarlyAdvanceNotice(): Promise<EarlyAdvanceNotice | undefined> {
-    return this.earlyAdvanceNotice ? { ...this.earlyAdvanceNotice } : undefined;
-  }
-
-  async setEarlyAdvanceNotice(notice: EarlyAdvanceNotice | null): Promise<void> {
-    this.earlyAdvanceNotice = notice ? { ...notice } : undefined;
-  }
 
   async getStatusMessageRef(): Promise<StatusMessageRef | undefined> {
     return this.statusMessageRef ? { ...this.statusMessageRef } : undefined;
@@ -123,30 +72,6 @@ export class InMemoryBotStateStore implements BotStateStore {
 
   async clearStatusMessageRef(): Promise<void> {
     this.statusMessageRef = undefined;
-  }
-
-  async getLastAdvanceAt(): Promise<string | undefined> {
-    return this.lastAdvanceAt;
-  }
-
-  async setLastAdvanceAt(iso: string): Promise<void> {
-    this.lastAdvanceAt = iso;
-  }
-
-  async getLastReminderAt(): Promise<string | undefined> {
-    return this.lastReminderAt;
-  }
-
-  async setLastReminderAt(iso: string): Promise<void> {
-    this.lastReminderAt = iso;
-  }
-
-  async getAllReadyNotifiedWeek(): Promise<number | undefined> {
-    return this.allReadyNotifiedWeek;
-  }
-
-  async setAllReadyNotifiedWeek(weekNumber: number | null): Promise<void> {
-    this.allReadyNotifiedWeek = weekNumber ?? undefined;
   }
 
   async getOnedriveDeltaLink(): Promise<string | undefined> {
@@ -205,14 +130,6 @@ export class SupabaseBotStateStore implements BotStateStore {
     };
   }
 
-  async getEarlyAdvanceNotice(): Promise<EarlyAdvanceNotice | undefined> {
-    return (await this.fetchRow())?.early_advance_notice ?? undefined;
-  }
-
-  async setEarlyAdvanceNotice(notice: EarlyAdvanceNotice | null): Promise<void> {
-    await this.upsert({ early_advance_notice: notice });
-  }
-
   async setStatusMessageRef(ref: StatusMessageRef): Promise<void> {
     await this.upsert({
       status_channel_id: ref.channelId,
@@ -222,33 +139,6 @@ export class SupabaseBotStateStore implements BotStateStore {
 
   async clearStatusMessageRef(): Promise<void> {
     await this.upsert({ status_channel_id: null, status_message_id: null });
-  }
-
-  async getLastAdvanceAt(): Promise<string | undefined> {
-    const row = await this.fetchRow();
-    return row?.last_advance_at ?? undefined;
-  }
-
-  async setLastAdvanceAt(iso: string): Promise<void> {
-    await this.upsert({ last_advance_at: iso });
-  }
-
-  async getLastReminderAt(): Promise<string | undefined> {
-    const row = await this.fetchRow();
-    return row?.last_reminder_at ?? undefined;
-  }
-
-  async setLastReminderAt(iso: string): Promise<void> {
-    await this.upsert({ last_reminder_at: iso });
-  }
-
-  async getAllReadyNotifiedWeek(): Promise<number | undefined> {
-    const row = await this.fetchRow();
-    return row?.all_ready_notified_week ?? undefined;
-  }
-
-  async setAllReadyNotifiedWeek(weekNumber: number | null): Promise<void> {
-    await this.upsert({ all_ready_notified_week: weekNumber });
   }
 
   async getOnedriveDeltaLink(): Promise<string | undefined> {
@@ -282,7 +172,7 @@ export function getBotStateStore(): BotStateStore {
     } else {
       console.warn(
         "[bot-state-store] Supabase credentials not found; using in-memory store. " +
-          "The persistent status message and reminder cadence will reset on restart.",
+          "The persistent status message reference will reset on restart.",
       );
       globalForStore.botStateStore = new InMemoryBotStateStore();
     }

@@ -118,13 +118,13 @@ function attachLifecycleListeners(
     logBot(`Logged in as ${readyClient.user.tag} (id: ${readyClient.user.id}).`);
     logBot(`Serving ${readyClient.guilds.cache.size} guild(s).`);
 
-    // Start the background scheduler (recurring reminders + persistent status
-    // dashboard) once the gateway connection is live. Imported dynamically so
+    // Start the background scheduler (persistent status dashboard) once the
+    // gateway connection is live. Imported dynamically so
     // this module stays free of eager bot/store imports, matching the rest of
     // the client wiring.
     void import("@/bot/scheduler")
       .then(({ startScheduler }) => startScheduler(readyClient))
-      .catch((error) => logError("Failed to start the reminder scheduler", error));
+      .catch((error) => logError("Failed to start the bot scheduler", error));
 
     // Start the background OneDrive screenshot monitor (a no-op unless OneDrive
     // is configured). Dynamically imported for the same reason as the scheduler.
@@ -161,7 +161,7 @@ function attachLifecycleListeners(
 
 async function createDiscordClient(): Promise<DiscordClient> {
   const { Client, Events, GatewayIntentBits } = await getDiscordRuntime();
-  const { commandMap, handleAdvanceButton, handleCommissionerGamesButton, handleCommissionerReadyButton, handleMemoryButton, handleReadyButton, handleReminderReadyButton } =
+  const { commandMap, handleAdvanceButton, handleDynastyStatusButton, handleMemoryButton } =
     await import("@/bot/commands");
   const messageLogging = isMessageLoggingEnabled();
   const { handleBotMention } = await import("@/bot/chat");
@@ -241,21 +241,12 @@ async function createDiscordClient(): Promise<DiscordClient> {
         if (await handleMemoryButton(interaction)) {
           return;
         }
-        if (await handleCommissionerGamesButton(interaction)) {
+        if (await handleDynastyStatusButton(interaction)) {
           return;
         }
-        if (await handleCommissionerReadyButton(interaction)) {
-          return;
-        }
-        if (await handleReminderReadyButton(interaction)) {
-          return;
-        }
-        // Commissioner-only Advance flow takes priority; fall through to the
-        // shared ready-status buttons when it isn't one of those.
         if (await handleAdvanceButton(interaction)) {
           return;
         }
-        await handleReadyButton(interaction);
         return;
       }
     } catch (error) {

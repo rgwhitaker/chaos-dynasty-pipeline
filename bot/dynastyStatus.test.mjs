@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import * as discord from "discord.js";
 
 function loadModule(path, dependencies) {
   const source = readFileSync(new URL(path, import.meta.url), "utf8");
@@ -17,106 +18,156 @@ function loadModule(path, dependencies) {
   return exports;
 }
 
-function makeSummary() {
+function makeMember(index = 1) {
   return {
-    dynastyId: "test",
-    weekNumber: 3,
-    weekName: "Week 2",
-    isGameWeek: false,
-    phase: "READY_CHECK",
-    entries: [
-      { team: { id: "team-iowa", name: "Iowa", readyStatus: "NOT_READY" }, status: "NOT_READY" },
-      { team: { id: "team-indiana", name: "Indiana", readyStatus: "NOT_READY" }, status: "NOT_READY" },
-    ],
-    readyCount: 0,
-    totalCount: 2,
-    requiredCount: 2,
-    canAdvance: false,
+    user_id: 2000 + index,
+    user_name: `Coach ${index}`,
+    team_key: 100 + index,
+    team_name: `Team ${index}`,
+    role: "Commissioner",
+    online: index % 2 === 0,
+    ready_to_advance: index % 2 === 1,
+    game_result: "W 35-14",
+    opponent: "Opponent",
+    recruiting_hours: 5,
+    auto_pilot: "Off",
+    captured_at: "2026-03-20T12:34:56.000Z",
   };
 }
 
-function makeResponse(data = [
-  { team_name: "Iowa", ready_to_advance: true, captured_at: "2026-12-22T12:00:00.000Z" },
-  { team_name: "Indiana", ready_to_advance: false, captured_at: "2026-12-22T12:00:00.000Z" },
-]) {
+function makeResponse(data = [makeMember()]) {
   return {
     league_id: 123,
     data_version: 7,
-    period: { id: 8, season: 2027, season_text: "2027 Wk 5", first_seen_at: "", last_seen_at: "" },
+    period: {
+      id: 8,
+      season: 2027,
+      season_text: "2027 Wk 5",
+      first_seen_at: "2026-03-19T12:00:00.000Z",
+      last_seen_at: "2026-03-20T12:34:56.000Z",
+    },
     data,
   };
 }
 
-function loadDynastyStatus({ apiKey = "test-key", listMembers, store = makeSummary() } = {}) {
-  const warnings = [];
+function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), failure } = {}) {
+  const calls = [];
   class MockDynastyClient {
-    async listMembers() {
-      return listMembers ? listMembers() : makeResponse();
+    constructor(options) {
+      calls.push({ options });
+    }
+
+    async listMembers(query, options) {
+      calls.push({ query, options });
+      if (failure) throw failure;
+      return response;
     }
   }
+  const links = [{
+    discordUserId: "discord-1",
+    leagueId: 123,
+    memberUserId: response.data[0]?.user_id ?? 2001,
+    teamKey: response.data[0]?.team_key ?? 101,
+  }];
   const loadedModule = loadModule("./dynastyStatus.ts", {
     "cfb27-dynasty": { DynastyClient: MockDynastyClient },
     "@/bot/config": { getDynastyApiKey: () => apiKey },
-    "@/bot/gameSchedule": {
-      earlyAdvanceTime: () => undefined,
-      isCompleteGameSchedule: () => false,
+    "@/bot/logger": { logError: () => {} },
+    "@/bot/store/dynastyMemberLinks": {
+      getDynastyMemberLinkStore: () => ({
+        listForLeague: async (leagueId) => {
+          assert.equal(leagueId, response.league_id);
+          return links;
+        },
+      }),
     },
-    "@/bot/logger": { logWarn: (...args) => warnings.push(args) },
-    "@/bot/store/readyStore": { getReadyStore: () => ({ getReadySummary: async () => store }) },
-    "@/bot/store/teamNaming": {
-      normalizeTeamName: (name) => name.trim().replace(/\s+/g, " "),
+    "@/bot/ui/dynastyMembers": {
+      buildDynastyMembersMessage: (snapshot, page) => ({ snapshot, page }),
+      getDynastyStatusPageFromCustomId: (id) => {
+        const match = id.match(/^dynasty-status:(?:page|refresh):(\d+)$/);
+        return match ? Number(match[1]) : undefined;
+      },
     },
   });
-  return { ...loadedModule, warnings, store };
+  return { module: loadedModule, calls, links };
 }
 
-test("in-game readiness maps one-to-one by team name and recalculates the ready count", () => {
-  const { applyDynastyMembers } = loadDynastyStatus({});
-  const result = applyDynastyMembers(makeSummary(), makeResponse());
+test("status snapshot comes directly from the API and includes persisted Discord links", async () => {
+  const response = makeResponse();
+  const { module, calls, links } = loadDynastyStatus({ response });
+  const snapshot = await module.getDynastyStatusSnapshot();
 
-  assert.equal(result.statusSource, "dynasty_api");
-  assert.equal(result.statusPeriod, "2027 Wk 5");
-  assert.equal(result.statusCapturedAt, "2026-12-22T12:00:00.000Z");
-  assert.deepEqual(result.entries.map((entry) => entry.status), ["READY", "NOT_READY"]);
-  assert.deepEqual(result.entries.map((entry) => entry.team.readyStatus), ["READY", "NOT_READY"]);
-  assert.equal(result.readyCount, 1);
-  assert.equal(result.canAdvance, false);
+  assert.equal(snapshot.response, response);
+  assert.deepEqual(snapshot.links, links);
+  assert.equal(calls[0].options.apiKey, "test-key");
+  assert.equal(calls[1].query, undefined);
 });
 
-test("an ambiguous or incomplete team mapping rejects the API snapshot", () => {
-  const { applyDynastyMembers } = loadDynastyStatus({});
-  const unmatched = makeResponse([
-    { team_name: "Iowa", ready_to_advance: true, captured_at: "2026-12-22T12:00:00.000Z" },
-    { team_name: "Unknown", ready_to_advance: true, captured_at: "2026-12-22T12:00:00.000Z" },
-  ]);
-  assert.equal(applyDynastyMembers(makeSummary(), unmatched), undefined);
+test("status does not fall back when the key is missing or the API fails", async () => {
+  const missingKey = loadDynastyStatus({ apiKey: "" });
+  await assert.rejects(missingKey.module.getDynastyMembersResponse(), /DYNASTY_API_KEY/);
 
-  const duplicate = makeResponse([
-    { team_name: "Iowa", ready_to_advance: true, captured_at: "2026-12-22T12:00:00.000Z" },
-    { team_name: "iowa", ready_to_advance: false, captured_at: "2026-12-22T12:00:00.000Z" },
-  ]);
-  assert.equal(applyDynastyMembers(makeSummary(), duplicate), undefined);
+  const unavailable = loadDynastyStatus({ failure: new Error("offline") });
+  await assert.rejects(unavailable.module.getDynastyMembersResponse(), /offline/);
 });
 
-test("missing API credentials use the Discord summary and explain the fallback", async () => {
-  const setup = loadDynastyStatus({ apiKey: "" });
-  const result = await setup.getDynastyReadySummary();
-
-  assert.equal(result.statusSource, "discord");
-  assert.equal(result.statusSourceNote, "Dynasty API key not configured");
-  assert.equal(result.entries[0].status, "NOT_READY");
-});
-
-test("API errors are logged and fall back to Discord readiness", async () => {
-  const setup = loadDynastyStatus({
-    listMembers: async () => {
-      throw new Error("offline");
-    },
+test("member status includes every API field, Discord linkage, and capture time", async () => {
+  const ui = loadModule("./ui/dynastyMembers.ts", {
+    "discord.js": discord,
   });
-  const result = await setup.getDynastyReadySummary();
+  const message = ui.buildDynastyMembersMessage({
+    response: makeResponse(),
+    pulledAt: "2026-03-20T12:35:00.000Z",
+    links: [{
+      discordUserId: "discord-1",
+      leagueId: 123,
+      memberUserId: 2001,
+      teamKey: 101,
+    }],
+  });
+  const embed = message.embeds[0].toJSON();
 
-  assert.equal(result.statusSource, "discord");
-  assert.equal(result.statusSourceNote, "Dynasty API unavailable");
-  assert.equal(result.entries[0].status, "NOT_READY");
-  assert.equal(setup.warnings.length, 1);
+  assert.match(embed.description, /API data version 7/);
+  assert.match(embed.description, /2027 Wk 5/);
+  assert.match(embed.description, /Period first seen/);
+  assert.match(embed.description, /API snapshot retrieved/);
+  assert.equal(embed.fields.length, 1);
+  assert.match(embed.fields[0].name, /Team 1 — Coach 1/);
+  for (const field of [
+    "Member ID: 2001",
+    "Team key: 101",
+    "Role: Commissioner",
+    "Online: No",
+    "Ready to advance: Yes",
+    "Game result: W 35-14",
+    "Opponent: Opponent",
+    "Recruiting hours: 5",
+    "Autopilot: Off",
+    "Captured: <t:1774010096:F>",
+    "Discord: <@discord-1>",
+  ]) {
+    assert.ok(embed.fields[0].value.includes(field), `missing ${field}`);
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(message.allowedMentions)), { parse: [] });
+});
+
+test("status pagination includes every member and retains the selected page on refresh", async () => {
+  const ui = loadModule("./ui/dynastyMembers.ts", {
+    "discord.js": discord,
+  });
+  const response = makeResponse(Array.from({ length: 9 }, (_, i) => makeMember(i + 1)));
+  const links = [];
+  const snapshot = { response, links, pulledAt: "2026-03-20T12:35:00.000Z" };
+  const firstPage = ui.buildDynastyMembersMessage(snapshot, 0);
+  const secondPage = ui.buildDynastyMembersMessage(snapshot, 1);
+
+  assert.equal(firstPage.embeds[0].toJSON().fields.length, 8);
+  assert.equal(secondPage.embeds[0].toJSON().fields.length, 1);
+  assert.match(secondPage.embeds[0].toJSON().fields[0].name, /Team 9/);
+
+  const buttons = secondPage.components[0].toJSON().components;
+  assert.equal(buttons[0].custom_id, "dynasty-status:page:0");
+  assert.equal(buttons[1].custom_id, "dynasty-status:page:2");
+  assert.equal(buttons[2].custom_id, "dynasty-status:refresh:1");
+  assert.equal(ui.getDynastyStatusPageFromCustomId(buttons[2].custom_id), 1);
 });

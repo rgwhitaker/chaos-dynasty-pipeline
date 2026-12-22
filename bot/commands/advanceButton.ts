@@ -4,7 +4,10 @@ import type {
   ButtonInteraction,
 } from "discord.js";
 import { executeAdvance, postAdvanceAnnouncements } from "@/bot/commands/advance";
-import { ADVANCE_EMOJI, DASHBOARD_ADVANCE_BUTTON_IDS } from "@/bot/ui/readyMessage";
+
+const ADVANCE_CONFIRM_ID = "week-advance:confirm";
+const ADVANCE_CANCEL_ID = "week-advance:cancel";
+const ADVANCE_EMOJI = "⏭️";
 
 /**
  * Encode an optional deadline override (in hours) onto the Confirm button's
@@ -15,7 +18,7 @@ import { ADVANCE_EMOJI, DASHBOARD_ADVANCE_BUTTON_IDS } from "@/bot/ui/readyMessa
  * `<confirm-id>:<hours>`.
  */
 function buildConfirmCustomId(deadlineOverrideHours?: number): string {
-  const base = DASHBOARD_ADVANCE_BUTTON_IDS.confirm;
+  const base = ADVANCE_CONFIRM_ID;
   return deadlineOverrideHours !== undefined
     ? `${base}:${deadlineOverrideHours}`
     : base;
@@ -23,13 +26,13 @@ function buildConfirmCustomId(deadlineOverrideHours?: number): string {
 
 /** Whether a custom id is a Confirm-Advance click (with or without a deadline). */
 function isConfirmCustomId(customId: string): boolean {
-  const base = DASHBOARD_ADVANCE_BUTTON_IDS.confirm;
+  const base = ADVANCE_CONFIRM_ID;
   return customId === base || customId.startsWith(`${base}:`);
 }
 
 /** Parse the optional deadline override encoded on a Confirm button custom id. */
 function parseConfirmDeadline(customId: string): number | undefined {
-  const base = DASHBOARD_ADVANCE_BUTTON_IDS.confirm;
+  const base = ADVANCE_CONFIRM_ID;
   if (!customId.startsWith(`${base}:`)) {
     return undefined;
   }
@@ -38,12 +41,8 @@ function parseConfirmDeadline(customId: string): number | undefined {
 }
 
 /**
- * Build the ephemeral confirmation prompt shown before the week is advanced — by
- * either the dashboard **Advance Week** button or the `/advance` command. It
- * carries Confirm / Cancel buttons so an accidental click can't roll the week
- * forward — the actual advance only runs once Confirm is pressed. An optional
- * deadline override (from `/advance deadline_hours:`) is encoded on the Confirm
- * button so it is applied when the advance runs.
+ * Build the ephemeral confirmation prompt for `/advance`. The optional deadline
+ * override is encoded on the Confirm button so it survives bot restarts.
  */
 export async function buildAdvanceConfirmRow(
   deadlineOverrideHours?: number,
@@ -59,26 +58,16 @@ export async function buildAdvanceConfirmRow(
       .setEmoji(ADVANCE_EMOJI)
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
-      .setCustomId(DASHBOARD_ADVANCE_BUTTON_IDS.cancel)
+      .setCustomId(ADVANCE_CANCEL_ID)
       .setLabel("Cancel")
       .setStyle(ButtonStyle.Secondary),
   );
 }
 
 /**
- * Handle the Advance flow shared by the persistent status dashboard and the
- * `/advance` command. Both are open to any user; the slash command opens its
- * own copy of the confirmation.
- *
- *  1. **Advance Week** (`advance`) — reply with an ephemeral Confirm / Cancel
- *     prompt to guard against accidental advances. The prompt is only ever seen
- *     by the person who clicked.
- *  2. **Cancel** (`cancel`) — dismiss the prompt without advancing.
- *  3. **Confirm Advance** (`confirm`) — run the shared {@link executeAdvance}
- *     logic. Advancing no longer requires teams to be ready (`force: true`): it
- *     rolls the week, recalculates the deadline, resets readiness, refreshes the
- *     dashboard, posts the public mass-tag announcement in the main channel, and
- *     — when everyone was already ready — pings the commissioners separately.
+ * The `/advance` command opens an ephemeral Confirm / Cancel prompt. Confirming
+ * rolls the in-bot week, recalculates its deadline, refreshes the dashboard, and
+ * posts the public announcement.
  *
  * Because dispatch happens from the client's global `InteractionCreate` listener
  * keyed on custom id (not per-message collectors), these buttons keep working
@@ -89,30 +78,13 @@ export async function handleAdvanceButton(
   interaction: ButtonInteraction,
 ): Promise<boolean> {
   const { customId } = interaction;
-  const ids = DASHBOARD_ADVANCE_BUTTON_IDS;
   const isConfirm = isConfirmCustomId(customId);
 
-  if (customId !== ids.advance && customId !== ids.cancel && !isConfirm) {
+  if (customId !== ADVANCE_CANCEL_ID && !isConfirm) {
     return false;
   }
 
-  // Step 1: open the confirmation prompt (ephemeral, only the clicker sees it).
-  if (customId === ids.advance) {
-    const row = await buildAdvanceConfirmRow();
-    await interaction.reply({
-      content:
-        "⚠️ **Advance the dynasty to the next week?**\n" +
-        "This advances regardless of who is marked ready, resets every team's ready " +
-        "status, and posts a public announcement. This can't be undone from here " +
-        "(use `/set-week` to move back).",
-      components: [row],
-      ephemeral: true,
-    });
-    return true;
-  }
-
-  // Step 2: the clicker backed out — collapse the prompt.
-  if (customId === ids.cancel) {
+  if (customId === ADVANCE_CANCEL_ID) {
     await interaction.update({
       content: "Advance cancelled — nothing was changed.",
       components: [],
@@ -120,22 +92,17 @@ export async function handleAdvanceButton(
     return true;
   }
 
-  // Step 3: confirmed — run the shared advance logic and announce the result.
+  // Confirmed: run the shared advance logic and announce the result.
   await interaction.update({ content: "⏳ Advancing the week…", components: [] });
 
   try {
     const deadlineOverrideHours = parseConfirmDeadline(customId);
-    // Advancing no longer requires readiness — force it through so it always
-    // proceeds once confirmed. Any /advance deadline override rides on the id.
     const { result, payload } = await executeAdvance(interaction.client, {
       force: true,
       deadlineOverrideHours,
     });
 
     if (result.advanced) {
-      // Post the public mass-tag announcement (and the commissioner heads-up when
-      // everyone was ready) in the main channel, then leave the clicker a short
-      // ephemeral receipt.
       await postAdvanceAnnouncements(interaction.client, result, interaction.channel);
       await interaction.editReply({
         content: `✅ Advanced to **${result.currentWeekName}**. The announcement has been posted.`,

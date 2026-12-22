@@ -1,7 +1,6 @@
 import { SlashCommandBuilder } from "discord.js";
 import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
-import { notifyCommissionersIfEveryoneReady } from "@/bot/allReadyNotifier";
 import { respondWithTeamChoices } from "@/bot/commands/teamAutocomplete";
 import { getLeagueConfig } from "@/bot/config";
 import { isCommissioner } from "@/bot/permissions";
@@ -67,7 +66,6 @@ export const deleteTeamCommand: BotCommand = {
       }
 
       await store.deleteTeam(teamId);
-      await notifyCommissionersIfEveryoneReady(interaction.client);
       await updateStatusDashboard(interaction.client);
 
       const forcedNote = team.userId ? ` (unlinked <@${team.userId}>)` : "";

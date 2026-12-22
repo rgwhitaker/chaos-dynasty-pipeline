@@ -1,110 +1,85 @@
 import { SlashCommandBuilder } from "discord.js";
 import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
-import { notifyCommissionersIfEveryoneReady } from "@/bot/allReadyNotifier";
+import { getDynastyMembersResponse } from "@/bot/dynastyStatus";
 import { getLeagueConfig } from "@/bot/config";
 import { isCommissioner } from "@/bot/permissions";
+import { logError } from "@/bot/logger";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
-import { getReadyStore } from "@/bot/store/readyStore";
-import { MAX_TEAM_NAME_LENGTH, normalizeTeamName } from "@/bot/store/teamNaming";
+import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
 
-/** Discord caps autocomplete responses at 25 choices. */
 const MAX_AUTOCOMPLETE_RESULTS = 25;
 
-/**
- * `/register` — link a Discord user to a team, creating the team if it does not
- * already exist. Restricted to commissioners (configured role or Manage Server
- * permission), matching `/advance`.
- */
 export const registerCommand: BotCommand = {
   data: new SlashCommandBuilder()
     .setName("register")
-    .setDescription("Register a Discord user to a team (commissioners only).")
+    .setDescription("Link a Discord user to a Dynasty member (commissioners only).")
     .addUserOption((option) =>
       option
         .setName("user")
-        .setDescription("The Discord user to link to the team.")
+        .setDescription("The Discord user to link.")
         .setRequired(true),
     )
     .addStringOption((option) =>
       option
-        .setName("team")
-        .setDescription("The team name (existing or new). Start typing to search.")
+        .setName("member")
+        .setDescription("The Dynasty member to link. Start typing to search.")
         .setRequired(true)
-        .setAutocomplete(true)
-        .setMaxLength(MAX_TEAM_NAME_LENGTH),
+        .setAutocomplete(true),
     ),
 
   async execute(interaction: ChatInputCommandInteraction) {
-    const config = getLeagueConfig();
-
-    // Permission check: commissioners only (same rule as `/advance`).
-    if (!isCommissioner(interaction, config)) {
+    if (!isCommissioner(interaction, getLeagueConfig())) {
       await interaction.reply({
-        content: "Only commissioners can register users to teams.",
+        content: "Only commissioners can register Dynasty members.",
         ephemeral: true,
       });
       return;
     }
 
     const targetUser = interaction.options.getUser("user", true);
-    const rawTeam = interaction.options.getString("team", true);
-    const teamQuery = normalizeTeamName(rawTeam);
-
-    if (!teamQuery) {
+    const memberUserId = Number(interaction.options.getString("member", true));
+    if (!Number.isSafeInteger(memberUserId) || memberUserId <= 0) {
       await interaction.reply({
-        content: "Please provide a team name.",
+        content: "Choose a Dynasty member from the autocomplete list.",
         ephemeral: true,
       });
       return;
     }
 
-    if (teamQuery.length > MAX_TEAM_NAME_LENGTH) {
-      await interaction.reply({
-        content: `Team names must be ${MAX_TEAM_NAME_LENGTH} characters or fewer.`,
-        ephemeral: true,
-      });
-      return;
-    }
-
-    // Registering may create a team and touch the store, so defer to stay within
-    // Discord's response window. Ephemeral to keep admin actions quiet.
     await interaction.deferReply({ ephemeral: true });
 
     try {
-      const store = getReadyStore();
-
-      // Reuse an existing team when the name/abbreviation already matches;
-      // otherwise create a new one.
-      let team = await store.findTeamByNameOrAbbreviation(teamQuery);
-      let created = false;
-      if (!team) {
-        team = await store.createTeam({ name: teamQuery });
-        created = true;
-      }
-
-      // If the user is already on this exact team, there is nothing to do.
-      const existing = await store.getTeamByDiscordUserId(targetUser.id);
-      if (existing && existing.id === team.id) {
+      const response = await getDynastyMembersResponse();
+      const member = response.data.find((candidate) => candidate.user_id === memberUserId);
+      if (!member) {
         await interaction.editReply({
-          content: `${targetUser} is already registered to **${team.name}**.`,
+          content: "That member is no longer in the latest Dynasty data. Run `/register` again and choose a current member.",
         });
         return;
       }
 
-      const linked = await store.linkTeamToDiscordUser(team.id, targetUser.id);
-      if (created) {
-        await notifyCommissionersIfEveryoneReady(interaction.client);
-        await updateStatusDashboard(interaction.client);
-      }
+      const store = getDynastyMemberLinkStore();
+      const previous = await store.findByMember(response.league_id, member.user_id);
+      await store.link({
+        discordUserId: targetUser.id,
+        leagueId: response.league_id,
+        memberUserId: member.user_id,
+        teamKey: member.team_key,
+      });
+      await updateStatusDashboard(interaction.client);
 
-      const moved = existing ? ` (moved from **${existing.name}**)` : "";
-      const createdNote = created ? " (new team created)" : "";
+      const moved = previous && previous.discordUserId !== targetUser.id
+        ? ` (previously linked to <@${previous.discordUserId}>)`
+        : "";
       await interaction.editReply({
-        content: `Registered ${targetUser} to **${linked.name}**${createdNote}${moved}.`,
+        content:
+          `Linked ${targetUser} to **${member.team_name} — ${member.user_name}** ` +
+          `(member ID ${member.user_id}).${moved}`,
+        allowedMentions: { parse: [] },
       });
     } catch (error) {
-      console.error("[register] Failed to register user to team", error);
+      logError("Failed to register Discord user to Dynasty member", error);
       await interaction.editReply({
         content: "Sorry, I couldn't complete the registration right now. Please try again shortly.",
       });
@@ -113,28 +88,33 @@ export const registerCommand: BotCommand = {
 
   async autocomplete(interaction: AutocompleteInteraction) {
     const focused = interaction.options.getFocused(true);
-    if (focused.name !== "team") {
+    if (focused.name !== "member") {
       await interaction.respond([]);
       return;
     }
 
     try {
-      const store = getReadyStore();
-      const teams = await store.searchTeams(String(focused.value), MAX_AUTOCOMPLETE_RESULTS);
-
-      const choices = teams.map((team) => {
-        const label = team.abbreviation ? `${team.name} (${team.abbreviation})` : team.name;
-        return {
-          // Discord requires choice names to be <= 100 characters.
-          name: label.slice(0, 100),
-          value: team.name.slice(0, MAX_TEAM_NAME_LENGTH),
-        };
+      const response = await getDynastyMembersResponse({
+        cacheMaxAgeMs: 30_000,
+        timeoutMs: 1_500,
       });
+      const query = String(focused.value).trim().toLowerCase();
+      const choices = response.data
+        .filter((member) =>
+          !query ||
+          member.user_name.toLowerCase().includes(query) ||
+          member.team_name.toLowerCase().includes(query) ||
+          String(member.user_id).includes(query),
+        )
+        .slice(0, MAX_AUTOCOMPLETE_RESULTS)
+        .map((member) => ({
+          name: `${member.team_name} — ${member.user_name} (${member.user_id})`.slice(0, 100),
+          value: String(member.user_id),
+        }));
 
       await interaction.respond(choices);
     } catch (error) {
-      console.error("[register] Autocomplete lookup failed", error);
-      // Respond with an empty list so the client doesn't hang on failure.
+      logError("Dynasty member autocomplete failed", error);
       await interaction.respond([]);
     }
   },

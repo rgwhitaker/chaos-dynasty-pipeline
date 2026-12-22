@@ -174,8 +174,8 @@ function setup(extractReport) {
     "@/lib/grok/roasts": roastHelpers,
   });
   const entries = [
-    { team: { id: "z-iowa", name: "Iowa", userId: "123" } },
-    { team: { id: "a-indiana", name: "Indiana", userId: "456" } },
+    { id: "z-iowa", name: "Iowa", userId: "123" },
+    { id: "a-indiana", name: "Indiana", userId: "456" },
   ];
   function message(channelId = "10", userId = "123") {
     return {
@@ -361,8 +361,8 @@ test("the reported 2026 Week 0 game is confirmed and saved with the correct home
     assignments: [{ coach: "Albert", program: "UNLV" }, { coach: "Jpatt", program: "Indiana" }],
   }]);
   const entries = [
-    { team: { id: "unlv", name: "UNLV", userId: "123" } },
-    { team: { id: "indiana", name: "Indiana", userId: "456" } },
+    { id: "unlv", name: "UNLV", userId: "123" },
+    { id: "indiana", name: "Indiana", userId: "456" },
   ];
   const msg = f.message();
   await f.handleScoreMessage(msg, "in 2026 Week 0, Al beat Jpatt 38 to 16. Al was at home.", entries);
@@ -404,8 +404,8 @@ test("a missing historical assignment uses the registered user's current team wi
     year: 2026, revisionId: "history-one", assignments: [{ coach: "Jpatt", program: "Florida" }],
   }]);
   const entries = [
-    { team: { id: "michigan", name: "Michigan", userId: "123" } },
-    { team: { id: "indiana", name: "Indiana", userId: "456" } },
+    { id: "michigan", name: "Michigan", userId: "123" },
+    { id: "indiana", name: "Indiana", userId: "456" },
   ];
   const msg = f.message();
   await f.handleScoreMessage(msg, "in 2026 Week 0, Al beat Jpatt 38 to 16. Al was at home.", entries);
@@ -442,8 +442,8 @@ test("a registered program already assigned to another historical coach is not u
     assignments: [{ coach: "Derek", program: "Michigan" }, { coach: "Jpatt", program: "Florida" }],
   }]);
   const entries = [
-    { team: { id: "michigan", name: "Michigan", userId: "123" } },
-    { team: { id: "indiana", name: "Indiana", userId: "456" } },
+    { id: "michigan", name: "Michigan", userId: "123" },
+    { id: "indiana", name: "Indiana", userId: "456" },
   ];
   const msg = f.message();
   await f.handleScoreMessage(msg, "in 2026 Week 0, Al beat Jpatt 38 to 16. Al was at home.", entries);
@@ -462,8 +462,8 @@ test("without any season history the linked users' current teams are confirmed a
   const f = setup(extractor.extractScoreReport);
   f.setMembers({ "123": "Albert", "456": "Jpatt" });
   const entries = [
-    { team: { id: "michigan", name: "Michigan", userId: "123" } },
-    { team: { id: "indiana", name: "Indiana", userId: "456" } },
+    { id: "michigan", name: "Michigan", userId: "123" },
+    { id: "indiana", name: "Indiana", userId: "456" },
   ];
   const msg = f.message();
   await f.handleScoreMessage(msg, "in 2026 Week 0, Al beat Jpatt 38 to 16. Al was at home.", entries);

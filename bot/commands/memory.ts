@@ -25,7 +25,7 @@ async function confirm(interaction: ChatInputCommandInteraction, scope: "own" | 
   );
   await interaction.reply({
     content: all
-      ? "This permanently clears all bot conversations, roast history, logged chat, reminder counts, reported PvP scores, and coach history. Confirm?"
+      ? "This permanently clears all bot conversations, roast history, logged chat, reported PvP scores, and coach history. Confirm?"
       : "This permanently deletes your bot conversations, roasts directed at you, logged messages, and pending score and coach history reports. Confirmed scores and coach history remain.",
     components: [row],
     ephemeral: true,
@@ -40,7 +40,7 @@ export const forgetMeCommand: BotCommand = {
 
 export const resetMemoryCommand: BotCommand = {
   data: new SlashCommandBuilder().setName("reset-memory")
-    .setDescription("Clear bot memory and reminder history for a new game (commissioners only)."),
+    .setDescription("Clear bot memory and reported score/coach history (commissioners only)."),
   execute: (interaction) => confirm(interaction, "all"),
 };
 
@@ -69,7 +69,7 @@ export async function handleMemoryButton(interaction: ButtonInteraction): Promis
       }
     });
     await interaction.editReply({
-      content: match[1] === "all" ? "Bot memory and reminder history were cleared." : "Your stored bot memory and logged messages were deleted.",
+      content: match[1] === "all" ? "Bot memory and reported score/coach history were cleared." : "Your stored bot memory and logged messages were deleted.",
       components: [],
     });
   } catch (error) {

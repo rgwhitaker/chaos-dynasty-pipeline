@@ -1,60 +1,89 @@
-import type { Client } from "discord.js";
+import type { Client, Message } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { getStatusChannelId } from "@/bot/config";
-import { getDynastyReadySummary } from "@/bot/dynastyStatus";
+import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import { getBotStateStore } from "@/bot/store/botStateStore";
-import { buildStatusDashboardMessage } from "@/bot/ui/statusDashboard";
+import { buildDynastyMembersMessage, getDynastyStatusPageFromCustomId } from "@/bot/ui/dynastyMembers";
+
+function getCurrentPage(message: Message): number {
+  for (const row of message.components) {
+    if (!("components" in row)) {
+      continue;
+    }
+    for (const component of row.components) {
+      if ("customId" in component && component.customId) {
+        const page = getDynastyStatusPageFromCustomId(component.customId);
+        if (page !== undefined) {
+          return page;
+        }
+      }
+    }
+  }
+  return 0;
+}
 
 /**
- * Create or update the single persistent status-dashboard message in the
- * configured `STATUS_CHANNEL_ID` channel.
- *
- * The message id is persisted (see {@link getBotStateStore}) so the same message
- * is edited across restarts instead of posting a new one each time. This is
- * best-effort and never throws: a missing/misconfigured channel or a deleted
- * message is logged and (when possible) recovered by posting a fresh message.
- * Callers can safely fire-and-forget it after mutating readiness/week state.
+ * Create or update the persistent API-backed member dashboard. The page the
+ * dashboard was showing is retained during scheduled refreshes.
  */
 export async function updateStatusDashboard(client: Client): Promise<void> {
   const channelId = getStatusChannelId();
   if (!channelId) {
-    // No dashboard configured — nothing to do. Callers can always invoke this.
     return;
   }
 
   try {
     const stateStore = getBotStateStore();
-
-    const summary = await getDynastyReadySummary();
-    const message = await buildStatusDashboardMessage(summary);
-
     const channel = await fetchSendableTextChannel(client, channelId);
     if (!channel) {
-      logWarn(
-        `STATUS_CHANNEL_ID (${channelId}) is not a text channel the bot can post to.`,
-      );
+      logWarn(`STATUS_CHANNEL_ID (${channelId}) is not a text channel the bot can post to.`);
       return;
     }
 
-    // Try to edit the existing dashboard message in place.
     const existingRef = await stateStore.getStatusMessageRef();
+    let existing: Message | undefined;
     if (existingRef && existingRef.channelId === channelId) {
       try {
-        const existing = await channel.messages.fetch(existingRef.messageId);
-        await existing.edit(message);
-        return;
+        existing = await channel.messages.fetch(existingRef.messageId);
       } catch (error) {
-        // The stored message was likely deleted — fall through and repost.
         logWarn(
-          `Persistent status message ${existingRef.messageId} could not be edited; reposting.`,
+          `Persistent status message ${existingRef.messageId} could not be fetched; reposting.`,
         );
-        logError("Status dashboard edit failed", error);
+        logError("Status dashboard fetch failed", error);
         await stateStore.clearStatusMessageRef();
       }
     }
 
-    // No usable existing message — post a new one and remember its id.
+    let snapshot: DynastyStatusSnapshot;
+    try {
+      snapshot = await getDynastyStatusSnapshot();
+    } catch (error) {
+      logError("Failed to load Dynasty member status data for the dashboard", error);
+      const unavailable = {
+        content: "Dynasty member status data is unavailable. No cached or self-reported status is being shown.",
+        embeds: [],
+        components: [],
+        allowedMentions: { parse: [] },
+      };
+      if (existing) {
+        await existing.edit(unavailable);
+      } else {
+        const sent = await channel.send(unavailable);
+        await stateStore.setStatusMessageRef({ channelId, messageId: sent.id });
+      }
+      return;
+    }
+
+    const page = existing ? getCurrentPage(existing) : 0;
+    const message = buildDynastyMembersMessage(snapshot, page);
+
+    if (existing) {
+      await existing.edit(message);
+      return;
+    }
+
     const sent = await channel.send(message);
     await stateStore.setStatusMessageRef({ channelId, messageId: sent.id });
     logBot(`Posted persistent status dashboard message ${sent.id} to channel ${channelId}.`);

@@ -3,55 +3,62 @@ import type { ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
 import { getLeagueConfig } from "@/bot/config";
 import { isCommissioner } from "@/bot/permissions";
+import { logError } from "@/bot/logger";
+import { updateStatusDashboard } from "@/bot/statusDashboard";
+import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
 import { getReadyStore } from "@/bot/store/readyStore";
 
-/**
- * `/unlink` — remove a Discord user's link to whatever team they are currently
- * on, without deleting the team. Restricted to commissioners (configured role or
- * Manage Server permission).
- */
 export const unlinkCommand: BotCommand = {
   data: new SlashCommandBuilder()
     .setName("unlink")
-    .setDescription("Remove a user's link to their current team (commissioners only).")
+    .setDescription("Remove a user's Dynasty member link (commissioners only).")
     .addUserOption((option) =>
       option
         .setName("user")
-        .setDescription("The Discord user to unlink from their team.")
+        .setDescription("The Discord user to unlink.")
         .setRequired(true),
     ),
 
   async execute(interaction: ChatInputCommandInteraction) {
-    const config = getLeagueConfig();
-
-    if (!isCommissioner(interaction, config)) {
+    if (!isCommissioner(interaction, getLeagueConfig())) {
       await interaction.reply({
-        content: "Only commissioners can unlink users from teams.",
+        content: "Only commissioners can unlink Dynasty members.",
         ephemeral: true,
       });
       return;
     }
 
     const targetUser = interaction.options.getUser("user", true);
-
     await interaction.deferReply({ ephemeral: true });
 
     try {
-      const store = getReadyStore();
-      const team = await store.unlinkDiscordUser(targetUser.id);
+      const [memberLink, team] = await Promise.all([
+        getDynastyMemberLinkStore().unlinkDiscordUser(targetUser.id),
+        getReadyStore().unlinkDiscordUser(targetUser.id),
+      ]);
 
-      if (!team) {
+      if (memberLink) {
+        await updateStatusDashboard(interaction.client);
+      }
+
+      if (!memberLink && !team) {
         await interaction.editReply({
-          content: `${targetUser} isn't linked to a team, so there's nothing to unlink.`,
+          content: `${targetUser} isn't linked to a Dynasty member.`,
         });
         return;
       }
 
+      const member = memberLink
+        ? `Dynasty member ${memberLink.memberUserId} (team key ${memberLink.teamKey})`
+        : "";
+      const legacyTeam = team ? `legacy team **${team.name}**` : "";
+      const removed = [member, legacyTeam].filter(Boolean).join(" and ");
       await interaction.editReply({
-        content: `Unlinked ${targetUser} from **${team.name}**.`,
+        content: `Unlinked ${targetUser} from ${removed}.`,
+        allowedMentions: { parse: [] },
       });
     } catch (error) {
-      console.error("[unlink] Failed to unlink user from team", error);
+      logError("Failed to unlink Discord user", error);
       await interaction.editReply({
         content: "Sorry, I couldn't unlink that user right now. Please try again shortly.",
       });

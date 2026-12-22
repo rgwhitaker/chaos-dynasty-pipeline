@@ -93,22 +93,6 @@ export function getAnnounceChannelId(): string | undefined {
 }
 
 /**
- * The Discord channel id that receives the recurring "not ready" reminders.
- * Set `REMINDER_CHANNEL_ID` to post reminders to a dedicated channel. When
- * unset, reminders fall back to the announce channel (`ANNOUNCE_CHANNEL_ID`) so
- * they land where weekly advance announcements are posted. `STATUS_CHANNEL_ID`
- * remains the final legacy fallback; when none are set, reminders are skipped
- * (a warning is logged).
- */
-export function getReminderChannelId(): string | undefined {
-  return (
-    process.env.REMINDER_CHANNEL_ID?.trim() ||
-    getAnnounceChannelId() ||
-    getStatusChannelId()
-  );
-}
-
-/**
  * Whether the bot should attempt to start/log in. Defaults to disabled so the
  * Next.js app can run (build, preview, tests) without Discord credentials.
  */

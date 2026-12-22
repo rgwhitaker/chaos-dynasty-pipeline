@@ -4,9 +4,8 @@ import type { BotCommand } from "@/bot/commands/types";
 import { getLeagueConfig } from "@/bot/config";
 import { isCommissioner } from "@/bot/permissions";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
-import { getBotStateStore } from "@/bot/store/botStateStore";
 import { getReadyStore } from "@/bot/store/readyStore";
-import { buildReadyStatusMessage, formatDeadline } from "@/bot/ui/readyMessage";
+import { formatDeadline } from "@/bot/ui/weekDeadline";
 import { findWeekIndexByName, searchWeeks } from "@/lib/weekSchedule";
 
 /** Discord caps autocomplete responses at 25 choices. */
@@ -97,25 +96,13 @@ export const setWeekCommand: BotCommand = {
         weekIndex,
         deadlineOverrideHours ? { deadlineOverrideHours } : undefined,
       );
-      let reminderWarning = "";
-      if (weekState.advancedAt) {
-        try {
-          await getBotStateStore().setLastAdvanceAt(weekState.advancedAt);
-        } catch (error) {
-          console.error("[set-week] Failed to record reminder start time", error);
-          reminderWarning = "\n⚠️ The reminder timer could not be updated; check the bot logs.";
-        }
-      }
-
-      const summary = await store.getReadySummary();
-      const message = await buildReadyStatusMessage(summary);
       const deadline = formatDeadline(weekState.deadline);
       const deadlineLine = deadline ? `\n🗓️ Deadline: ${deadline}` : "";
 
       await interaction.editReply({
         content:
-          `📢 The dynasty is now on **${weekState.weekName}**.${deadlineLine}${reminderWarning}`,
-        ...message,
+          `📢 The in-bot dynasty calendar is now on **${weekState.weekName}**.` +
+          `${deadlineLine}`,
       });
 
       // Keep the persistent status dashboard in sync with the new week.
