@@ -35,7 +35,7 @@ function loadPosterModule() {
 
 test("status poster renders supplied WebP logos as a Discord-ready PNG", async () => {
   const poster = loadPosterModule();
-  const image = await poster.renderDynastyStatusPoster({
+  const input = {
     leagueId: 582658,
     periodDisplayName: "Week 0",
     season: 2026,
@@ -71,14 +71,15 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
         linked: true,
       },
     ],
-  });
+  };
+  const image = await poster.renderDynastyStatusPoster(input);
   const metadata = await sharp(image).metadata();
   const { data: pixels, info } = await sharp(image)
     .raw()
     .toBuffer({ resolveWithObject: true });
 
   assert.equal(metadata.format, "png");
-  assert.equal(metadata.width, 1200);
+  assert.equal(metadata.width, 1000);
   assert.ok(metadata.height >= 330);
   assert.ok(metadata.height < 450, "two member cards share one poster row");
   assert.ok(image.length > 1000);
@@ -95,8 +96,8 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   assert.ok(visibleHeaderPixels > 100, "poster text renders using bundled fonts without system fonts");
 
   let yellowLogoPixels = 0;
-  for (let y = 223; y < 311; y += 1) {
-    for (let x = 42; x < 130; x += 1) {
+  for (let y = 155; y < 215; y += 1) {
+    for (let x = 36; x < 96; x += 1) {
       const offset = (y * info.width + x) * info.channels;
       if (pixels[offset] > 180 && pixels[offset + 1] > 120 && pixels[offset + 2] < 80) {
         yellowLogoPixels += 1;
@@ -104,4 +105,21 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
     }
   }
   assert.ok(yellowLogoPixels > 20, "the supplied Iowa logo is composited into the poster");
+
+  for (let y = 215; y < 230; y += 1) {
+    for (let x = 36; x < 96; x += 1) {
+      const offset = (y * info.width + x) * info.channels;
+      assert.ok(
+        !(pixels[offset] > 180 && pixels[offset + 1] > 120 && pixels[offset + 2] < 80),
+        "the logo stays above the card divider",
+      );
+    }
+  }
+
+  const fullRoster = await poster.renderDynastyStatusPoster({
+    ...input,
+    members: Array.from({ length: 7 }, (_, index) => input.members[index % 2]),
+  });
+  const fullRosterMetadata = await sharp(fullRoster).metadata();
+  assert.ok(fullRosterMetadata.height <= 850, "seven members fit in a compact one-page poster");
 });

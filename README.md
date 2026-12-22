@@ -189,7 +189,8 @@ reposting only if the stored message was deleted. `/status` shows the same data
 ephemerally.
 
 Each page posts a dark, card-style PNG roster directly as an image attachment,
-with member cards arranged in two columns. It shows the member's team and name,
+with member cards arranged in two columns and compact, larger-text details for
+Discord's inline preview. It shows the member's team and name,
 role, online state, `ready_to_advance`, `game_result`, opponent, recruiting
 hours, autopilot state, and linked Discord nickname. Supplied WebP team logos
 are rendered into the poster. Text uses bundled Roboto glyph outlines, so

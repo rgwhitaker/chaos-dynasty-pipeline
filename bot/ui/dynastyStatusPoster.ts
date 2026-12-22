@@ -5,13 +5,14 @@ import * as fontkit from "fontkit";
 import type { Font } from "fontkit";
 import sharp from "sharp";
 
-const POSTER_WIDTH = 1200;
-const HEADER_HEIGHT = 178;
-const CARD_WIDTH = 568;
-const CARD_HEIGHT = 178;
-const CARD_GAP = 14;
+const POSTER_WIDTH = 1000;
+const HEADER_HEIGHT = 130;
+const CARD_WIDTH = 472;
+const CARD_HEIGHT = 155;
+const CARD_GAP = 12;
 const COLUMN_GAP = 16;
-const PAGE_PADDING = 28;
+const PAGE_PADDING = 20;
+const LOGO_SIZE = 60;
 const TEAM_LOGO_FILES: Record<string, string> = {
   florida: "florida-100.webp",
   georgia: "georgia-100.webp",
@@ -117,14 +118,24 @@ function svgText(
     color?: string;
     weight?: number;
     limit?: number;
+    maxWidth?: number;
     anchor?: "start" | "middle" | "end";
   } = {},
 ): string {
-  const text = cleanText(value, options.limit ?? 52);
+  let text = cleanText(value, options.limit ?? 52);
   const font = (options.weight ?? 400) >= 600 ? BOLD_FONT : REGULAR_FONT;
   const scale = (options.size ?? 18) / font.unitsPerEm;
-  const run = font.layout(text);
-  const advance = run.positions.reduce((sum, position) => sum + position.xAdvance, 0) * scale;
+  let run = font.layout(text);
+  const width = () => run.positions.reduce((sum, position) => sum + position.xAdvance, 0) * scale;
+  if (options.maxWidth !== undefined && width() > options.maxWidth) {
+    const characters = Array.from(text);
+    do {
+      characters.pop();
+      text = `${characters.join("")}…`;
+      run = font.layout(text);
+    } while (characters.length > 0 && width() > options.maxWidth);
+  }
+  const advance = width();
   let cursorX = x;
   if (options.anchor === "middle") {
     cursorX -= advance / 2;
@@ -177,11 +188,11 @@ function renderCard(
   index: number,
   hasLogo: boolean,
 ): string {
-  const x = 24 + (index % 2) * (CARD_WIDTH + COLUMN_GAP);
+  const x = 20 + (index % 2) * (CARD_WIDTH + COLUMN_GAP);
   const y = HEADER_HEIGHT + 8 + Math.floor(index / 2) * (CARD_HEIGHT + CARD_GAP);
   const logo = hasLogo
     ? ""
-    : `<rect x="${x + 20}" y="${y + 50}" width="68" height="68" rx="14" fill="#26313d"/>${svgText(member.teamName.slice(0, 3).toUpperCase(), x + 54, y + 92, { size: 20, weight: 700, anchor: "middle" })}`;
+    : `<rect x="${x + 16}" y="${y + 17}" width="${LOGO_SIZE}" height="${LOGO_SIZE}" rx="14" fill="#26313d"/>${svgText(member.teamName.slice(0, 3).toUpperCase(), x + 46, y + 54, { size: 18, weight: 700, anchor: "middle" })}`;
   const isBye = member.opponent.trim().toLowerCase() === "bye";
   const gameResult = isBye ? "Bye" : cleanText(member.gameResult, 20);
   const opponent = isBye
@@ -197,59 +208,58 @@ function renderCard(
   return [
     `<rect x="${x}" y="${y}" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="18" fill="#171e26" stroke="#303a46" stroke-width="2"/>`,
     logo,
-    svgText(`${member.teamName} · ${member.userName}`, x + 106, y + 38, {
-      size: 21,
+    svgText(`${member.teamName} · ${member.userName}`, x + 94, y + 29, {
+      size: 23,
       weight: 700,
       limit: 35,
+      maxWidth: CARD_WIDTH - 110,
     }),
-    `<rect x="${x + 106}" y="${y + 50}" width="78" height="23" rx="7" fill="${roleColor}"/>`,
-    svgText(cleanText(member.role, 14), x + 145, y + 66, {
-      size: 13,
+    `<rect x="${x + 94}" y="${y + 37}" width="76" height="23" rx="7" fill="${roleColor}"/>`,
+    svgText(cleanText(member.role, 14), x + 132, y + 54, {
+      size: 16,
       weight: 600,
       anchor: "middle",
+      maxWidth: 68,
     }),
-    `<circle cx="${x + 203}" cy="${y + 62}" r="6" fill="${member.online ? "#55c978" : "#9299a3"}"/>`,
-    svgText(member.online ? "Online" : "Offline", x + 216, y + 68, {
-      size: 14,
+    `<circle cx="${x + 189}" cy="${y + 49}" r="6" fill="${member.online ? "#55c978" : "#9299a3"}"/>`,
+    svgText(member.online ? "Online" : "Offline", x + 202, y + 55, {
+      size: 18,
       color: "#c5cbd2",
     }),
-    `<circle cx="${x + 315}" cy="${y + 62}" r="6" fill="${member.ready ? "#55c978" : "#eb4248"}"/>`,
-    svgText(member.ready ? "Ready" : "Not ready", x + 328, y + 68, {
-      size: 14,
+    `<circle cx="${x + 310}" cy="${y + 49}" r="6" fill="${member.ready ? "#55c978" : "#eb4248"}"/>`,
+    svgText(member.ready ? "Ready" : "Not ready", x + 323, y + 55, {
+      size: 18,
       color: member.ready ? "#55c978" : "#f05252",
     }),
-    svgText(gameResult, x + 106, y + 96, {
-      size: 17,
+    svgText(gameResult, x + 94, y + 82, {
+      size: 19,
       color: getResultColor(gameResult),
       weight: 700,
       limit: 20,
+      maxWidth: 108,
     }),
     opponent
-      ? svgText(opponent, x + 200, y + 96, { size: 14, color: "#aeb7c2", limit: 32 })
+      ? svgText(opponent, x + 210, y + 82, {
+          size: 18,
+          color: "#aeb7c2",
+          limit: 32,
+          maxWidth: CARD_WIDTH - 226,
+        })
       : "",
-    `<path d="M${x + 16} ${y + 111}h${CARD_WIDTH - 32} M${x + 176} ${y + 120}v46 M${x + 334} ${y + 120}v46" stroke="#46515e" stroke-width="2"/>`,
-    svgText("RECRUITING", x + 18, y + 135, {
-      size: 11,
-      color: "#aeb7c2",
-      weight: 600,
-    }),
-    svgText(`${member.recruitingHours} hrs`, x + 18, y + 158, {
-      size: 14,
+    `<path d="M${x + 16} ${y + 91}h${CARD_WIDTH - 32}" stroke="#46515e" stroke-width="2"/>`,
+    svgText(`Recruiting: ${member.recruitingHours} hrs`, x + 16, y + 116, {
+      size: 19,
       color: member.recruitingHours > 0 ? "#55c978" : "#e7ebf0",
-      weight: 600,
+      maxWidth: 218,
     }),
-    svgText("AUTOPILOT", x + 194, y + 135, {
-      size: 11,
-      color: "#aeb7c2",
-      weight: 600,
+    svgText(`Autopilot: ${member.autoPilot}`, x + 240, y + 116, {
+      size: 19,
+      maxWidth: CARD_WIDTH - 256,
     }),
-    svgText(member.autoPilot, x + 194, y + 158, { size: 14, limit: 18 }),
-    svgText("DISCORD", x + 352, y + 135, {
-      size: 11,
-      color: "#aeb7c2",
-      weight: 600,
+    svgText(`Discord: ${discordLabel}`, x + 16, y + 141, {
+      size: 19,
+      maxWidth: CARD_WIDTH - 32,
     }),
-    svgText(discordLabel, x + 352, y + 158, { size: 14, limit: 22 }),
   ].join("");
 }
 
@@ -265,24 +275,24 @@ export async function renderDynastyStatusPoster(
   const pulledAt = formatUtc(input.pulledAt);
   const observedRange = `${formatUtc(input.firstSeenAt)} to ${formatUtc(input.lastSeenAt)}`;
   const header = [
-    svgText("DYNASTY · MEMBER STATUS", 28, 48, { size: 34, weight: 700, limit: 32 }),
+    svgText("DYNASTY · MEMBER STATUS", 24, 35, { size: 32, weight: 700, limit: 32 }),
     svgText(
       `${input.periodDisplayName} · EA League ${input.leagueId} · Season ${input.season}`,
-      28,
-      87,
+      24,
+      65,
       {
       size: 21,
       color: "#b1b8c2",
       limit: 56,
       },
     ),
-    svgText(`Snapshot pulled ${pulledAt} · API v${input.dataVersion}`, 28, 121, {
-      size: 16,
+    svgText(`Snapshot pulled ${pulledAt} · API v${input.dataVersion}`, 24, 90, {
+      size: 18,
       color: "#b1b8c2",
       limit: 90,
     }),
-    svgText(`Period observed ${observedRange}`, 28, 151, {
-      size: 14,
+    svgText(`Period observed ${observedRange}`, 24, 114, {
+      size: 16,
       color: "#8f99a6",
       limit: 112,
     }),
@@ -304,11 +314,11 @@ export async function renderDynastyStatusPoster(
       if (!logo) {
         return undefined;
       }
-      const left = 24 + (index % 2) * (CARD_WIDTH + COLUMN_GAP) + 20;
-      const top = HEADER_HEIGHT + 8 + Math.floor(index / 2) * (CARD_HEIGHT + CARD_GAP) + 50;
+      const left = 20 + (index % 2) * (CARD_WIDTH + COLUMN_GAP) + 16;
+      const top = HEADER_HEIGHT + 8 + Math.floor(index / 2) * (CARD_HEIGHT + CARD_GAP) + 17;
       return {
         input: await sharp(logo)
-          .resize(68, 68, {
+          .resize(LOGO_SIZE, LOGO_SIZE, {
             fit: "contain",
             background: { r: 0, g: 0, b: 0, alpha: 0 },
           })
