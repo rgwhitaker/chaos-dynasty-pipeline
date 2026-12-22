@@ -63,7 +63,9 @@ async function pollDynastyApi(client: Client): Promise<void> {
   try {
     await syncDynastyWeekFromSnapshot(client, snapshot);
     await runWeekAnnouncements(client);
-    await runScheduledMatchups(client);
+    void runScheduledMatchups(client).catch((error) =>
+      logError("Failed to process scheduled matchup previews", error),
+    );
   } catch (error) {
     logError("Failed to synchronize the calendar from Dynasty API data", error);
   }
