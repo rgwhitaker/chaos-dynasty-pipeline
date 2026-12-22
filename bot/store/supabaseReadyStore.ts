@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { assignGame, buildGameAwareSummary, type GameSchedule } from "@/bot/gameSchedule";
+import { assertGameScheduleSnapshot, assignGame, buildGameAwareSummary, type GameSchedule, type GameScheduleSnapshot } from "@/bot/gameSchedule";
 import type {
   AdvanceOptions,
   CreateTeamInput,
@@ -487,7 +487,7 @@ export class SupabaseReadyStore implements ReadyStore {
     return buildGameAwareSummary(weekState, entries, this.config);
   }
 
-  async setGameAssignment(teamId: string, assignment: GameAssignment | null, expectedWeekNumber: number, expectedStartedAt?: string): Promise<void> {
+  async setGameAssignment(teamId: string, assignment: GameAssignment | null, expectedWeekNumber: number, expectedStartedAt?: string, expectedSchedule?: GameScheduleSnapshot): Promise<void> {
     const week = await this.getWeekState();
     if (!week.isGameWeek || week.weekNumber !== expectedWeekNumber || week.advancedAt !== expectedStartedAt) {
       throw new Error("The current game week changed; refresh and try again.");
@@ -500,7 +500,9 @@ export class SupabaseReadyStore implements ReadyStore {
       throw new Error("The current game week changed; refresh and try again.");
     }
     const teams = await this.fetchTeamRows();
-    const result = assignGame(data.game_schedule, teams.map((team) => team.id), teamId, assignment);
+    const teamIds = teams.map((team) => team.id);
+    assertGameScheduleSnapshot(expectedSchedule, data.game_schedule, teamIds);
+    const result = assignGame(data.game_schedule, teamIds, teamId, assignment);
     if (result.changedTeamIds.length === 0) return;
     const { error: saveError } = await this.client.rpc("set_week_game_schedule", {
       p_dynasty_id: this.config.dynastyId,

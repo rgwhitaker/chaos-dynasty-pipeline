@@ -41,6 +41,7 @@ function setup(count = 2) {
     "@/bot/store/readyStore": { getReadyStore: () => store },
     "@/bot/ui/readyMessage": {
       COMMISSIONER_READY_BUTTON_ID: "status-dashboard:manage-ready",
+      COMMISSIONER_GAMES_BUTTON_ID: "wg:open",
       readyCycleId: (value) => crypto.createHash("sha256")
         .update(`${value.weekNumber}:${value.deadline ?? ""}`).digest("hex").slice(0, 20),
     },
@@ -89,6 +90,7 @@ test("only commissioners can open the private panel and toggle teams", async () 
   await fixture.handleCommissionerReadyButton(open);
   assert.equal(open.deferPayload.ephemeral, true);
   const buttons = open.payload.components[0].toJSON().components;
+  assert.equal(open.payload.components[1].toJSON().components[0].custom_id, "wg:open");
   assert.equal(buttons[0].label, "🏈");
   assert.equal(buttons[0].style, 4);
   assert.equal(buttons[1].emoji.id, "123456789012345678");
