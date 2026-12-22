@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { assignGame, buildGameAwareSummary, type GameSchedule } from "@/bot/gameSchedule";
 import type {
   AdvanceOptions,
   CreateTeamInput,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/weekSchedule";
 import type {
   AdvanceResult,
+  GameAssignment,
   LeagueConfig,
   ReadyStatus,
   ReadySummary,
@@ -57,6 +59,9 @@ interface DynastyStateRow {
   dynasty_id: string;
   current_week: number;
   deadline: string | null;
+  week_started_at: string | null;
+  game_schedule: GameSchedule;
+  game_schedule_updated_at: string | null;
 }
 
 /** Row shape for the `team_ready_states` table. */
@@ -108,7 +113,7 @@ export class SupabaseReadyStore implements ReadyStore {
   async getWeekState(): Promise<WeekState> {
     const { data, error } = await this.client
       .from(TABLES.dynastyState)
-      .select("dynasty_id, current_week, deadline")
+      .select("dynasty_id, current_week, deadline, week_started_at, game_schedule, game_schedule_updated_at")
       .eq("dynasty_id", this.config.dynastyId)
       .maybeSingle<DynastyStateRow>();
 
@@ -310,6 +315,10 @@ export class SupabaseReadyStore implements ReadyStore {
   }
 
   async deleteTeam(teamId: string): Promise<void> {
+    const week = await this.getWeekState();
+    if (week.isGameWeek) {
+      await this.setGameAssignment(teamId, null, week.weekNumber, week.advancedAt);
+    }
     // `team_ready_states` rows cascade on delete (see schema), so removing the
     // team row is enough to clean up its readiness history.
     const { data, error } = await this.client
@@ -411,6 +420,16 @@ export class SupabaseReadyStore implements ReadyStore {
     if (expectedWeekNumber !== undefined && expectedWeekNumber !== weekState.weekNumber) {
       throw new Error("The week changed before readiness could be updated.");
     }
+    const existing = (await this.fetchReadyMap(weekState.weekNumber, [teamId])).get(teamId);
+    if (existing && existing.is_ready === (status === "READY")) {
+      return {
+        teamId,
+        weekNumber: weekState.weekNumber,
+        status,
+        updatedByDiscordUserId: existing.updated_by_discord_user_id ?? undefined,
+        updatedAt: existing.updated_at,
+      };
+    }
     const now = new Date().toISOString();
     const row: TeamReadyStateRow = {
       week: weekState.weekNumber,
@@ -439,6 +458,17 @@ export class SupabaseReadyStore implements ReadyStore {
 
   async getReadySummary(): Promise<ReadySummary> {
     const weekState = await this.getWeekState();
+    const { data: state, error: stateError } = await this.client
+      .from(TABLES.dynastyState)
+      .select("dynasty_id, current_week, deadline, week_started_at, game_schedule, game_schedule_updated_at")
+      .eq("dynasty_id", this.config.dynastyId)
+      .single<DynastyStateRow>();
+    if (stateError) throw new Error(`Failed to load game schedule: ${stateError.message}`);
+    if (state.current_week !== weekState.weekNumber ||
+        (state.week_started_at ?? undefined) !== weekState.advancedAt ||
+        (state.game_schedule_updated_at ?? undefined) !== weekState.gameScheduleUpdatedAt) {
+      throw new Error("The week changed while loading readiness; please retry.");
+    }
     const teams = await this.fetchTeamRows();
     const readyMap = await this.fetchReadyMap(weekState.weekNumber);
 
@@ -448,28 +478,39 @@ export class SupabaseReadyStore implements ReadyStore {
       return {
         team: mapTeam(row, status, ready?.updated_at ?? new Date().toISOString()),
         status,
+        gameAssignment: state.game_schedule[row.id],
         updatedAt: ready?.updated_at,
         updatedByDiscordUserId: ready?.updated_by_discord_user_id ?? undefined,
       };
     });
 
-    const readyCount = entries.filter((entry) => entry.status === "READY").length;
-    const totalCount = entries.length;
-    const requiredCount = this.config.advanceThreshold ?? totalCount;
+    return buildGameAwareSummary(weekState, entries, this.config);
+  }
 
-    return {
-      dynastyId: weekState.dynastyId,
-      weekNumber: weekState.weekNumber,
-      weekName: weekState.weekName,
-      isGameWeek: weekState.isGameWeek,
-      deadline: weekState.deadline,
-      phase: weekState.phase,
-      entries,
-      readyCount,
-      totalCount,
-      requiredCount,
-      canAdvance: totalCount > 0 && readyCount >= requiredCount,
-    };
+  async setGameAssignment(teamId: string, assignment: GameAssignment | null, expectedWeekNumber: number, expectedStartedAt?: string): Promise<void> {
+    const week = await this.getWeekState();
+    if (!week.isGameWeek || week.weekNumber !== expectedWeekNumber || week.advancedAt !== expectedStartedAt) {
+      throw new Error("The current game week changed; refresh and try again.");
+    }
+    const { data, error } = await this.client.from(TABLES.dynastyState)
+      .select("dynasty_id, current_week, deadline, week_started_at, game_schedule, game_schedule_updated_at")
+      .eq("dynasty_id", this.config.dynastyId).single<DynastyStateRow>();
+    if (error) throw new Error(`Failed to load game schedule: ${error.message}`);
+    if (data.current_week !== expectedWeekNumber || (data.week_started_at ?? undefined) !== expectedStartedAt) {
+      throw new Error("The current game week changed; refresh and try again.");
+    }
+    const teams = await this.fetchTeamRows();
+    const result = assignGame(data.game_schedule, teams.map((team) => team.id), teamId, assignment);
+    if (result.changedTeamIds.length === 0) return;
+    const { error: saveError } = await this.client.rpc("set_week_game_schedule", {
+      p_dynasty_id: this.config.dynastyId,
+      p_week: expectedWeekNumber,
+      p_started_at: expectedStartedAt ?? null,
+      p_expected: data.game_schedule,
+      p_schedule: result.schedule,
+      p_changed_teams: result.changedTeamIds,
+    });
+    if (saveError) throw new Error(`Failed to save game schedule: ${saveError.message}`);
   }
 
   async advanceWeek(options?: AdvanceOptions): Promise<AdvanceResult> {
@@ -511,6 +552,7 @@ export class SupabaseReadyStore implements ReadyStore {
       previousWeek,
       currentWeek: nextWeek,
       previousWeekName,
+      previousIsGameWeek: summary.isGameWeek,
       currentWeekName: nextState.weekName,
       deadline: nextState.deadline,
       forced,
@@ -590,20 +632,24 @@ export class SupabaseReadyStore implements ReadyStore {
     deadlineOverrideHours?: number,
   ): Promise<WeekState> {
     const week = getWeekByIndex(weekNumber);
+    const startedAt = new Date().toISOString();
     const deadline = week
-      ? calculateDeadline(week, deadlineOverrideHours)
+      ? calculateDeadline(week, deadlineOverrideHours, new Date(startedAt))
       : null;
 
     const row: DynastyStateRow = {
       dynasty_id: this.config.dynastyId,
       current_week: weekNumber,
       deadline,
+      week_started_at: startedAt,
+      game_schedule: {},
+      game_schedule_updated_at: startedAt,
     };
 
     const { data, error } = await this.client
       .from(TABLES.dynastyState)
       .upsert(row, { onConflict: "dynasty_id" })
-      .select("dynasty_id, current_week, deadline")
+      .select("dynasty_id, current_week, deadline, week_started_at, game_schedule, game_schedule_updated_at")
       .single<DynastyStateRow>();
 
     if (error) {
@@ -622,6 +668,8 @@ export class SupabaseReadyStore implements ReadyStore {
       weekName: getWeekName(row.current_week),
       isGameWeek: week?.isGameWeek ?? false,
       deadline: row.deadline ?? undefined,
+      advancedAt: row.week_started_at ?? undefined,
+      gameScheduleUpdatedAt: row.game_schedule_updated_at ?? undefined,
       phase: "READY_CHECK",
     };
   }

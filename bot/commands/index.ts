@@ -17,6 +17,7 @@ import { readyCommand } from "@/bot/commands/ready";
 import { registerCommand } from "@/bot/commands/register";
 import { remindCommand } from "@/bot/commands/remind";
 import { setEmojiCommand } from "@/bot/commands/setEmoji";
+import { setGameCommand } from "@/bot/commands/setGame";
 import { setReadyCommand } from "@/bot/commands/setReady";
 import { setWeekCommand } from "@/bot/commands/setWeek";
 import { statusCommand } from "@/bot/commands/status";
@@ -43,6 +44,7 @@ export const commands: BotCommand[] = [
   registerCommand,
   setReadyCommand,
   setEmojiCommand,
+  setGameCommand,
   editTeamCommand,
   unlinkCommand,
   deleteTeamCommand,

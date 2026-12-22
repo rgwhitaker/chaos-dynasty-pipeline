@@ -1,0 +1,478 @@
+-- Snapshot of the pre-migration application schema. Existing deployments must
+-- verify their schema and mark this version applied rather than re-running it.
+do $$
+begin
+  if exists (
+    select 1 from pg_catalog.pg_class c
+    join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname = any (array[
+        'teams', 'week_states', 'dynasty_state', 'team_ready_states',
+        'newspapers', 'box_scores', 'extracted_data', 'bot_state',
+        'reminder_stats', 'discord_messages', 'bot_memories',
+        'pvp_score_drafts', 'pvp_scores', 'coach_history', 'coach_history_drafts'
+      ])
+  ) or exists (
+    select 1 from pg_catalog.pg_proc p
+    join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = any (array[
+        'confirm_coach_history', 'confirm_pvp_score',
+        'forget_member_memory', 'reset_bot_memory'
+      ])
+  ) then
+    raise exception 'Existing application schema detected. Verify the baseline and record migration 20261222000000 as applied before deploying.';
+  end if;
+end;
+$$;
+
+-- Chaos Dynasty Pipeline — Ready-to-Advance schema
+--
+-- Run this in the Supabase SQL editor (or via the Supabase CLI) to create the
+-- tables backing the `/ready`, `/status`, and `/advance` Discord commands.
+--
+-- Design notes:
+--  * `teams`             — one row per team in a dynasty.
+--  * `dynasty_state`     — one row per dynasty holding the *current* week (a
+--                          0-based index into the schedule in `lib/weekSchedule.ts`)
+--                          and its deadline. This is the single source of truth for
+--                          "what week is it now?", so `/set-week` can jump backwards
+--                          or forwards freely.
+--  * `week_states`       — legacy per-(dynasty, week) status history. Retained for
+--                          backwards compatibility; the current week now lives in
+--                          `dynasty_state`.
+--  * `team_ready_states` — one row per (week, team); a missing row means the
+--                          team is NOT ready, so advancing to a new week starts
+--                          everyone as not-ready automatically.
+
+-- Teams -----------------------------------------------------------------------
+create table if not exists public.teams (
+  id              text primary key,
+  dynasty_id      text not null default 'default',
+  name            text not null,
+  abbreviation    text,
+  emoji           text,
+  discord_user_id text unique,
+  created_at      timestamptz not null default now()
+);
+
+-- Backfill the emoji column for databases created before it was introduced.
+alter table public.teams add column if not exists emoji text;
+
+create index if not exists teams_dynasty_id_idx on public.teams (dynasty_id);
+
+-- Week state ------------------------------------------------------------------
+-- Legacy per-(dynasty, week) status history. The *current* week now lives in
+-- `dynasty_state` (below); this table is retained for backwards compatibility.
+create table if not exists public.week_states (
+  dynasty_id text not null default 'default',
+  week       integer not null,
+  status     text not null default 'READY_CHECK'
+    check (status in ('DATA_COLLECTION', 'READY_CHECK', 'ADVANCING', 'COMPLETE')),
+  updated_at timestamptz not null default now(),
+  primary key (dynasty_id, week)
+);
+
+-- Dynasty state ---------------------------------------------------------------
+-- One row per dynasty pointing at the current week (a 0-based index into the
+-- schedule in `lib/weekSchedule.ts`) and its deadline. Using an explicit pointer
+-- (instead of "max week") lets `/set-week` jump to any week, forwards or back.
+create table if not exists public.dynasty_state (
+  dynasty_id   text primary key default 'default',
+  current_week integer not null default 0,
+  deadline     timestamptz,
+  updated_at   timestamptz not null default now()
+);
+
+-- Per-team readiness ----------------------------------------------------------
+create table if not exists public.team_ready_states (
+  week                       integer not null,
+  team_id                    text not null references public.teams (id) on delete cascade,
+  is_ready                   boolean not null default false,
+  updated_by_discord_user_id text,
+  updated_at                 timestamptz not null default now(),
+  primary key (week, team_id)
+);
+
+create index if not exists team_ready_states_team_id_idx
+  on public.team_ready_states (team_id);
+
+-- Weekly newspapers -----------------------------------------------------------
+-- One row per generated "Weekly Newspaper". `content` holds the structured
+-- newspaper (headline, summary, highlights, power poll) as JSON so the shape can
+-- evolve without migrations. A dynasty/week can have multiple rows (e.g. a
+-- manual regeneration via `/newspaper`); the most recent `generated_at` wins.
+create table if not exists public.newspapers (
+  id           text primary key,
+  dynasty_id   text not null default 'default',
+  week         integer not null,
+  headline     text not null,
+  content      jsonb not null,
+  model        text,
+  generated_at timestamptz not null default now()
+);
+
+create index if not exists newspapers_dynasty_week_idx
+  on public.newspapers (dynasty_id, week, generated_at desc);
+
+-- Box scores (from videos) --------------------------------------------------
+-- One row per Box Score extracted from an uploaded game video by
+-- `/process-video`. The full structured result (team names, scores, quarter
+-- scores, stats) is stored in `data` (JSONB) so the shape can evolve without
+-- migrations; a few common fields are also promoted to columns for easy
+-- querying/joins. `week` is nullable because the uploader may not tag a week.
+create table if not exists public.box_scores (
+  id           text primary key,
+  dynasty_id   text not null default 'default',
+  week         integer,
+  home_team    text,
+  home_score   integer,
+  away_team    text,
+  away_score   integer,
+  data         jsonb not null,
+  model        text,
+  source_video text,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists box_scores_dynasty_week_idx
+  on public.box_scores (dynasty_id, week, created_at desc);
+
+-- Extracted screenshot data ---------------------------------------------------
+-- One row per screenshot processed by the OneDrive monitor (or the manual
+-- `/process-screenshot` command). The structured result Grok Vision returns is
+-- stored in `data` (JSONB) so each `data_type` can carry its own shape without
+-- migrations. `data_type` records the inferred kind of screenshot (e.g.
+-- `box-score`, `heisman`, `player-stats`, `standings`). `week` is nullable
+-- because it can't always be inferred. `source_path` is the original OneDrive
+-- (or upload) path and is unique per dynasty so a file is never processed twice.
+create table if not exists public.extracted_data (
+  id           text primary key,
+  dynasty_id   text not null default 'default',
+  data_type    text not null default 'unknown',
+  week         integer,
+  data         jsonb not null,
+  model        text,
+  source_path  text not null,
+  source_name  text,
+  processed_at timestamptz not null default now(),
+  created_at   timestamptz not null default now()
+);
+
+create unique index if not exists extracted_data_source_path_idx
+  on public.extracted_data (dynasty_id, source_path);
+
+create index if not exists extracted_data_type_week_idx
+  on public.extracted_data (dynasty_id, data_type, week, processed_at desc);
+
+-- Bot runtime state ----------------------------------------------------------
+-- One row per dynasty holding small pieces of state the Discord bot needs to
+-- survive restarts:
+--   * `status_channel_id` / `status_message_id` — the single persistent status
+--     dashboard message (edited in place instead of reposting each update).
+--   * `last_advance_at` — when the week was last advanced, which anchors the
+--     recurring reminder window (reminders fire 12h after the last advance).
+--   * `last_reminder_at` — when the recurring "not ready" reminder last ran, so
+--     the 12h cadence keeps recurring and is preserved across restarts.
+create table if not exists public.bot_state (
+  dynasty_id             text primary key default 'default',
+  status_channel_id      text,
+  status_message_id      text,
+  last_advance_at        timestamptz,
+  last_reminder_at       timestamptz,
+  all_ready_notified_week integer,
+  onedrive_delta_link    text,
+  updated_at             timestamptz not null default now()
+);
+
+-- Backfill for existing databases created before `last_advance_at` was added.
+alter table public.bot_state
+  add column if not exists last_advance_at timestamptz;
+
+-- Backfill for existing databases created before `all_ready_notified_week` was
+-- added. Tracks the week for which commissioners were already pinged that every
+-- team is ready, so the ping fires only once per week.
+alter table public.bot_state
+  add column if not exists all_ready_notified_week integer;
+
+-- Backfill for existing databases created before OneDrive monitoring was added.
+-- Stores the Microsoft Graph delta link so polling resumes from the last known
+-- state across restarts instead of re-scanning the whole folder.
+alter table public.bot_state
+  add column if not exists onedrive_delta_link text;
+
+-- Reminder stats --------------------------------------------------------------
+-- One row per team counting how many recurring "not ready" reminders it has
+-- been pinged in. Incremented for reminders in the final 12-hour roast window,
+-- and used to rank teams against the rest of the league for the AI roasts.
+create table if not exists public.reminder_stats (
+  team_id          text primary key references public.teams (id) on delete cascade,
+  reminder_count   integer not null default 0,
+  last_reminded_at timestamptz,
+  updated_at       timestamptz not null default now()
+);
+
+-- Discord message log ---------------------------------------------------------
+-- Rolling window of recent (non-bot) approved-channel guild messages captured live by the bot's
+-- `messageCreate` listener, used as extra roast material. Only populated when
+-- `DISCORD_MESSAGE_LOGGING_ENABLED=true` (requires the privileged Message
+-- Content intent). There is NO historical backfill: Discord API rate limits and
+-- permissions make a bulk scrape impractical, so only messages sent while the
+-- bot is online are captured. Rows older than the retention window are pruned
+-- by the bot automatically.
+create table if not exists public.discord_messages (
+  id                 text primary key,
+  guild_id           text,
+  channel_id         text not null,
+  author_id          text not null,
+  author_name        text,
+  content            text not null,
+  mentioned_user_ids text[] not null default '{}',
+  created_at         timestamptz not null default now()
+);
+
+create index if not exists discord_messages_created_at_idx
+  on public.discord_messages (created_at desc);
+
+create index if not exists discord_messages_author_id_idx
+  on public.discord_messages (author_id, created_at desc);
+
+-- Shared bot memory -----------------------------------------------------------
+-- Each row is a bot conversation or a roast that was actually posted. The
+-- user_id identifies the conversation participant or roast target.
+create table if not exists public.bot_memories (
+  id          text primary key,
+  guild_id    text not null,
+  channel_id  text not null,
+  user_id     text not null,
+  kind        text not null check (kind in ('conversation', 'roast')),
+  user_text   text,
+  bot_text    text not null,
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists bot_memories_guild_created_idx
+  on public.bot_memories (guild_id, created_at desc);
+create index if not exists bot_memories_user_idx
+  on public.bot_memories (user_id);
+
+-- Member-reported PvP results and incomplete confirmation drafts --------------
+create table if not exists public.pvp_score_drafts (
+  id text primary key,
+  guild_id text not null,
+  channel_id text not null,
+  reporter_id text not null,
+  history_revision_id text,
+  details jsonb not null,
+  updated_at timestamptz not null default now(),
+  unique (guild_id, channel_id, reporter_id)
+);
+
+alter table public.pvp_score_drafts add column if not exists history_revision_id text;
+
+create table if not exists public.pvp_scores (
+  id text primary key,
+  revision_id text not null,
+  guild_id text not null,
+  channel_id text not null,
+  reporter_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  week text not null,
+  team_one_id text not null,
+  team_one_name text not null,
+  team_one_score integer not null check (team_one_score between 0 and 999),
+  team_one_coach text,
+  team_two_id text not null,
+  team_two_name text not null,
+  team_two_score integer not null check (team_two_score between 0 and 999),
+  team_two_coach text,
+  home_team_id text,
+  confirmed_at timestamptz not null default now(),
+  check (team_one_id <> team_two_id),
+  check (home_team_id is null or home_team_id in (team_one_id, team_two_id)),
+  unique (guild_id, season_year, week, team_one_id, team_two_id)
+);
+
+alter table public.pvp_scores add column if not exists revision_id text;
+alter table public.pvp_scores add column if not exists team_one_coach text;
+alter table public.pvp_scores add column if not exists team_two_coach text;
+update public.pvp_scores set revision_id = id where revision_id is null;
+alter table public.pvp_scores alter column revision_id set not null;
+
+create index if not exists pvp_scores_guild_confirmed_idx
+  on public.pvp_scores (guild_id, confirmed_at desc);
+
+-- A confirmed season roster is separate from the current readiness roster.
+create table if not exists public.coach_history (
+  guild_id text not null,
+  channel_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  revision_id text not null,
+  assignments jsonb not null check (jsonb_typeof(assignments) = 'array'),
+  primary key (guild_id, season_year)
+);
+
+create table if not exists public.coach_history_drafts (
+  id text primary key,
+  guild_id text not null,
+  channel_id text not null,
+  reporter_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  assignments jsonb not null check (jsonb_typeof(assignments) = 'array'),
+  expected_revision_id text,
+  updated_at timestamptz not null default now(),
+  unique (guild_id, channel_id, reporter_id)
+);
+
+create or replace function public.confirm_coach_history(p_draft_id text, p_reporter_id text, p_channel_ids text[])
+returns text language plpgsql as $$
+declare
+  draft public.coach_history_drafts%rowtype;
+  existing public.coach_history%rowtype;
+begin
+  select * into draft from public.coach_history_drafts
+    where id = p_draft_id and reporter_id = p_reporter_id for update;
+  if not found then return 'missing'; end if;
+  if not coalesce(draft.channel_id = any(p_channel_ids), false) then return 'blocked'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('coach-history:' || draft.guild_id || ':' || draft.season_year, 0));
+  select * into existing from public.coach_history
+    where guild_id = draft.guild_id and season_year = draft.season_year for update;
+  if found then
+    if not coalesce(existing.channel_id = any(p_channel_ids), false) then return 'blocked'; end if;
+    if existing.revision_id is distinct from draft.expected_revision_id then return 'conflict'; end if;
+    update public.coach_history set channel_id = draft.channel_id, revision_id = draft.id,
+      assignments = draft.assignments where guild_id = draft.guild_id and season_year = draft.season_year;
+  else
+    if draft.expected_revision_id is not null then return 'conflict'; end if;
+    insert into public.coach_history (guild_id, channel_id, season_year, revision_id, assignments)
+      values (draft.guild_id, draft.channel_id, draft.season_year, draft.id, draft.assignments);
+  end if;
+  delete from public.coach_history_drafts where id = draft.id;
+  return 'saved';
+end;
+$$;
+
+-- Confirming is idempotent and a conflicting score requires an explicit replace.
+create or replace function public.confirm_pvp_score(p_draft_id text, p_reporter_id text, p_replace boolean, p_channel_ids text[], p_expected_revision_id text)
+returns text language plpgsql as $$
+declare
+  draft public.pvp_score_drafts%rowtype;
+  existing public.pvp_scores%rowtype;
+  history public.coach_history%rowtype;
+  details jsonb;
+begin
+  select * into draft from public.pvp_score_drafts
+    where id = p_draft_id and reporter_id = p_reporter_id for update;
+  if not found then return 'missing'; end if;
+  if not coalesce(draft.channel_id = any(p_channel_ids), false) then return 'blocked'; end if;
+  details := draft.details;
+  perform pg_advisory_xact_lock(hashtextextended('coach-history:' || draft.guild_id || ':' || (details->>'year'), 0));
+  select * into history from public.coach_history
+    where guild_id = draft.guild_id and season_year = (details->>'year')::integer for update;
+  if found and not coalesce(history.channel_id = any(p_channel_ids), false) then return 'blocked'; end if;
+  if history.revision_id is distinct from draft.history_revision_id then return 'history_changed'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(
+    draft.guild_id || ':' || (details->>'year') || ':' || (details->>'week') || ':' ||
+    (details->>'teamOneId') || ':' || (details->>'teamTwoId'), 0));
+  select * into existing from public.pvp_scores
+    where guild_id = draft.guild_id and season_year = (details->>'year')::integer
+      and week = details->>'week'
+      and team_one_id = details->>'teamOneId' and team_two_id = details->>'teamTwoId'
+    for update;
+  if found then
+    if not coalesce(existing.channel_id = any(p_channel_ids), false) then return 'blocked'; end if;
+    if existing.team_one_score = (details->>'teamOneScore')::integer
+       and existing.team_two_score = (details->>'teamTwoScore')::integer
+       and (details->>'homeTeamId' is null or existing.home_team_id is not distinct from (details->>'homeTeamId'))
+       and (details->>'teamOneCoach' is null or existing.team_one_coach is null or existing.team_one_coach = details->>'teamOneCoach')
+       and (details->>'teamTwoCoach' is null or existing.team_two_coach is null or existing.team_two_coach = details->>'teamTwoCoach') then
+      if (existing.team_one_coach is null and details->>'teamOneCoach' is not null)
+         or (existing.team_two_coach is null and details->>'teamTwoCoach' is not null) then
+        update public.pvp_scores set
+          team_one_coach = coalesce(existing.team_one_coach, details->>'teamOneCoach'),
+          team_two_coach = coalesce(existing.team_two_coach, details->>'teamTwoCoach'),
+          revision_id = draft.id where id = existing.id;
+      end if;
+      delete from public.pvp_score_drafts where id = draft.id;
+      return 'duplicate';
+    end if;
+    if p_replace is not true then return 'conflict'; end if;
+    if existing.revision_id is distinct from p_expected_revision_id then return 'conflict'; end if;
+    update public.pvp_scores set
+      revision_id = draft.id, channel_id = draft.channel_id, reporter_id = draft.reporter_id,
+      team_one_name = details->>'teamOneName', team_one_score = (details->>'teamOneScore')::integer,
+      team_one_coach = details->>'teamOneCoach',
+      team_two_name = details->>'teamTwoName', team_two_score = (details->>'teamTwoScore')::integer,
+      team_two_coach = details->>'teamTwoCoach',
+      home_team_id = details->>'homeTeamId', confirmed_at = now()
+      where id = existing.id;
+  else
+    if p_replace is true then return 'missing'; end if;
+    insert into public.pvp_scores (
+      id, revision_id, guild_id, channel_id, reporter_id, season_year, week, team_one_id,
+      team_one_name, team_one_score, team_one_coach, team_two_id, team_two_name, team_two_score, team_two_coach, home_team_id
+    ) values (
+      draft.id, draft.id, draft.guild_id, draft.channel_id, draft.reporter_id, (details->>'year')::integer,
+      details->>'week', details->>'teamOneId', details->>'teamOneName', (details->>'teamOneScore')::integer, details->>'teamOneCoach',
+      details->>'teamTwoId', details->>'teamTwoName', (details->>'teamTwoScore')::integer, details->>'teamTwoCoach',
+      details->>'homeTeamId'
+    );
+  end if;
+  delete from public.pvp_score_drafts where id = draft.id;
+  return 'saved';
+end;
+$$;
+
+-- Delete the member's conversations, roasts, and captured messages together.
+create or replace function public.forget_member_memory(p_user_id text)
+returns void language plpgsql as $$
+begin
+  delete from public.bot_memories where user_id = p_user_id;
+  delete from public.discord_messages where author_id = p_user_id;
+  delete from public.pvp_score_drafts where reporter_id = p_user_id;
+  delete from public.coach_history_drafts where reporter_id = p_user_id;
+end;
+$$;
+
+-- Commissioner release reset; memory data is cleared in one transaction.
+create or replace function public.reset_bot_memory()
+returns void language plpgsql as $$
+begin
+  delete from public.bot_memories;
+  delete from public.discord_messages;
+  delete from public.reminder_stats;
+  delete from public.pvp_score_drafts;
+  delete from public.pvp_scores;
+  delete from public.coach_history_drafts;
+  delete from public.coach_history;
+end;
+$$;
+
+revoke all on function public.forget_member_memory(text) from public, anon, authenticated;
+revoke all on function public.reset_bot_memory() from public, anon, authenticated;
+revoke all on function public.confirm_pvp_score(text, text, boolean, text[], text) from public, anon, authenticated;
+revoke all on function public.confirm_coach_history(text, text, text[]) from public, anon, authenticated;
+grant execute on function public.forget_member_memory(text) to service_role;
+grant execute on function public.reset_bot_memory() to service_role;
+grant execute on function public.confirm_pvp_score(text, text, boolean, text[], text) to service_role;
+grant execute on function public.confirm_coach_history(text, text, text[]) to service_role;
+
+-- Row level security ----------------------------------------------------------
+-- The Discord bot talks to Supabase with the service role key, which bypasses
+-- RLS. Enabling RLS with no public policies keeps these tables private from the
+-- anon/authenticated clients used by the web app.
+alter table public.teams enable row level security;
+alter table public.week_states enable row level security;
+alter table public.dynasty_state enable row level security;
+alter table public.team_ready_states enable row level security;
+alter table public.newspapers enable row level security;
+alter table public.box_scores enable row level security;
+alter table public.extracted_data enable row level security;
+alter table public.bot_state enable row level security;
+alter table public.reminder_stats enable row level security;
+alter table public.discord_messages enable row level security;
+alter table public.bot_memories enable row level security;
+alter table public.pvp_score_drafts enable row level security;
+alter table public.pvp_scores enable row level security;
+alter table public.coach_history enable row level security;
+alter table public.coach_history_drafts enable row level security;

@@ -2,6 +2,9 @@ export type Id = string;
 
 export type ReadyStatus = "NOT_READY" | "READY";
 
+/** A registered opponent is represented by its team id. */
+export type GameAssignment = "BYE" | "CPU" | string;
+
 export interface Team {
   id: Id;
   dynastyId: Id;
@@ -48,6 +51,7 @@ export interface WeekState {
   phase: WeekPhase;
   advanceRequestedAt?: string;
   advancedAt?: string;
+  gameScheduleUpdatedAt?: string;
 }
 
 export interface TeamReadyState {
@@ -86,6 +90,7 @@ export interface LeagueConfig {
 export interface ReadySummaryEntry {
   team: Team;
   status: ReadyStatus;
+  gameAssignment?: GameAssignment;
   updatedAt?: string;
   updatedByDiscordUserId?: string;
 }
@@ -103,6 +108,13 @@ export interface ReadySummary {
   isGameWeek: boolean;
   /** ISO timestamp for the current week's deadline, if set. */
   deadline?: string;
+  /** Original commissioner-set deadline, unchanged by early readiness. */
+  originalDeadline?: string;
+  /** Actual start of this week; absent for pre-existing untracked cycles. */
+  startedAt?: string;
+  /** Earliest 24-hour force advance, once the complete schedule is ready. */
+  earlyAdvanceAt?: string;
+  gameScheduleComplete?: boolean;
   phase: WeekPhase;
   entries: ReadySummaryEntry[];
   readyCount: number;
@@ -119,6 +131,7 @@ export interface AdvanceResult {
   currentWeek: number;
   /** Human-readable name of the week that was current before advancing. */
   previousWeekName: string;
+  previousIsGameWeek?: boolean;
   /** Human-readable name of the week that is now current. */
   currentWeekName: string;
   /** ISO deadline set for the new current week (present when advanced). */

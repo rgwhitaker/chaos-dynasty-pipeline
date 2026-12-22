@@ -1,4 +1,5 @@
 import { getLeagueConfig } from "@/bot/config";
+import { assignGame, buildGameAwareSummary, type GameSchedule } from "@/bot/gameSchedule";
 import { SupabaseReadyStore } from "@/bot/store/supabaseReadyStore";
 import {
   generateAbbreviation,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/weekSchedule";
 import type {
   AdvanceResult,
+  GameAssignment,
   LeagueConfig,
   ReadyStatus,
   ReadySummary,
@@ -140,6 +142,9 @@ export interface ReadyStore {
     expectedWeekNumber?: number,
   ): Promise<TeamReadyState>;
 
+  /** Set or clear a team's game for the current game week. */
+  setGameAssignment(teamId: string, assignment: GameAssignment | null, expectedWeekNumber: number, expectedStartedAt?: string): Promise<void>;
+
   /** Aggregated readiness snapshot for the current week. */
   getReadySummary(): Promise<ReadySummary>;
 
@@ -224,6 +229,9 @@ export class InMemoryReadyStore implements ReadyStore {
   private currentWeekIndex: number;
   /** ISO deadline for the current week, if set. */
   private deadline?: string;
+  private startedAt: string;
+  private gameSchedule: GameSchedule = {};
+  private gameScheduleUpdatedAt?: string;
   /** Keyed by `${weekNumber}:${teamId}`. */
   private readonly readyStates = new Map<string, TeamReadyState>();
 
@@ -233,7 +241,8 @@ export class InMemoryReadyStore implements ReadyStore {
     applyTeamLinks(this.teams);
     this.currentWeekIndex = clampWeekIndex(config.startWeek);
     const startWeek = getWeekByIndex(this.currentWeekIndex);
-    this.deadline = startWeek ? calculateDeadline(startWeek) : undefined;
+    this.startedAt = new Date().toISOString();
+    this.deadline = startWeek ? calculateDeadline(startWeek, undefined, new Date(this.startedAt)) : undefined;
   }
 
   /** Build a full {@link WeekState} from the current index + deadline. */
@@ -246,6 +255,8 @@ export class InMemoryReadyStore implements ReadyStore {
       weekName: getWeekName(this.currentWeekIndex),
       isGameWeek: week?.isGameWeek ?? false,
       deadline: this.deadline,
+      advancedAt: this.startedAt,
+      gameScheduleUpdatedAt: this.gameScheduleUpdatedAt,
       phase: "READY_CHECK",
     };
   }
@@ -263,7 +274,10 @@ export class InMemoryReadyStore implements ReadyStore {
     }
     const week = getWeekByIndex(weekNumber)!;
     this.currentWeekIndex = weekNumber;
-    this.deadline = calculateDeadline(week, options?.deadlineOverrideHours);
+    this.startedAt = new Date().toISOString();
+    this.deadline = calculateDeadline(week, options?.deadlineOverrideHours, new Date(this.startedAt));
+    this.gameSchedule = {};
+    this.gameScheduleUpdatedAt = this.startedAt;
     // Reset readiness for the target week so every team starts NOT_READY,
     // clearing any stale rows from a previous visit. Jumping to a week must not
     // carry over (or appear to set) a ready status for any team.
@@ -367,7 +381,14 @@ export class InMemoryReadyStore implements ReadyStore {
       throw new Error(`Unknown team: ${teamId}`);
     }
 
+    if (this.buildWeekState().isGameWeek) {
+      await this.setGameAssignment(teamId, null, this.currentWeekIndex, this.startedAt);
+    }
     this.teams.splice(index, 1);
+    delete this.gameSchedule[teamId];
+    for (const [id, assignment] of Object.entries(this.gameSchedule)) {
+      if (assignment === teamId) delete this.gameSchedule[id];
+    }
 
     // Drop any readiness history for the removed team.
     for (const key of [...this.readyStates.keys()]) {
@@ -434,6 +455,9 @@ export class InMemoryReadyStore implements ReadyStore {
       throw new Error("The week changed before readiness could be updated.");
     }
 
+    const existing = this.readyStates.get(this.readyKey(this.currentWeekIndex, teamId));
+    if (existing?.status === status) return { ...existing };
+
     const now = new Date().toISOString();
     team.readyStatus = status;
     team.updatedAt = now;
@@ -459,28 +483,27 @@ export class InMemoryReadyStore implements ReadyStore {
       return {
         team: { ...team },
         status: readyState?.status ?? "NOT_READY",
+        gameAssignment: this.gameSchedule[team.id],
         updatedAt: readyState?.updatedAt,
         updatedByDiscordUserId: readyState?.updatedByDiscordUserId,
       };
     });
 
-    const readyCount = entries.filter((entry) => entry.status === "READY").length;
-    const totalCount = entries.length;
-    const requiredCount = this.config.advanceThreshold ?? totalCount;
+    return buildGameAwareSummary(weekState, entries, this.config);
+  }
 
-    return {
-      dynastyId: weekState.dynastyId,
-      weekNumber,
-      weekName: weekState.weekName,
-      isGameWeek: weekState.isGameWeek,
-      deadline: weekState.deadline,
-      phase: weekState.phase,
-      entries,
-      readyCount,
-      totalCount,
-      requiredCount,
-      canAdvance: totalCount > 0 && readyCount >= requiredCount,
-    };
+  async setGameAssignment(teamId: string, assignment: GameAssignment | null, expectedWeekNumber: number, expectedStartedAt?: string): Promise<void> {
+    if (expectedWeekNumber !== this.currentWeekIndex || expectedStartedAt !== this.startedAt || !this.buildWeekState().isGameWeek) {
+      throw new Error("The current game week changed; refresh and try again.");
+    }
+    const result = assignGame(this.gameSchedule, this.teams.map((team) => team.id), teamId, assignment);
+    this.gameSchedule = result.schedule;
+    if (result.changedTeamIds.length) this.gameScheduleUpdatedAt = new Date().toISOString();
+    for (const id of result.changedTeamIds) {
+      this.readyStates.delete(this.readyKey(this.currentWeekIndex, id));
+      const team = this.teams.find((candidate) => candidate.id === id);
+      if (team) team.readyStatus = "NOT_READY";
+    }
   }
 
   async advanceWeek(options?: AdvanceOptions): Promise<AdvanceResult> {
@@ -528,6 +551,7 @@ export class InMemoryReadyStore implements ReadyStore {
       previousWeek,
       currentWeek: nextWeek,
       previousWeekName,
+      previousIsGameWeek: summary.isGameWeek,
       currentWeekName: nextState.weekName,
       deadline: nextState.deadline,
       forced,

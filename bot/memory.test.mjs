@@ -233,7 +233,11 @@ test("roasts use shared conversations and only remember roasts actually posted",
       return { id: failRoastSend ? "plain" : "roasted", createdAt: new Date() };
     },
   };
-  const readyUi = loadModule("./ui/readyMessage.ts", { "node:crypto": crypto, "discord.js": discord });
+  const readyUi = loadModule("./ui/readyMessage.ts", {
+    "node:crypto": crypto,
+    "discord.js": discord,
+    "@/bot/gameSchedule": { gameAssignmentLabel: () => "" },
+  });
   const reminders = loadModule("./reminders.ts", {
     "@/bot/channels": { fetchSendableTextChannel: async () => channel },
     "@/bot/config": { getReminderChannelId: () => "10" },
