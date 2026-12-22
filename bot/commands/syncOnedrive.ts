@@ -8,8 +8,8 @@ import type { OnedriveSyncResult } from "@/bot/onedrive/monitor";
 
 /**
  * `/sync-onedrive` — manually trigger a OneDrive delta poll instead of waiting
- * for the background monitor. Restricted to commissioners (same rule as
- * `/advance`). Pass `full:true` to ignore the stored delta link and re-scan the
+ * for the background monitor. Restricted to commissioners. Pass `full:true` to
+ * ignore the stored delta link and re-scan the
  * whole monitored folder (useful after changing folder structure).
  */
 export const syncOnedriveCommand: BotCommand = {

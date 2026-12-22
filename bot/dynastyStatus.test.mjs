@@ -81,6 +81,9 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
         },
       }),
     },
+    "@/bot/dynastyWeekSync": {
+      syncDynastyWeekFromSnapshot: async () => {},
+    },
     "@/bot/ui/dynastyMembers": {
       buildDynastyMembersMessage: (snapshot, page) => ({ snapshot, page }),
       getDynastyStatusPageFromCustomId: (id) => {

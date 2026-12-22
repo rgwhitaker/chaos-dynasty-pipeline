@@ -24,12 +24,13 @@ It combines:
 - `bot/client.ts` – Discord client factory, command registration, gateway lifecycle logging
 - `bot/dynastyStatus.ts` – read-only Dynasty API member snapshots and status-button handling
 - `bot/config.ts` / `bot/logger.ts` – env configuration/validation and structured logging
-- `bot/commands/` – slash command modules (`/status`, `/advance`, `/set-week`, `/newspaper`, `/register`, `/edit-team`, `/unlink`, `/delete-team`, `/ping`, `/process-video`, `/process-screenshot`, `/sync-onedrive`, `/import-from-onedrive`)
+- `bot/commands/` – slash command modules (`/status`, `/newspaper`, `/register`, `/edit-team`, `/unlink`, `/delete-team`, `/ping`, `/process-video`, `/process-screenshot`, `/sync-onedrive`, `/import-from-onedrive`)
 - `bot/store/` – Dynasty member links + season calendar + newspaper, box score, extracted-data, and bot-state stores
 - `bot/newspaper.ts` – Weekly Newspaper orchestration (generate → store → post)
 - `bot/boxScore.ts` – `/process-video` orchestration (download → frame extract → vision → store)
 - `bot/onedrive/monitor.ts` – OneDrive screenshot monitoring orchestration + background poller (delta poll → infer → vision → store)
 - `bot/scheduler.ts` / `bot/statusDashboard.ts` – periodic refresh of the persistent Dynasty API dashboard (`STATUS_CHANNEL_ID`)
+- `bot/dynastyWeekSync.ts` – map API period changes to the season calendar and announce new weeks
 - `bot/ui/` – Discord message/embed + button builders
 - `lib/types/` – Core domain types
 - `lib/supabase/` – Supabase SSR/browser clients + service-role client (`service.ts`)
@@ -83,9 +84,7 @@ Then open `http://localhost:3000`.
 The core weekly coordination flow lives in `bot/`:
 
 - `bot/commands/` – slash commands built with `SlashCommandBuilder`:
-  - `/status` – show all current Dynasty API members and their captured in-game data, including each member's `captured_at` timestamp. Results are paginated and refreshable.
-  - `/advance [deadline_hours]` – advance the in-bot calendar to the next week after confirmation. It does not advance the game in Dynasty. The Weekly Newspaper is **not** generated automatically — run `/newspaper`.
-  - `/set-week <week> [deadline_hours]` – jump the in-bot calendar to any week in the schedule. Restricted to commissioners.
+  - `/status` – show the current Dynasty API members, their API readiness, and linked Discord users. Results are paginated and refreshable.
   - `/newspaper [week]` – manually (re)generate and post the Weekly Newspaper. Restricted to commissioners. Defaults to the most recently completed week; pass `week` to target the current or any specific week.
   - `/register <user> <member>` – link a Discord user to a Dynasty API member. Restricted to commissioners; autocomplete searches the current API members.
   - `/edit-team <team> [name] [abbreviation]` – rename a team and/or change its abbreviation. Restricted to commissioners. The `team` option has autocomplete; provide at least one of `name`/`abbreviation`.
@@ -110,11 +109,11 @@ The core weekly coordination flow lives in `bot/`:
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL (enables persistence) | none |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key used by the bot (server-side only) | none |
-| `LEAGUE_START_WEEK` | Schedule index a fresh dynasty starts on (0 = Preseason) | `0` |
+| `LEAGUE_START_WEEK` | Temporary schedule index before the first API period is synchronized (0 = Preseason) | `0` |
 | `LEAGUE_DYNASTY_ID` | Dynasty id the bot coordinates | `default` |
-| `DYNASTY_API_KEY` | Read-only Dynasty API key for member status and registration autocomplete | required for `/status` and `/register` |
+| `DYNASTY_API_KEY` | Read-only Dynasty API key for status, registration, and automatic week detection | required |
 | `DISCORD_COMMISSIONER_ROLE_ID` | Role allowed to run commissioner commands | none (Manage Server permission also permits them) |
-| `DISCORD_LEAGUE_ROLE_ID` | Role mass-tagged in the public advance announcement | `@everyone` |
+| `DISCORD_LEAGUE_ROLE_ID` | Role mentioned in public API-detected week announcements | `@everyone` |
 | `DISCORD_TEAM_LINKS` | Legacy JSON team links used by the in-memory team-store fallback | none |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (web app) | none |
 | `XAI_API_KEY` | xAI Grok API key (required for bot chat and newspapers) | none |
@@ -123,7 +122,7 @@ The core weekly coordination flow lives in `bot/`:
 | `STATUS_CHANNEL_ID` | Channel for the persistent status dashboard | none |
 | `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log chat from approved memory channels (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
 | `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, legacy roast, logged-chat, reported-score, and coach-history context with each other | none |
-| `ANNOUNCE_CHANNEL_ID` | Channel for week announcements | channel the advance was triggered from |
+| `ANNOUNCE_CHANNEL_ID` | Channel for public API-detected week announcements | none; announcements are skipped if unset |
 
 When `NEXT_PUBLIC_SUPABASE_URL` **and** `SUPABASE_SERVICE_ROLE_KEY` are set,
 `getReadyStore()` uses the persistent `SupabaseReadyStore`. Otherwise it falls
@@ -132,14 +131,14 @@ with no external dependencies.
 
 `/status` and the persistent dashboard use the Dynasty API as their sole source
 of member/status data; they do not fall back to self-reported Discord readiness.
-Keep `DYNASTY_API_KEY` server-side. The dashboard refreshes every five minutes,
-and each member's exact `captured_at` time is shown alongside the API data
-version and period metadata. `/register` links Discord accounts to API members
-using `league_id`, `user_id`, and `team_key`.
+Keep `DYNASTY_API_KEY` server-side. The dashboard refreshes every five minutes
+and displays the API snapshot retrieval time, version, and period metadata.
+`/register` links Discord accounts to API members using `league_id`, `user_id`,
+and `team_key`.
 
 Apply the [versioned database migrations](#versioned-migrations--railway)
-before deploying the bot, including the migration that creates
-`dynasty_member_links`.
+before deploying the bot, including the migrations that create
+`dynasty_member_links` and persist the last detected API period.
 
 ### Season schedule & deadlines
 
@@ -168,33 +167,18 @@ The full schedule, in order, is:
 | 30 | Offseason | no | 24h |
 
 The **current week and its deadline** are stored per dynasty in the
-`dynasty_state` table (Supabase) or in memory for local dev. A week's position in
-the schedule (its 0-based index above) is the stable identifier used by the
-in-bot calendar.
+`dynasty_state` table (Supabase) or in memory for local development. Every five
+minutes, the bot checks the Dynasty API period and maps its label to this
+schedule. The first successful sync initializes the calendar silently; later
+period changes update the calendar and announce the new week in
+`ANNOUNCE_CHANNEL_ID`, mentioning `DISCORD_LEAGUE_ROLE_ID` or `@everyone`.
+Deadlines use each schedule entry's default duration and render as native
+Discord timestamps.
 
-**Deadline calculation & overrides**
-
-- On `/advance`, the bot looks at the **next** week and sets its deadline to
-  `now + default_duration_hours` (48h if the next week is a game week, otherwise
-  24h). Pass `deadline_hours:<n>` to override — e.g. `/advance deadline_hours:24`
-  forces a 24h window even on a game week.
-- `/set-week week:<name>` jumps straight to any week and recalculates its deadline
-  from that week's default duration; `deadline_hours:<n>` overrides it the same
-  way.
-- The new week and its deadline are announced publicly in the announce channel,
-  mass-tagging the whole league (the configured `DISCORD_LEAGUE_ROLE_ID`, or
-  `@everyone`). Deadlines render as native Discord timestamps, so every member
-  sees them in their own timezone with a relative "in N hours" hint.
-**Validation**
-
-- `/advance` refuses to move past the last week of the schedule (Offseason) and
-  explains that there is nowhere left to advance to.
-- `/set-week` rejects any week name that isn't in the schedule (use the
-  autocomplete suggestions to pick a valid week).
-
-> `LEAGUE_START_WEEK` is interpreted as a 0-based index into this schedule and
-> defaults to `0` (Preseason). It only sets the week a **fresh** dynasty starts
-> on; after that, the current week is persisted.
+Manual `/advance` and `/set-week` commands have been removed; the API is the
+source of truth. If an API period label does not match the season schedule, the
+bot logs a warning and leaves the calendar unchanged. `LEAGUE_START_WEEK` is
+only a temporary starting value before the first successful API sync.
 
 ### Persistent Dynasty API status dashboard
 
@@ -203,16 +187,16 @@ the current Dynasty API member snapshot. It edits that message in place,
 reposting only if the stored message was deleted. `/status` shows the same data
 ephemerally.
 
-Each page includes every member field returned by `/members`, including the
-member's `user_id`, team key/name, role, online state, `ready_to_advance`,
-`game_result`, opponent, recruiting hours, autopilot state, and exact
-`captured_at` timestamp. The embed also shows the API data version and period
-metadata. Discord users linked through `/register` are shown beside their API
-member. Page buttons and **Refresh** operate directly on the API snapshot.
+Each page shows the member's team and name, role, online state,
+`ready_to_advance`, `game_result`, opponent, recruiting hours, autopilot state,
+and any linked Discord user. Member IDs, team keys, and per-member capture lines
+are omitted for readability. The embed shows the API snapshot retrieval time,
+data version, and period metadata. Page buttons and **Refresh** operate directly
+on the API snapshot.
 
-The dashboard refreshes on startup, after member registration changes, after
-calendar changes, and every five minutes. If the API is unavailable, the bot
-logs the error; it never replaces API data with self-reported readiness.
+The dashboard refreshes on startup, after member registration changes, and every
+five minutes. If the API is unavailable, the bot logs the error; it never
+replaces API data with self-reported readiness.
 
 **Chat with the bot**
 
@@ -440,7 +424,7 @@ variable, the test is skipped.
 
    Set at least `DISCORD_BOT_ENABLED=true`, `DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID`, and `DISCORD_GUILD_ID`.
 3. Set `DYNASTY_API_KEY` in `.env.local` and apply the versioned Supabase
-   migrations to persist Discord-to-member links.
+   migrations to persist Discord-to-member links and API-detected week state.
 4. Start the app (this also starts the bot and registers the guild commands):
 
    ```bash
@@ -448,9 +432,9 @@ variable, the test is skipped.
    ```
 
 5. In your server, try the flow:
-   - `/status` – see the latest paginated member snapshot, including per-member capture times.
+   - `/status` – see the latest paginated member snapshot.
    - `/register user:@Alex member:<member>` – link a Discord user to an API member using autocomplete.
-   - `/advance` – confirm to advance the in-bot calendar; this does not advance the game in Dynasty.
+   - When the API reports a new week, the bot updates the calendar and announces it in `ANNOUNCE_CHANNEL_ID`.
 
 > With Supabase configured, state persists across restarts. Without it, the
 > in-memory fallback resets when the dev server restarts.
@@ -479,9 +463,9 @@ After a week ends, a commissioner generates a **Weekly Newspaper** for the week
 that just ended and posts it to a dedicated Discord channel with `/newspaper`. It
 uses the xAI **Grok** API to write an entertaining, chaos-flavored recap.
 
-> The newspaper is **not** generated automatically on `/advance` — it is a
-> manual, commissioner-triggered command (`/newspaper`) so a slow or failed Grok
-> call never blocks the core advance flow.
+> A week change detected from the API does **not** generate a newspaper
+> automatically. Run `/newspaper` manually so a slow or failed Grok call never
+> blocks calendar synchronization.
 
 Each newspaper includes:
 
@@ -688,7 +672,7 @@ selection where relevant.
 
 1. ✅ Dynasty API member snapshots in `/status` and the persistent dashboard
 2. ✅ Discord-to-Dynasty member registration
-3. ✅ Full custom season calendar + commissioner deadline controls (`/advance`, `/set-week`)
+3. ✅ Full custom season calendar synchronized from Dynasty API periods
 4. ✅ Screenshot ingestion + OneDrive monitoring pipeline
 5. ✅ AI dynasty newspaper generation and publishing (`/newspaper`)
 6. ✅ Video → Box Score extraction (`/process-video`, ffmpeg + Grok Vision)

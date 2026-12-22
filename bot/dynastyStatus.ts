@@ -5,6 +5,7 @@ import { getDynastyApiKey } from "@/bot/config";
 import { logError } from "@/bot/logger";
 import type { DynastyMemberLink } from "@/bot/store/dynastyMemberLinks";
 import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
+import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
 import {
   buildDynastyMembersMessage,
   getDynastyStatusPageFromCustomId,
@@ -82,6 +83,11 @@ export async function handleDynastyStatusButton(
   await interaction.deferUpdate();
   try {
     const snapshot = await getDynastyStatusSnapshot();
+    try {
+      await syncDynastyWeekFromSnapshot(interaction.client, snapshot);
+    } catch (error) {
+      logError("Failed to synchronize the calendar from Dynasty API status", error);
+    }
     await interaction.editReply(
       await buildDynastyMembersMessage(
         snapshot,

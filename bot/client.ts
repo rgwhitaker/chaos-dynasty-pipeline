@@ -161,7 +161,7 @@ function attachLifecycleListeners(
 
 async function createDiscordClient(): Promise<DiscordClient> {
   const { Client, Events, GatewayIntentBits } = await getDiscordRuntime();
-  const { commandMap, handleAdvanceButton, handleDynastyStatusButton, handleMemoryButton } =
+  const { commandMap, handleDynastyStatusButton, handleMemoryButton } =
     await import("@/bot/commands");
   const messageLogging = isMessageLoggingEnabled();
   const { handleBotMention } = await import("@/bot/chat");
@@ -242,9 +242,6 @@ async function createDiscordClient(): Promise<DiscordClient> {
           return;
         }
         if (await handleDynastyStatusButton(interaction)) {
-          return;
-        }
-        if (await handleAdvanceButton(interaction)) {
           return;
         }
         return;

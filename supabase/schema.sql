@@ -7,9 +7,8 @@
 --  * `teams`             — one row per team in a dynasty.
 --  * `dynasty_state`     — one row per dynasty holding the *current* week (a
 --                          0-based index into the schedule in `lib/weekSchedule.ts`)
---                          and its deadline. This is the single source of truth for
---                          "what week is it now?", so `/set-week` can jump backwards
---                          or forwards freely.
+--                          and its deadline, synchronized from the Dynasty API.
+--                          `api_period_key` prevents duplicate change notices.
 --  * `week_states` and `team_ready_states` — legacy readiness history retained
 --                          for compatibility with existing databases.
 
@@ -55,8 +54,7 @@ create table if not exists public.week_states (
 
 -- Dynasty state ---------------------------------------------------------------
 -- One row per dynasty pointing at the current week (a 0-based index into the
--- schedule in `lib/weekSchedule.ts`) and its deadline. Using an explicit pointer
--- (instead of "max week") lets `/set-week` jump to any week, forwards or back.
+-- schedule in `lib/weekSchedule.ts`) and its API-derived deadline.
 create table if not exists public.dynasty_state (
   dynasty_id   text primary key default 'default',
   current_week integer not null default 0,
@@ -78,11 +76,12 @@ create index if not exists team_ready_states_team_id_idx
   on public.team_ready_states (team_id);
 
 -- A null start on an older row is intentional: it cannot safely be inferred
--- from a deadline that may have been manually overridden.
+-- from a deadline.
 alter table public.dynasty_state
   add column if not exists week_started_at timestamptz,
   add column if not exists game_schedule jsonb not null default '{}'::jsonb,
-  add column if not exists game_schedule_updated_at timestamptz;
+  add column if not exists game_schedule_updated_at timestamptz,
+  add column if not exists api_period_key text;
 
 -- Save the reciprocal schedule and clear affected readiness in one transaction.
 -- The expected snapshot rejects simultaneous edits instead of losing one.
@@ -109,6 +108,103 @@ end;
 $$;
 revoke all on function public.set_week_game_schedule(text, integer, timestamptz, jsonb, jsonb, text[]) from public, anon, authenticated;
 grant execute on function public.set_week_game_schedule(text, integer, timestamptz, jsonb, jsonb, text[]) to service_role;
+
+-- Record each API period once and synchronize the in-bot calendar atomically.
+create or replace function public.sync_dynasty_api_period(
+  p_dynasty_id text,
+  p_period_key text,
+  p_week integer,
+  p_deadline timestamptz,
+  p_started_at timestamptz
+) returns table (
+  previous_period_key text,
+  previous_week integer,
+  initialized boolean,
+  period_changed boolean,
+  dynasty_id text,
+  current_week integer,
+  deadline timestamptz,
+  week_started_at timestamptz,
+  game_schedule jsonb,
+  game_schedule_updated_at timestamptz,
+  api_period_key text
+) language plpgsql as $$
+declare
+  current_state public.dynasty_state%rowtype;
+  v_previous_period_key text;
+  v_previous_week integer;
+begin
+  if p_period_key is null or btrim(p_period_key) = '' then
+    raise exception 'API period key must not be empty';
+  end if;
+  if p_week < 0 then
+    raise exception 'API week must not be negative';
+  end if;
+
+  insert into public.dynasty_state (dynasty_id, current_week)
+    values (p_dynasty_id, p_week)
+    on conflict (dynasty_id) do nothing;
+
+  select * into current_state
+    from public.dynasty_state
+    where dynasty_id = p_dynasty_id
+    for update;
+
+  v_previous_period_key := current_state.api_period_key;
+  v_previous_week := current_state.current_week;
+
+  if v_previous_period_key is not distinct from p_period_key then
+    return query select
+      v_previous_period_key,
+      v_previous_week,
+      false,
+      false,
+      current_state.dynasty_id,
+      current_state.current_week,
+      current_state.deadline,
+      current_state.week_started_at,
+      current_state.game_schedule,
+      current_state.game_schedule_updated_at,
+      current_state.api_period_key;
+    return;
+  end if;
+
+  update public.dynasty_state
+    set current_week = p_week,
+        deadline = p_deadline,
+        week_started_at = p_started_at,
+        game_schedule = '{}'::jsonb,
+        game_schedule_updated_at = p_started_at,
+        api_period_key = p_period_key,
+        updated_at = now()
+    where dynasty_id = p_dynasty_id;
+
+  delete from public.team_ready_states ready
+    using public.teams team
+    where ready.team_id = team.id
+      and team.dynasty_id = p_dynasty_id
+      and ready.week = p_week;
+
+  select * into current_state
+    from public.dynasty_state
+    where dynasty_id = p_dynasty_id;
+
+  return query select
+    v_previous_period_key,
+    v_previous_week,
+    v_previous_period_key is null,
+    v_previous_period_key is not null,
+    current_state.dynasty_id,
+    current_state.current_week,
+    current_state.deadline,
+    current_state.week_started_at,
+    current_state.game_schedule,
+    current_state.game_schedule_updated_at,
+    current_state.api_period_key;
+end;
+$$;
+revoke all on function public.sync_dynasty_api_period(text, text, integer, timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function public.sync_dynasty_api_period(text, text, integer, timestamptz, timestamptz) to service_role;
 
 -- Weekly newspapers -----------------------------------------------------------
 -- One row per generated "Weekly Newspaper". `content` holds the structured

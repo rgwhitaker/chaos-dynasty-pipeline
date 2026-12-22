@@ -1,8 +1,11 @@
 import type { Client } from "discord.js";
-import { getDynastyApiKey, getStatusChannelId } from "@/bot/config";
+import { getDynastyApiKey } from "@/bot/config";
 import { logBot, logError } from "@/bot/logger";
 import { pruneExpiredMemories } from "@/bot/memory";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
+import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
 import { MS_PER_MINUTE } from "@/bot/time";
 
 export const MEMORY_PRUNE_INTERVAL_MS = 30 * MS_PER_MINUTE;
@@ -14,6 +17,25 @@ const globalForScheduler = globalThis as typeof globalThis & {
   apiStatusRefreshTimer?: ReturnType<typeof setInterval>;
 };
 
+async function pollDynastyApi(client: Client): Promise<void> {
+  let snapshot: DynastyStatusSnapshot;
+  try {
+    snapshot = await getDynastyStatusSnapshot();
+  } catch (error) {
+    logError("Failed to poll Dynasty API for week changes", error);
+    await updateStatusDashboard(client);
+    return;
+  }
+
+  try {
+    await syncDynastyWeekFromSnapshot(client, snapshot);
+  } catch (error) {
+    logError("Failed to synchronize the calendar from Dynasty API data", error);
+  }
+
+  await updateStatusDashboard(client, snapshot);
+}
+
 export function startScheduler(client: Client): void {
   if (globalForScheduler.botSchedulerStarted) {
     return;
@@ -21,7 +43,6 @@ export function startScheduler(client: Client): void {
   globalForScheduler.botSchedulerStarted = true;
   logBot("Starting bot maintenance scheduler.");
 
-  void updateStatusDashboard(client);
   void pruneExpiredMemories().catch((error) =>
     logError("Initial bot memory pruning failed", error),
   );
@@ -34,12 +55,15 @@ export function startScheduler(client: Client): void {
   pruneTimer.unref?.();
   globalForScheduler.memoryPruneTimer = pruneTimer;
 
-  if (getDynastyApiKey() && getStatusChannelId()) {
+  if (getDynastyApiKey()) {
+    void pollDynastyApi(client);
     const apiStatusTimer = setInterval(() => {
-      void updateStatusDashboard(client);
+      void pollDynastyApi(client);
     }, API_STATUS_REFRESH_MS);
     apiStatusTimer.unref?.();
     globalForScheduler.apiStatusRefreshTimer = apiStatusTimer;
-    logBot(`Refreshing Dynasty API status every ${API_STATUS_REFRESH_MS / MS_PER_MINUTE} minutes.`);
+    logBot(`Checking Dynasty API for week changes every ${API_STATUS_REFRESH_MS / MS_PER_MINUTE} minutes.`);
+  } else {
+    void updateStatusDashboard(client);
   }
 }

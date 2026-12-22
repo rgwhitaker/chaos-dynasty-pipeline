@@ -72,16 +72,13 @@ export interface LeagueConfig {
   dynastyId: Id;
   /** Week the league starts on when state is first initialized. */
   startWeek: number;
-  /**
-   * Minimum number of teams that must be READY before `/advance` succeeds.
-   * When `null`, every team must be ready.
-   */
+  /** Legacy readiness threshold; API-driven calendar sync does not use it. */
   advanceThreshold: number | null;
-  /** Optional Discord role id that is allowed to run `/advance`. */
+  /** Optional Discord role id authorized for commissioner-only commands. */
   commissionerRoleId?: string;
   /**
-   * Optional Discord role id mass-tagged in the public advance announcement.
-   * When unset, the announcement falls back to `@everyone`.
+   * Optional Discord role id mentioned in API-detected week announcements.
+   * When unset, announcements mention `@everyone`.
    */
   leagueRoleId?: string;
 }
@@ -123,31 +120,6 @@ export interface ReadySummary {
   /** Number of ready teams required to advance (resolved from config). */
   requiredCount: number;
   canAdvance: boolean;
-}
-
-/** Result of an advance attempt returned by the ready store. */
-export interface AdvanceResult {
-  advanced: boolean;
-  previousWeek: number;
-  currentWeek: number;
-  /** Human-readable name of the week that was current before advancing. */
-  previousWeekName: string;
-  previousIsGameWeek?: boolean;
-  /** Human-readable name of the week that is now current. */
-  currentWeekName: string;
-  /** ISO deadline set for the new current week (present when advanced). */
-  deadline?: string;
-  /**
-   * True when the advance was forced past the ready-count requirement (i.e. it
-   * happened even though not enough teams were marked ready).
-   */
-  forced?: boolean;
-  /**
-   * True when every team was already marked ready at the moment of advancing.
-   * Used to notify commissioners they can safely force the advance in-game.
-   */
-  everyoneReady?: boolean;
-  summary: ReadySummary;
 }
 
 export interface ScreenshotAsset {

@@ -10,8 +10,7 @@ import type { LeagueConfig } from "@/lib/types";
 /**
  * Any interaction that carries guild-member context we can authorize against.
  * The commissioner check only reads `member.roles` and `memberPermissions`,
- * both of which are present on slash-command, button, and modal interactions —
- * so the same gate can protect `/advance` and the dashboard Advance button.
+ * both of which are present on slash-command, button, and modal interactions.
  */
 export type CommissionerCheckableInteraction =
   | ChatInputCommandInteraction
@@ -20,7 +19,7 @@ export type CommissionerCheckableInteraction =
 
 /**
  * Determine whether the interaction's member is allowed to run commissioner-only
- * actions such as `/advance` or the dashboard Advance button.
+ * actions such as `/newspaper` and `/register`.
  *
  * A member qualifies if either:
  *  - they hold the configured commissioner role (`DISCORD_COMMISSIONER_ROLE_ID`), or

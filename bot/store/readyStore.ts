@@ -15,13 +15,11 @@ import {
 import {
   calculateDeadline,
   clampWeekIndex,
-  getNextWeekIndex,
   getWeekByIndex,
   getWeekName,
   isValidWeekIndex,
 } from "@/lib/weekSchedule";
 import type {
-  AdvanceResult,
   GameAssignment,
   LeagueConfig,
   ReadyStatus,
@@ -62,18 +60,17 @@ export interface WeekDeadlineOptions {
   deadlineOverrideHours?: number;
 }
 
-/** Options controlling an advance attempt. */
-export interface AdvanceOptions extends WeekDeadlineOptions {
-  /**
-   * Force the advance even when fewer teams than required are marked ready.
-   * Used by commissioners when teams are ready in-game but not in the bot, or
-   * when the deadline has been reached. Does not bypass the last-week guard.
-   */
-  force?: boolean;
+export interface ApiWeekSyncResult {
+  /** True when this is the first API period recorded for the dynasty. */
+  initialized: boolean;
+  /** True only when a previously recorded API period was replaced. */
+  changed: boolean;
+  previousWeekNumber: number;
+  weekState: WeekState;
 }
 
 /**
- * Storage contract for the ready-to-advance system.
+ * Storage contract for the season calendar and legacy team records.
  *
  * Every method is async so that the in-memory implementation below can later be
  * swapped for a Supabase-backed one without touching any command code. Commands
@@ -82,10 +79,12 @@ export interface AdvanceOptions extends WeekDeadlineOptions {
 export interface ReadyStore {
   /** Current week + phase for the dynasty. */
   getWeekState(): Promise<WeekState>;
+  /** Persist an API-observed period and synchronize the local calendar atomically. */
+  syncWeekFromApi(periodKey: string, weekNumber: number): Promise<ApiWeekSyncResult>;
   /**
-   * Jump to a specific week by its schedule index (used by `/set-week` and admin
-   * tooling). Recalculates the deadline from the target week's default duration
-   * unless an override is supplied. Throws for an invalid index.
+   * Set a week by its schedule index for internal calendar maintenance.
+   * Recalculates the deadline from the target week's default duration unless an
+   * override is supplied. Throws for an invalid index.
    */
   setCurrentWeek(weekNumber: number, options?: WeekDeadlineOptions): Promise<WeekState>;
 
@@ -148,14 +147,6 @@ export interface ReadyStore {
   /** Aggregated readiness snapshot for the current week. */
   getReadySummary(): Promise<ReadySummary>;
 
-  /**
-   * Advance to the next week in the schedule when enough teams are ready. Resets
-   * readiness for the new week and calculates its deadline (overridable via
-   * `options.deadlineOverrideHours`). Returns whether the advance actually
-   * happened; wraps from the final week back to the first week. Pass
-   * `options.force` to advance even when not enough teams are ready.
-   */
-  advanceWeek(options?: AdvanceOptions): Promise<AdvanceResult>;
 }
 
 /** Seed teams used while everything is in memory (pre-Supabase). */
@@ -232,6 +223,7 @@ export class InMemoryReadyStore implements ReadyStore {
   private startedAt: string;
   private gameSchedule: GameSchedule = {};
   private gameScheduleUpdatedAt?: string;
+  private lastApiPeriodKey?: string;
   /** Keyed by `${weekNumber}:${teamId}`. */
   private readonly readyStates = new Map<string, TeamReadyState>();
 
@@ -263,6 +255,35 @@ export class InMemoryReadyStore implements ReadyStore {
 
   async getWeekState(): Promise<WeekState> {
     return this.buildWeekState();
+  }
+
+  async syncWeekFromApi(
+    periodKey: string,
+    weekNumber: number,
+  ): Promise<ApiWeekSyncResult> {
+    if (!isValidWeekIndex(weekNumber)) {
+      throw new Error(`Invalid API week: ${weekNumber}`);
+    }
+
+    const previousWeekNumber = this.currentWeekIndex;
+    if (this.lastApiPeriodKey === periodKey) {
+      return {
+        initialized: false,
+        changed: false,
+        previousWeekNumber,
+        weekState: this.buildWeekState(),
+      };
+    }
+
+    const initialized = this.lastApiPeriodKey === undefined;
+    const weekState = await this.setCurrentWeek(weekNumber);
+    this.lastApiPeriodKey = periodKey;
+    return {
+      initialized,
+      changed: !initialized,
+      previousWeekNumber,
+      weekState,
+    };
   }
 
   async setCurrentWeek(
@@ -506,60 +527,6 @@ export class InMemoryReadyStore implements ReadyStore {
       const team = this.teams.find((candidate) => candidate.id === id);
       if (team) team.readyStatus = "NOT_READY";
     }
-  }
-
-  async advanceWeek(options?: AdvanceOptions): Promise<AdvanceResult> {
-    const summary = await this.getReadySummary();
-    const previousWeek = this.currentWeekIndex;
-    const previousWeekName = getWeekName(previousWeek);
-    const force = options?.force ?? false;
-
-    // Unless forced, require enough teams to be ready.
-    if (!force && !summary.canAdvance) {
-      return {
-        advanced: false,
-        previousWeek,
-        currentWeek: previousWeek,
-        previousWeekName,
-        currentWeekName: previousWeekName,
-        summary,
-      };
-    }
-
-    // The advance is "forced" when it only happened because of the override.
-    const forced = force && !summary.canAdvance;
-    // Whether every team was already marked ready when we advanced.
-    const everyoneReady = summary.totalCount > 0 && summary.readyCount === summary.totalCount;
-
-    // Move to the next week (wrapping to the top after the final week) and
-    // reset readiness so the new week starts clean.
-    const nextWeek = getNextWeekIndex(previousWeek);
-    for (const team of this.teams) {
-      team.readyStatus = "NOT_READY";
-      team.updatedAt = new Date().toISOString();
-    }
-    // Clear any readiness recorded for the new week (e.g. stale rows left over
-    // from a previous visit to this week) so everyone starts NOT_READY.
-    for (const key of [...this.readyStates.keys()]) {
-      if (key.startsWith(`${nextWeek}:`)) {
-        this.readyStates.delete(key);
-      }
-    }
-    const nextState = await this.setCurrentWeek(nextWeek, options);
-
-    const nextSummary = await this.getReadySummary();
-    return {
-      advanced: true,
-      previousWeek,
-      currentWeek: nextWeek,
-      previousWeekName,
-      previousIsGameWeek: summary.isGameWeek,
-      currentWeekName: nextState.weekName,
-      deadline: nextState.deadline,
-      forced,
-      everyoneReady,
-      summary: nextSummary,
-    };
   }
 
   private readyKey(weekNumber: number, teamId: string): string {

@@ -28,7 +28,10 @@ function getCurrentPage(message: Message): number {
  * Create or update the persistent API-backed member dashboard. The page the
  * dashboard was showing is retained during scheduled refreshes.
  */
-export async function updateStatusDashboard(client: Client): Promise<void> {
+export async function updateStatusDashboard(
+  client: Client,
+  currentSnapshot?: DynastyStatusSnapshot,
+): Promise<void> {
   const channelId = getStatusChannelId();
   if (!channelId) {
     return;
@@ -58,7 +61,7 @@ export async function updateStatusDashboard(client: Client): Promise<void> {
 
     let snapshot: DynastyStatusSnapshot;
     try {
-      snapshot = await getDynastyStatusSnapshot();
+      snapshot = currentSnapshot ?? await getDynastyStatusSnapshot();
     } catch (error) {
       logError("Failed to load Dynasty member status data for the dashboard", error);
       const unavailable = {

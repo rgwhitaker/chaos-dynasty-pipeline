@@ -82,11 +82,9 @@ export function getStatusChannelId(): string | undefined {
 }
 
 /**
- * The Discord channel id where the public "week advanced" announcement (with its
- * mass tag) is posted. Only `ANNOUNCE_CHANNEL_ID` is used — it intentionally does
- * *not* fall back to the status channel so mass-tag messages never land in the
- * status dashboard channel. When unset, the announcement is posted in the channel
- * the advance was triggered from.
+ * The Discord channel id where API-detected week changes are announced. It does
+ * not fall back to the status channel, keeping mass-tag announcements separate
+ * from the persistent dashboard.
  */
 export function getAnnounceChannelId(): string | undefined {
   return process.env.ANNOUNCE_CHANNEL_ID?.trim() || undefined;

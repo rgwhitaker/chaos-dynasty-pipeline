@@ -5,15 +5,14 @@
  * {@link WEEK_SCHEDULE} (its 0-based index) is the stable integer identifier used
  * everywhere the code previously used a plain "week number" — including the
  * `week` columns in Supabase (`team_ready_states`, `newspapers`, `box_scores`)
- * and the in-memory readiness keys. Because each index is unique and ordered,
- * advancing to the next week is simply "index + 1", and readiness naturally
- * resets when the week changes.
+ * and the in-memory readiness keys. API period changes map to one of these
+ * stable indices, and week-specific state resets when the period changes.
  *
- * Each week carries the metadata the advance system needs:
+ * Each week carries the metadata used when synchronizing a new API period:
  *  - `isGameWeek`           — true for weeks where games are played.
  *  - `defaultDurationHours` — the default deadline window (48h for game weeks,
  *                             24h otherwise), used to calculate the next deadline
- *                             when the commissioner does not override it.
+ *                             when the API reports a new period.
  */
 
 /** Default deadline window (in hours) for a game week. */

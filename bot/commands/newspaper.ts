@@ -9,9 +9,8 @@ import { getReadyStore } from "@/bot/store/readyStore";
 /**
  * `/newspaper` — manually (re)generate and post the Weekly Newspaper.
  *
- * Restricted to commissioners (same rule as `/advance`). Defaults to the most
- * recently completed week (the current week minus one) so it matches what
- * `/advance` posts; pass `week` to target the current or any specific week.
+ * Restricted to commissioners. Defaults to the most recently completed week
+ * (the current week minus one); pass `week` to target the current or any week.
  */
 export const newspaperCommand: BotCommand = {
   data: new SlashCommandBuilder()
@@ -30,7 +29,7 @@ export const newspaperCommand: BotCommand = {
   async execute(interaction: ChatInputCommandInteraction) {
     const config = getLeagueConfig();
 
-    // Permission check: commissioners only (same rule as `/advance`).
+    // Permission check: commissioners only.
     if (!isCommissioner(interaction, config)) {
       await interaction.reply({
         content: "Only commissioners can generate the Weekly Newspaper.",

@@ -22,8 +22,8 @@ export interface NewspaperRunResult {
  *
  * Generation and storage always happen (even without a channel configured) so
  * the newspaper is never lost. Posting is best-effort: a missing/invalid channel
- * is logged as a warning rather than throwing, so callers like `/advance` keep
- * working even if the newspaper can't be delivered.
+ * is logged as a warning rather than throwing, so calendar synchronization is
+ * unaffected if the newspaper can't be delivered.
  */
 export async function generateAndPostNewspaper(
   client: Client,
