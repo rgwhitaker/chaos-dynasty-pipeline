@@ -82,6 +82,29 @@ export function buildCommissionerGamesPanel(summary: ReadySummary, requestedPage
   };
 }
 
+function buildAssignmentPanel(summary: ReadySummary, team: ReadySummaryEntry, teamPage: number, notice?: string): Panel {
+  const cycle = cycleId(summary);
+  const snapshot = scheduleId(summary);
+  const teamId = fingerprint(team.team.id);
+  const actions = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`wg:p:${cycle}:${teamId}:${teamPage}:0`).setLabel("PvP / Member").setStyle(ButtonStyle.Primary)
+      .setDisabled(summary.entries.length < 2),
+    new ButtonBuilder().setCustomId(`wg:s:${cycle}:${snapshot}:${teamId}:bye:${teamPage}`).setLabel("Bye").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`wg:s:${cycle}:${snapshot}:${teamId}:cpu:${teamPage}`).setLabel("CPU").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`wg:s:${cycle}:${snapshot}:${teamId}:clear:${teamPage}`).setLabel("Clear").setStyle(ButtonStyle.Danger),
+  );
+  const back = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`wg:l:${cycle}:${teamPage}`).setLabel("Back to Teams").setStyle(ButtonStyle.Secondary),
+  );
+  return {
+    content: notice ?? `Choose a game for ${team.team.name.slice(0, 100)}. Select PvP / Member to choose another team.`,
+    embeds: [new EmbedBuilder().setTitle("Choose a game")
+      .setDescription(teamLine(team, summary))],
+    components: [actions, back],
+    allowedMentions: { parse: [] },
+  };
+}
+
 function buildOpponentPanel(summary: ReadySummary, team: ReadySummaryEntry, teamPage: number, requestedPage: number, notice?: string): Panel {
   const cycle = cycleId(summary);
   const snapshot = scheduleId(summary);
@@ -95,24 +118,19 @@ function buildOpponentPanel(summary: ReadySummary, team: ReadySummaryEntry, team
     rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(...entries.slice(i, i + 5).map((entry) =>
       teamButton(entry, `wg:s:${cycle}:${snapshot}:${teamId}:${fingerprint(entry.team.id)}:${teamPage}`))));
   }
-  rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(`wg:s:${cycle}:${snapshot}:${teamId}:bye:${teamPage}`).setLabel("Bye").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId(`wg:s:${cycle}:${snapshot}:${teamId}:cpu:${teamPage}`).setLabel("CPU").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId(`wg:s:${cycle}:${snapshot}:${teamId}:clear:${teamPage}`).setLabel("Clear").setStyle(ButtonStyle.Danger),
-  ));
   const controls = new ActionRowBuilder<ButtonBuilder>();
   if (pages > 1) {
     controls.addComponents(
-      new ButtonBuilder().setCustomId(`wg:t:${cycle}:${teamId}:${teamPage}:${page - 1}`).setLabel("Previous").setStyle(ButtonStyle.Secondary).setDisabled(page === 0),
-      new ButtonBuilder().setCustomId(`wg:t:${cycle}:${teamId}:${teamPage}:${page + 1}`).setLabel("Next").setStyle(ButtonStyle.Secondary).setDisabled(page === pages - 1),
+      new ButtonBuilder().setCustomId(`wg:p:${cycle}:${teamId}:${teamPage}:${page - 1}`).setLabel("Previous").setStyle(ButtonStyle.Secondary).setDisabled(page === 0),
+      new ButtonBuilder().setCustomId(`wg:p:${cycle}:${teamId}:${teamPage}:${page + 1}`).setLabel("Next").setStyle(ButtonStyle.Secondary).setDisabled(page === pages - 1),
     );
   }
-  controls.addComponents(new ButtonBuilder().setCustomId(`wg:l:${cycle}:${teamPage}`).setLabel("Back to Teams").setStyle(ButtonStyle.Secondary));
+  controls.addComponents(new ButtonBuilder().setCustomId(`wg:t:${cycle}:${teamId}:${teamPage}:0`).setLabel("Back to Game").setStyle(ButtonStyle.Secondary));
   rows.push(controls);
   const description = entries.map((entry) => teamLine(entry, summary)).join("\n");
   return {
-    content: notice ?? `Choose an opponent for ${team.team.name.slice(0, 100)}, or select Bye, CPU, or Clear.`,
-    embeds: [new EmbedBuilder().setTitle("Choose an opponent")
+    content: notice ?? `Choose a member opponent for ${team.team.name.slice(0, 100)}. The matchup is set for both teams.`,
+    embeds: [new EmbedBuilder().setTitle("Choose a PvP opponent")
       .setDescription(description || "No other teams are configured.")
       .setFooter({ text: `Page ${page + 1} of ${pages} · Green = already assigned` })],
     components: rows,
@@ -146,8 +164,9 @@ export async function handleCommissionerGamesButton(interaction: ButtonInteracti
     }
     const list = customId.match(/^wg:l:([a-f0-9]{20}):(-?\d+)$/);
     const team = customId.match(/^wg:t:([a-f0-9]{20}):([a-f0-9]{20}):(\d+):(-?\d+)$/);
+    const pvp = customId.match(/^wg:p:([a-f0-9]{20}):([a-f0-9]{20}):(\d+):(-?\d+)$/);
     const save = customId.match(/^wg:s:([a-f0-9]{20}):([a-f0-9]{20}):([a-f0-9]{20}):([a-f0-9]{20}|bye|cpu|clear):(\d+)$/);
-    const match = list ?? team ?? save;
+    const match = list ?? team ?? pvp ?? save;
     if (!match || match[1] !== cycleId(summary)) {
       await interaction.editReply(buildCommissionerGamesPanel(summary, 0, "The cycle changed or the control is invalid; the panel was refreshed."));
       return true;
@@ -165,7 +184,16 @@ export async function handleCommissionerGamesButton(interaction: ButtonInteracti
       if (!selected) {
         await interaction.editReply(buildCommissionerGamesPanel(summary, 0, "That team is no longer available; the panel was refreshed."));
       } else {
-        await interaction.editReply(buildOpponentPanel(summary, selected, Number(team[3]), Number(team[4])));
+        await interaction.editReply(buildAssignmentPanel(summary, selected, Number(team[3])));
+      }
+      return true;
+    }
+    if (pvp) {
+      const selected = findTeam(summary, pvp[2]);
+      if (!selected) {
+        await interaction.editReply(buildCommissionerGamesPanel(summary, 0, "That team is no longer available; the panel was refreshed."));
+      } else {
+        await interaction.editReply(buildOpponentPanel(summary, selected, Number(pvp[3]), Number(pvp[4])));
       }
       return true;
     }
@@ -190,7 +218,11 @@ export async function handleCommissionerGamesButton(interaction: ButtonInteracti
       const currentTeam = findTeam(current, save[3]);
       const detail = error instanceof Error ? error.message : "Please try again.";
       if (currentTeam && current.isGameWeek && current.startedAt && cycleId(current) === cycleId(summary)) {
-        await interaction.editReply(buildOpponentPanel(current, currentTeam, page, 0, `Couldn't save: ${detail}`));
+        const isMember = /^[a-f0-9]{20}$/.test(save[4]);
+        const refreshed = isMember
+          ? buildOpponentPanel(current, currentTeam, page, 0, `Couldn't save: ${detail}`)
+          : buildAssignmentPanel(current, currentTeam, page, `Couldn't save: ${detail}`);
+        await interaction.editReply(refreshed);
       } else {
         await interaction.editReply(buildCommissionerGamesPanel(current, 0, `Couldn't save: ${detail}`));
       }
