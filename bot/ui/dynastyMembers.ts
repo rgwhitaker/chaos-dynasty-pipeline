@@ -26,18 +26,6 @@ export interface DynastyMembersMessage {
   allowedMentions: MessageMentionOptions;
 }
 
-function display(value: string | number | boolean, limit = 160): string {
-  const text = String(value).replace(/\s+/g, " ").trim();
-  return text ? text.slice(0, limit) : "—";
-}
-
-function discordTime(value: string, style: "F" | "R"): string {
-  const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp)
-    ? `<t:${Math.floor(timestamp / 1000)}:${style}>`
-    : display(value);
-}
-
 function isExcludedMember(member: MembersResponse["data"][number]): boolean {
   return member.user_name.trim().toLowerCase() === EXCLUDED_MEMBER_NAME;
 }
@@ -63,7 +51,7 @@ async function resolveDiscordDisplayNames(
       names.set(result.value.id, result.value.displayName);
     } else {
       const id = uniqueIds[index];
-      logWarn(`Could not resolve Discord nickname for linked member ${id}; keeping the text mention only.`);
+      logWarn(`Could not resolve Discord nickname for linked member ${id}; showing linked status only.`);
       logError("Discord nickname lookup for the status poster failed", result.reason);
     }
   }
@@ -88,26 +76,6 @@ function toPosterMember(
     discordName: discordUserId ? discordDisplayNames.get(discordUserId) : undefined,
     linked: discordUserId !== undefined,
   };
-}
-
-function buildTextCompanion(
-  snapshot: DynastyStatusSnapshot,
-  members: MembersResponse["data"],
-  linkByMemberId: Map<number, string>,
-  page: number,
-  pages: number,
-): string {
-  const header =
-    `**${snapshot.periodDisplayName} · EA League ${snapshot.response.league_id}** · ` +
-    `Pulled ${discordTime(snapshot.pulledAt, "F")} · API v${snapshot.response.data_version} · ` +
-    `Page ${page + 1}/${pages}`;
-  const links = members.map((member) => {
-    const discordUserId = linkByMemberId.get(member.user_id);
-    const user = discordUserId ? `<@${discordUserId}>` : `${display(member.user_name, 32)} (not linked)`;
-    return `**${display(member.team_name, 32)}** · ${user}`;
-  });
-
-  return `${header}\n${links.join("　·　")}`;
 }
 
 export async function buildDynastyMembersMessage(
@@ -174,12 +142,12 @@ export async function buildDynastyMembersMessage(
   controls.push(
     new ButtonBuilder()
       .setCustomId(`${BUTTON_PREFIX}:refresh:${page}`)
-      .setLabel("Refresh")
+      .setLabel(pages > 1 ? `Refresh (${page + 1}/${pages})` : "Refresh")
       .setStyle(ButtonStyle.Primary),
   );
 
   return {
-    content: buildTextCompanion(snapshot, members, linkByMemberId, page, pages),
+    content: "",
     embeds: [],
     components: [new ActionRowBuilder<ButtonBuilder>().addComponents(...controls)],
     files: [attachment],

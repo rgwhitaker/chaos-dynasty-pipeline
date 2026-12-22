@@ -194,11 +194,11 @@ Discord's inline preview. It shows the member's team and name,
 role, online state, `ready_to_advance`, `game_result`, opponent, recruiting
 hours, autopilot state, and linked Discord nickname. Supplied WebP team logos
 are rendered into the poster. Text uses bundled Roboto glyph outlines, so
-rendering does not depend on host-installed fonts. Nickname emojis remain
-available in the compact, clickable team-and-Discord-link companion. Member
-IDs, team keys, and per-member capture lines are omitted for readability. The
-poster shows the API snapshot retrieval time, data version, and period
-metadata. Page buttons and **Refresh** operate directly on the API snapshot.
+rendering does not depend on host-installed fonts; nickname emojis and clickable
+mentions are not included in the image-only message. Member IDs, team keys, and
+per-member capture lines are omitted for readability. The poster shows the API
+snapshot retrieval time, data version, and period metadata. Page buttons and
+**Refresh** operate directly on the API snapshot.
 
 The dashboard refreshes on startup, after member registration changes, and every
 five minutes. If the API is unavailable, the bot logs the error; it never

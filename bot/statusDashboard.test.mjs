@@ -47,7 +47,7 @@ function loadDashboard({ snapshot, apiError } = {}) {
     if (name === "@/bot/ui/dynastyMembers") return {
       buildDynastyMembersMessage: (value, page) => {
         calls.built.push({ value, page });
-        return { embeds: [`page-${page}`], components: [] };
+        return { content: "", embeds: [`page-${page}`], components: [] };
       },
       getDynastyStatusPageFromCustomId: (customId) => {
         const match = customId.match(/^dynasty-status:(?:page|refresh):(\d+)$/);
@@ -65,6 +65,7 @@ test("scheduled dashboard refresh retains the page it was showing", async () => 
   await update({});
 
   assert.equal(calls.built[0].page, 2);
+  assert.equal(calls.edited[0].content, "");
   assert.deepEqual(JSON.parse(JSON.stringify(calls.edited[0].embeds)), ["page-2"]);
 });
 
