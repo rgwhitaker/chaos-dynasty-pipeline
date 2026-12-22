@@ -356,6 +356,29 @@ create table if not exists public.newspapers (
 create index if not exists newspapers_dynasty_week_idx
   on public.newspapers (dynasty_id, week, generated_at desc);
 
+-- Weekly user-vs-user matchup previews --------------------------------------
+-- One row per dynasty/season/week/team pairing. It provides deduplication and
+-- stores basic projection and historical H2H metadata for later use.
+create table if not exists public.matchup_previews (
+  id text primary key,
+  dynasty_id text not null default 'default',
+  season integer not null,
+  week integer not null,
+  home_team_key integer not null,
+  away_team_key integer not null,
+  home_team text not null,
+  away_team text not null,
+  projection jsonb not null,
+  head_to_head jsonb,
+  generated_at timestamptz not null default now()
+);
+
+create index if not exists matchup_previews_dynasty_week_idx
+  on public.matchup_previews (dynasty_id, season, week, generated_at desc);
+
+alter table public.matchup_previews enable row level security;
+grant select, insert, update, delete on public.matchup_previews to service_role;
+
 -- Box scores (from videos) --------------------------------------------------
 -- One row per Box Score extracted from an uploaded game video by
 -- `/process-video`. The full structured result (team names, scores, quarter
