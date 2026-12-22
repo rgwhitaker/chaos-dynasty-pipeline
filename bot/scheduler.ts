@@ -6,6 +6,7 @@ import { updateStatusDashboard } from "@/bot/statusDashboard";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
+import { processDynastyEarlyAdvance } from "@/bot/dynastyEarlyAdvance";
 import { MS_PER_MINUTE } from "@/bot/time";
 
 export const MEMORY_PRUNE_INTERVAL_MS = 30 * MS_PER_MINUTE;
@@ -15,6 +16,7 @@ const globalForScheduler = globalThis as typeof globalThis & {
   botSchedulerStarted?: boolean;
   memoryPruneTimer?: ReturnType<typeof setInterval>;
   apiStatusRefreshTimer?: ReturnType<typeof setInterval>;
+  apiStatusPollRunning?: boolean;
 };
 
 async function pollDynastyApi(client: Client): Promise<void> {
@@ -33,7 +35,22 @@ async function pollDynastyApi(client: Client): Promise<void> {
     logError("Failed to synchronize the calendar from Dynasty API data", error);
   }
 
+  try {
+    await processDynastyEarlyAdvance(client, snapshot);
+  } catch (error) {
+    logError("Failed to process the Dynasty early-advance deadline", error);
+  }
   await updateStatusDashboard(client, snapshot);
+}
+
+async function runDynastyApiPoll(client: Client): Promise<void> {
+  if (globalForScheduler.apiStatusPollRunning) return;
+  globalForScheduler.apiStatusPollRunning = true;
+  try {
+    await pollDynastyApi(client);
+  } finally {
+    globalForScheduler.apiStatusPollRunning = false;
+  }
 }
 
 export function startScheduler(client: Client): void {
@@ -56,9 +73,9 @@ export function startScheduler(client: Client): void {
   globalForScheduler.memoryPruneTimer = pruneTimer;
 
   if (getDynastyApiKey()) {
-    void pollDynastyApi(client);
+    void runDynastyApiPoll(client).catch((error) => logError("Dynasty API poll failed", error));
     const apiStatusTimer = setInterval(() => {
-      void pollDynastyApi(client);
+      void runDynastyApiPoll(client).catch((error) => logError("Dynasty API poll failed", error));
     }, API_STATUS_REFRESH_MS);
     apiStatusTimer.unref?.();
     globalForScheduler.apiStatusRefreshTimer = apiStatusTimer;

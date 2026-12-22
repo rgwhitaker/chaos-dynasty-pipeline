@@ -13,7 +13,7 @@ function getCurrentPage(message: Message): number {
       continue;
     }
     for (const component of row.components) {
-      if ("customId" in component && component.customId) {
+      if ("customId" in component && component.customId?.startsWith("dynasty-status:refresh:")) {
         const page = getDynastyStatusPageFromCustomId(component.customId);
         if (page !== undefined) {
           return page;

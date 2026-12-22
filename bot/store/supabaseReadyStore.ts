@@ -689,6 +689,7 @@ export class SupabaseReadyStore implements ReadyStore {
       weekName: getWeekName(row.current_week),
       isGameWeek: week?.isGameWeek ?? false,
       deadline: row.deadline ?? undefined,
+      apiPeriodKey: row.api_period_key ?? undefined,
       advancedAt: row.week_started_at ?? undefined,
       gameScheduleUpdatedAt: row.game_schedule_updated_at ?? undefined,
       phase: "READY_CHECK",

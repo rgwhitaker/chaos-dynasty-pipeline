@@ -8,7 +8,7 @@ import * as fontkit from "fontkit";
 import path from "node:path";
 import { createRequire } from "node:module";
 
-function loadPosterModule() {
+function loadPosterModule(textRuns = []) {
   const source = readFileSync(new URL("./dynastyStatusPoster.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -26,7 +26,23 @@ function loadPosterModule() {
     if (name === "node:fs") return require(name);
     if (name === "node:fs/promises") return require(name);
     if (name === "node:path") return path;
-    if (name === "fontkit") return fontkit;
+    if (name === "fontkit") return {
+      ...fontkit,
+      create: (...args) => {
+        const font = fontkit.create(...args);
+        return new Proxy(font, {
+          get(target, key) {
+            if (key === "layout") {
+              return (text) => {
+                textRuns.push(text);
+                return target.layout(text);
+              };
+            }
+            return Reflect.get(target, key, target);
+          },
+        });
+      },
+    };
     if (name === "sharp") return sharp;
     throw new Error(`Unexpected dependency: ${name}`);
   });
@@ -34,7 +50,8 @@ function loadPosterModule() {
 }
 
 test("status poster renders supplied WebP logos as a Discord-ready PNG", async () => {
-  const poster = loadPosterModule();
+  const textRuns = [];
+  const poster = loadPosterModule(textRuns);
   const input = {
     leagueId: 582658,
     periodDisplayName: "Week 0",
@@ -43,13 +60,14 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
     pulledAt: "2026-12-22T18:27:00.000Z",
     firstSeenAt: "2026-12-22T17:22:00.000Z",
     lastSeenAt: "2026-12-22T18:27:00.000Z",
+    deadline: "2026-12-24T18:27:00.000Z",
     members: [
       {
         teamName: "Iowa",
         userName: "Alonius38",
         role: "User",
-        online: true,
         ready: true,
+        declaredReady: false,
         gameResult: "",
         opponent: "Bye",
         recruitingHours: 0,
@@ -59,8 +77,8 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
         teamName: "Stanford",
         userName: "Dodgerblue2544",
         role: "User",
-        online: false,
-        ready: true,
+        ready: false,
+        declaredReady: true,
         gameResult: "",
         opponent: "Bye",
         recruitingHours: 0,
@@ -69,6 +87,9 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
     ],
   };
   const image = await poster.renderDynastyStatusPoster(input);
+  assert.ok(textRuns.includes("Advance: Thu, Dec 24, 2026, 6:27 PM UTC"));
+  assert.ok(textRuns.includes("Discord ready"));
+  assert.ok(!textRuns.includes("Online") && !textRuns.includes("Offline"));
   const metadata = await sharp(image).metadata();
   const { data: pixels, info } = await sharp(image)
     .raw()
@@ -79,6 +100,13 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   assert.ok(metadata.height >= 330);
   assert.ok(metadata.height < 450, "two member cards share one poster row");
   assert.ok(image.length > 1000);
+  const withoutDeadline = await poster.renderDynastyStatusPoster({ ...input, deadline: undefined });
+  assert.notDeepEqual(image, withoutDeadline, "the deadline changes the rendered poster");
+  const withOnlineFields = await poster.renderDynastyStatusPoster({
+    ...input,
+    members: input.members.map((member) => ({ ...member, online: true })),
+  });
+  assert.deepEqual(image, withOnlineFields, "online status does not affect the poster");
 
   let visibleHeaderPixels = 0;
   for (let y = 18; y < 55; y += 1) {

@@ -32,6 +32,10 @@ export function getApiPeriodDisplayName(period: MembersResponse["period"]): stri
   return weekIndex === undefined ? period.season_text : getWeekName(weekIndex);
 }
 
+export function getApiPeriodKey(response: MembersResponse): string {
+  return `${response.league_id}:${response.period.season}:${response.period.id}`;
+}
+
 async function postWeekChangeAnnouncement(
   client: Client,
   previousWeekNumber: number,
@@ -83,7 +87,7 @@ export async function syncDynastyWeekFromSnapshot(
     return;
   }
 
-  const periodKey = `${response.league_id}:${response.period.season}:${response.period.id}`;
+  const periodKey = getApiPeriodKey(response);
   const result = await getReadyStore().syncWeekFromApi(periodKey, weekNumber);
   if (result.initialized) {
     logBot(`Initialized the in-bot calendar from Dynasty API period "${response.period.season_text}".`);

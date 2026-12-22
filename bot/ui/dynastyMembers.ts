@@ -6,6 +6,10 @@ import {
 } from "discord.js";
 import type { MessageMentionOptions } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
+import { getApiPeriodKey, getWeekIndexFromApiPeriod } from "@/bot/dynastyWeekSync";
+import { logError, logWarn } from "@/bot/logger";
+import { getReadyStore } from "@/bot/store/readyStore";
+import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import {
   renderDynastyStatusPoster,
@@ -31,13 +35,14 @@ function isExcludedMember(member: MembersResponse["data"][number]): boolean {
 
 function toPosterMember(
   member: MembersResponse["data"][number],
+  declaredReady: boolean,
 ): DynastyStatusPosterMember {
   return {
     teamName: member.team_name,
     userName: member.user_name,
     role: member.role,
-    online: member.online,
     ready: member.ready_to_advance,
+    declaredReady,
     gameResult: member.game_result,
     opponent: member.opponent,
     recruitingHours: member.recruiting_hours,
@@ -50,14 +55,45 @@ export async function buildDynastyMembersMessage(
   requestedPage = 0,
 ): Promise<DynastyMembersMessage> {
   const { response } = snapshot;
+  const periodKey = getApiPeriodKey(response);
+  const advanceStore = getDynastyAdvanceStore();
+  const declarations = await advanceStore.listDeclarations(response.league_id, periodKey);
+  const validDeclarations = new Set(declarations.filter((declaration) =>
+    snapshot.links.some((link) => link.memberUserId === declaration.memberUserId &&
+      link.discordUserId === declaration.discordUserId),
+  ).map((declaration) => declaration.memberUserId));
   const visibleMembers = response.data.filter((member) => !isExcludedMember(member));
   const sortedMembers = [...visibleMembers].sort(
-    (left, right) => Number(right.ready_to_advance) - Number(left.ready_to_advance),
+    (left, right) => Number(right.ready_to_advance) - Number(left.ready_to_advance) ||
+      Number(validDeclarations.has(right.user_id)) - Number(validDeclarations.has(left.user_id)),
   );
   const pages = Math.max(1, Math.ceil(sortedMembers.length / DYNASTY_STATUS_PAGE_SIZE));
   const page = Math.max(0, Math.min(requestedPage, pages - 1));
   const start = page * DYNASTY_STATUS_PAGE_SIZE;
   const members = sortedMembers.slice(start, start + DYNASTY_STATUS_PAGE_SIZE);
+  let deadline: string | undefined;
+  let calendarMatches = false;
+  try {
+    const weekState = await getReadyStore().getWeekState();
+    const weekNumber = getWeekIndexFromApiPeriod(response.period);
+    if (weekNumber !== undefined &&
+        weekState.weekNumber === weekNumber &&
+        weekState.apiPeriodKey === getApiPeriodKey(response)) {
+      calendarMatches = true;
+      if (weekState.deadline && Number.isFinite(Date.parse(weekState.deadline))) {
+        deadline = weekState.deadline;
+      } else {
+        logWarn("The synchronized Dynasty calendar has no valid advance deadline.");
+      }
+    } else {
+      logWarn("The Dynasty calendar does not match the API period; advance deadline is unavailable.");
+    }
+  } catch (error) {
+    logError("Failed to load the Dynasty advance deadline", error);
+  }
+  if (calendarMatches && await advanceStore.notificationSent(response.league_id, periodKey, "announcement")) {
+    deadline = await advanceStore.getDeadline(response.league_id, periodKey);
+  }
   const poster = await renderDynastyStatusPoster({
     leagueId: response.league_id,
     periodDisplayName: snapshot.periodDisplayName,
@@ -66,7 +102,8 @@ export async function buildDynastyMembersMessage(
     pulledAt: snapshot.pulledAt,
     firstSeenAt: response.period.first_seen_at,
     lastSeenAt: response.period.last_seen_at,
-    members: members.map(toPosterMember),
+    deadline,
+    members: members.map((member) => toPosterMember(member, validDeclarations.has(member.user_id))),
   });
   const altText =
     `Dynasty member status, ${snapshot.periodDisplayName}, ${members.length} members. ` +
@@ -96,6 +133,14 @@ export async function buildDynastyMembersMessage(
       .setCustomId(`${BUTTON_PREFIX}:refresh:${page}`)
       .setLabel(pages > 1 ? `Refresh (${page + 1}/${pages})` : "Refresh")
       .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`dynasty-ready:ready:${periodKey}`)
+      .setLabel("Declare ready")
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId(`dynasty-ready:undo:${periodKey}`)
+      .setLabel("Undo ready")
+      .setStyle(ButtonStyle.Secondary),
   );
 
   return {

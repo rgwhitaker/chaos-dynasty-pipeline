@@ -27,8 +27,8 @@ export interface DynastyStatusPosterMember {
   teamName: string;
   userName: string;
   role: string;
-  online: boolean;
   ready: boolean;
+  declaredReady: boolean;
   gameResult: string;
   opponent: string;
   recruitingHours: number;
@@ -43,6 +43,7 @@ export interface DynastyStatusPosterInput {
   pulledAt: string;
   firstSeenAt: string;
   lastSeenAt: string;
+  deadline?: string;
   members: DynastyStatusPosterMember[];
 }
 
@@ -209,15 +210,10 @@ function renderCard(
       anchor: "middle",
       maxWidth: 68,
     }),
-    `<circle cx="${x + 189}" cy="${y + 49}" r="6" fill="${member.online ? "#55c978" : "#9299a3"}"/>`,
-    svgText(member.online ? "Online" : "Offline", x + 202, y + 55, {
+    `<circle cx="${x + 189}" cy="${y + 49}" r="6" fill="${member.ready ? "#55c978" : member.declaredReady ? "#e5b34b" : "#eb4248"}"/>`,
+    svgText(member.ready ? "Ready" : member.declaredReady ? "Discord ready" : "Not ready", x + 202, y + 55, {
       size: 18,
-      color: "#c5cbd2",
-    }),
-    `<circle cx="${x + 310}" cy="${y + 49}" r="6" fill="${member.ready ? "#55c978" : "#eb4248"}"/>`,
-    svgText(member.ready ? "Ready" : "Not ready", x + 323, y + 55, {
-      size: 18,
-      color: member.ready ? "#55c978" : "#f05252",
+      color: member.ready ? "#55c978" : member.declaredReady ? "#e5b34b" : "#f05252",
     }),
     svgText(gameResult, x + 94, y + 82, {
       size: 19,
@@ -260,6 +256,12 @@ export async function renderDynastyStatusPoster(
   const observedRange = `${formatUtc(input.firstSeenAt)} to ${formatUtc(input.lastSeenAt)}`;
   const header = [
     svgText("DYNASTY · MEMBER STATUS", 24, 35, { size: 32, weight: 700, limit: 32 }),
+    svgText(`Advance: ${input.deadline ? formatUtc(input.deadline) : "unavailable"}`, 976, 35, {
+      size: 18,
+      color: "#b1b8c2",
+      anchor: "end",
+      maxWidth: 475,
+    }),
     svgText(
       `${input.periodDisplayName} · EA League ${input.leagueId} · Season ${input.season}`,
       24,

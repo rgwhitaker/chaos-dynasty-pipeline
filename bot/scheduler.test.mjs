@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import ts from "typescript";
+
+test("API polling synchronizes, checks early advance, and does not overlap", async () => {
+  const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const callbacks = [];
+  const calls = [];
+  let release;
+  const firstSnapshot = new Promise((resolve) => { release = resolve; });
+  let fetchCount = 0;
+  const snapshot = { response: {} };
+  const deps = {
+    "@/bot/config": { getDynastyApiKey: () => "configured" },
+    "@/bot/logger": { logBot: () => {}, logError: (...args) => calls.push(["error", ...args]) },
+    "@/bot/memory": { pruneExpiredMemories: async () => {} },
+    "@/bot/statusDashboard": { updateStatusDashboard: async (_client, value) => calls.push(["dashboard", value]) },
+    "@/bot/dynastyStatus": { getDynastyStatusSnapshot: () => {
+      fetchCount++;
+      return fetchCount === 1 ? firstSnapshot : Promise.resolve(snapshot);
+    } },
+    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async (_client, value) => calls.push(["sync", value]) },
+    "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async (_client, value) => calls.push(["advance", value]) },
+    "@/bot/time": { MS_PER_MINUTE: 60_000 },
+  };
+  const exports = {};
+  const context = {
+    console,
+    setInterval: (callback, interval) => {
+      callbacks.push({ callback, interval });
+      return { unref() {} };
+    },
+  };
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, context)(exports, (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  });
+  exports.startScheduler({});
+  const poll = callbacks.find((timer) => timer.interval === 5 * 60_000).callback;
+  poll();
+  assert.equal(fetchCount, 1);
+  release(snapshot);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard"]);
+  poll();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fetchCount, 2);
+  assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard", "sync", "advance", "dashboard"]);
+});

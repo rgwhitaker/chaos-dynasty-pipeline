@@ -12,6 +12,7 @@ const gameWeek = readFileSync(new URL("../supabase/migrations/20261222000001_gam
 const dynastyMemberLinks = readFileSync(new URL("../supabase/migrations/20261222000002_dynasty_member_links.sql", import.meta.url), "utf8");
 const apiWeekDetection = readFileSync(new URL("../supabase/migrations/20261222000003_api_week_detection.sql", import.meta.url), "utf8");
 const apiWeekIndexAlignment = readFileSync(new URL("../supabase/migrations/20261222000004_api_week_index_alignment.sql", import.meta.url), "utf8");
+const apiReadinessAndAdvance = readFileSync(new URL("../supabase/migrations/20261222000005_api_readiness_and_advance.sql", import.meta.url), "utf8");
 
 test("migrations preserve existing data and align the calendar with API week indices", { skip: !binDir }, () => {
   const root = mkdtempSync(path.join(process.env.TEST_MIGRATION_TMPDIR || tmpdir(), "chaos-migration-"));
@@ -24,7 +25,8 @@ test("migrations preserve existing data and align the calendar with API week ind
 
     function sql(input, expectError = false) {
       const result = spawnSync(executable("postgres"), ["--single", "-j", "-D", data, "postgres"], {
-        input, encoding: "utf8", timeout: 120000, maxBuffer: 8 * 1024 * 1024,
+        input: input.replace(/^[\t ]*\r?\n/gm, ""),
+        encoding: "utf8", timeout: 120000, maxBuffer: 8 * 1024 * 1024,
       });
       const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
       if (expectError) {
@@ -81,6 +83,7 @@ test("migrations preserve existing data and align the calendar with API week ind
       ${dynastyMemberLinks}
       ${apiWeekDetection}
       ${apiWeekIndexAlignment}
+      ${apiReadinessAndAdvance}
       do $test$
       declare
         sync_result record;
@@ -123,6 +126,31 @@ test("migrations preserve existing data and align the calendar with API week ind
         if sync_result.initialized or not sync_result.period_changed
           or sync_result.previous_week <> 1 or sync_result.current_week <> 2 then
           raise exception 'changed API period did not report the week transition';
+        end if;
+      end;
+      $test$;
+      select 'MIGRATION_TEST_PASSED';
+    `);
+    sql(`
+      ${apiReadinessAndAdvance}
+      do $test$
+      begin
+        if not public.claim_dynasty_advance_notification(123, '123:2033:8', 'announcement') then
+          raise exception 'first claim was rejected';
+        end if;
+        if public.claim_dynasty_advance_notification(123, '123:2033:8', 'announcement') then
+          raise exception 'active claim was duplicated';
+        end if;
+        update public.dynasty_advance_notifications set lease_until = now() - interval '1 minute';
+        if not public.claim_dynasty_advance_notification(123, '123:2033:8', 'announcement') then
+          raise exception 'expired claim was not retried';
+        end if;
+        update public.dynasty_advance_notifications set sent_at = now(), lease_until = null;
+        if public.claim_dynasty_advance_notification(123, '123:2033:8', 'announcement') then
+          raise exception 'completed notification was duplicated';
+        end if;
+        if has_function_privilege('anon', 'public.claim_dynasty_advance_notification(integer,text,text)', 'execute') then
+          raise exception 'anonymous user can claim advance notifications';
         end if;
       end;
       $test$;

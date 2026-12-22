@@ -13,7 +13,11 @@ function loadDashboard({ snapshot, apiError } = {}) {
   const calls = { edited: [], built: [], errors: [] };
   const existing = {
     components: [{
-      components: [{ customId: "dynasty-status:refresh:2" }],
+      components: [
+        { customId: "dynasty-status:page:1" },
+        { customId: "dynasty-status:page:3" },
+        { customId: "dynasty-status:refresh:2" },
+      ],
     }],
     edit: async (message) => calls.edited.push(message),
   };

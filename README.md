@@ -75,6 +75,9 @@ Then open `http://localhost:3000`.
 - Gateway lifecycle events (errors, warnings, disconnects, reconnects, resumes)
   and REST rate limits are logged with clear `[Bot]` / `[Warn]` / `[Error]`
   prefixes (see `bot/logger.ts`).
+- When `DISCORD_COMMISSIONER_ROLE_ID` is set, enable the privileged **Server
+  Members Intent** in the Discord Developer Portal before starting the bot.
+  The bot uses it to DM every human member of that role.
 - Because all startup logic lives in `bot/start.ts`, the bot can later be run as
   a **separate process/service** on Railway (its own start command calling
   `startBot()`), independent of the Next.js server.
@@ -100,7 +103,7 @@ The core weekly coordination flow lives in `bot/`:
 - `bot/store/supabaseReadyStore.ts` – persistent season calendar and team storage backed by Supabase.
 - `lib/weekSchedule.ts` – the full ordered [season schedule](#season-schedule--deadlines) (week names + `isGameWeek` / `defaultDurationHours` metadata) plus deadline-calculation helpers shared by the store and commands.
 - `lib/supabase/service.ts` – service-role Supabase client used by the bot (server-side only).
-- `bot/ui/dynastyMembers.ts` and `bot/ui/dynastyStatusPoster.ts` – compose the paginated status message, text companion, and PNG roster poster.
+- `bot/ui/dynastyMembers.ts` and `bot/ui/dynastyStatusPoster.ts` – compose the paginated status message and PNG roster poster.
 - `bot/config.ts` – reads league configuration from the environment.
 
 ### Configuration
@@ -112,7 +115,7 @@ The core weekly coordination flow lives in `bot/`:
 | `LEAGUE_START_WEEK` | Temporary schedule index before the first API period is synchronized (0 = Preseason) | `0` |
 | `LEAGUE_DYNASTY_ID` | Dynasty id the bot coordinates | `default` |
 | `DYNASTY_API_KEY` | Read-only Dynasty API key for status, registration, and automatic week detection | required |
-| `DISCORD_COMMISSIONER_ROLE_ID` | Role allowed to run commissioner commands | none (Manage Server permission also permits them) |
+| `DISCORD_COMMISSIONER_ROLE_ID` | Commissioner command role and early-advance DM recipients; requires Server Members Intent | none (Manage Server permission also permits commands) |
 | `DISCORD_LEAGUE_ROLE_ID` | Role mentioned in public API-detected week announcements | `@everyone` |
 | `DISCORD_TEAM_LINKS` | Legacy JSON team links used by the in-memory team-store fallback | none |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (web app) | none |
@@ -129,8 +132,9 @@ When `NEXT_PUBLIC_SUPABASE_URL` **and** `SUPABASE_SERVICE_ROLE_KEY` are set,
 back to the in-memory store (state resets on restart) so local development works
 with no external dependencies.
 
-`/status` and the persistent dashboard use the Dynasty API as their sole source
-of member/status data; they do not fall back to self-reported Discord readiness.
+`/status` and the persistent dashboard use the Dynasty API for member data and
+in-game readiness. Discord ready declarations are shown separately and never
+change or replace the in-game status.
 Keep `DYNASTY_API_KEY` server-side. The dashboard refreshes every five minutes
 and displays the API snapshot retrieval time, version, and period metadata.
 `/register` links Discord accounts to API members using `league_id`, `user_id`,
@@ -191,13 +195,29 @@ ephemerally.
 Each page posts a dark, card-style PNG roster directly as an image attachment,
 with member cards arranged in two columns and compact, larger-text details for
 Discord's inline preview. It shows the member's team and name,
-role, online state, `ready_to_advance`, `game_result`, opponent, recruiting
+role, `ready_to_advance`, `game_result`, opponent, recruiting
 hours, and autopilot state. Supplied WebP team logos are rendered into the poster.
 Text uses bundled Roboto glyph outlines, so rendering does not depend on
 host-installed fonts. Discord links, member IDs, team keys, and per-member capture
 lines are omitted for readability. The poster shows the API
-snapshot retrieval time, data version, and period metadata. Page buttons and
-**Refresh** operate directly on the API snapshot.
+snapshot retrieval time, data version, period metadata, and the next advance
+deadline from the synchronized calendar (in UTC). If the calendar does not match
+the API period or cannot be read, the deadline is shown as unavailable. Page buttons and
+**Refresh** operate directly on the API snapshot. Registered members can use
+**Declare ready** and **Undo ready** from Discord; a declaration applies only to
+the current API period and displays as `Discord ready`, not in-game `Ready`.
+
+When every member game in the current game week is marked played by the API
+(explicit byes are excluded), the bot announces an early deadline: 24 hours
+after the bot recorded the week start, or immediately if that time has passed.
+At least one member game must be present. The bot checks every five minutes and
+uses the API's cached data, so detection may lag the actual game. After the
+deadline it waits for a successful light or weekly API sync that began after
+the deadline, confirms the same week and completed games, and DMs each human
+member of the commissioner role to force the advance. The bot cannot advance
+the game itself. Announcement failures and blocked DMs are logged and retried.
+Set `ANNOUNCE_CHANNEL_ID`, `DISCORD_GUILD_ID`, and
+`DISCORD_COMMISSIONER_ROLE_ID` for these notifications.
 
 The dashboard refreshes on startup, after member registration changes, and every
 five minutes. If the API is unavailable, the bot logs the error; it never

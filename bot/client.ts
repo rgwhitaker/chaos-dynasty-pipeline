@@ -1,4 +1,4 @@
-import { getApplicationId, getGuildId, getMemoryChannelIds, isMessageLoggingEnabled } from "@/bot/config";
+import { getApplicationId, getGuildId, getLeagueConfig, getMemoryChannelIds, isMessageLoggingEnabled } from "@/bot/config";
 import { logBot, logError, logWarn } from "@/bot/logger";
 
 type DiscordClient = import("discord.js").Client;
@@ -173,6 +173,7 @@ async function createDiscordClient(): Promise<DiscordClient> {
     intents: [
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,
+      ...(getLeagueConfig().commissionerRoleId ? [GatewayIntentBits.GuildMembers] : []),
       ...(messageLogging
         ? [
             // Privileged: must be enabled in the Discord Developer Portal.

@@ -48,6 +48,8 @@ export interface WeekState {
   isGameWeek: boolean;
   /** ISO timestamp for when the current week's deadline elapses, if set. */
   deadline?: string;
+  /** API period associated with the current calendar state, if synchronized. */
+  apiPeriodKey?: string;
   phase: WeekPhase;
   advanceRequestedAt?: string;
   advancedAt?: string;

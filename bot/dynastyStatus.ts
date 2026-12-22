@@ -3,6 +3,7 @@ import type { MembersResponse } from "cfb27-dynasty";
 import type { ButtonInteraction } from "discord.js";
 import { getDynastyApiKey } from "@/bot/config";
 import { logError } from "@/bot/logger";
+import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
 import type { DynastyMemberLink } from "@/bot/store/dynastyMemberLinks";
 import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
 import {
@@ -27,13 +28,14 @@ let latestMembersResponse: MembersResponse | undefined;
 let latestMembersFetchedAt = 0;
 let latestMembersApiKey: string | undefined;
 
-function getClient(): DynastyClient {
+export function getDynastyApiClient(): DynastyClient {
   const apiKey = getDynastyApiKey();
   if (!apiKey) {
     throw new Error("DYNASTY_API_KEY is required to read Dynasty member data.");
   }
   if (!apiClient || apiClientKey !== apiKey) {
-    apiClient = new DynastyClient({ apiKey, timeoutMs: 10_000, maxRetries: 1 });
+    // Sync-run timestamps must refresh even when the game data version is unchanged.
+    apiClient = new DynastyClient({ apiKey, timeoutMs: 10_000, maxRetries: 1, etagCache: false });
     apiClientKey = apiKey;
   }
   return apiClient;
@@ -56,7 +58,7 @@ export async function getDynastyMembersResponse(options?: {
     return latestMembersResponse;
   }
 
-  const response = await getClient().listMembers(
+  const response = await getDynastyApiClient().listMembers(
     undefined,
     options?.timeoutMs ? { timeoutMs: options.timeoutMs } : undefined,
   );
@@ -84,6 +86,36 @@ export async function getDynastyStatusSnapshot(options?: {
 export async function handleDynastyStatusButton(
   interaction: ButtonInteraction,
 ): Promise<boolean> {
+  const declaration = interaction.customId.match(/^dynasty-ready:(ready|undo):(\d+):(\d+):(\d+)$/);
+  if (declaration) {
+    await interaction.deferReply({ ephemeral: true });
+    try {
+      const snapshot = await getDynastyStatusSnapshot();
+      const { response, links } = snapshot;
+      if (`${response.league_id}:${response.period.season}:${response.period.id}` !== declaration.slice(2).join(":")) {
+        await interaction.editReply("The week changed. Refresh the dashboard and try again.");
+        return true;
+      }
+      const link = links.find((candidate) => candidate.discordUserId === interaction.user.id);
+      const member = link && response.data.find((candidate) => candidate.user_id === link.memberUserId);
+      if (!member || member.user_name.trim().toLowerCase() === "pc-sync-01") {
+        await interaction.editReply("You must be registered to a current Dynasty member before declaring ready.");
+        return true;
+      }
+      const periodKey = `${response.league_id}:${response.period.season}:${response.period.id}`;
+      const ready = declaration[1] === "ready";
+      await getDynastyAdvanceStore().setDeclaration(response.league_id, periodKey, member.user_id, interaction.user.id, ready);
+      await interaction.editReply(ready
+        ? "You declared ready in Discord. This does not change your in-game status."
+        : "Your Discord ready declaration was removed.");
+      const { updateStatusDashboard } = await import("@/bot/statusDashboard");
+      await updateStatusDashboard(interaction.client, snapshot);
+    } catch (error) {
+      logError("Failed to update Discord readiness declaration", error);
+      await interaction.editReply("Could not update your readiness declaration. Please try again.");
+    }
+    return true;
+  }
   const page = getDynastyStatusPageFromCustomId(interaction.customId);
   if (page === undefined) {
     return false;

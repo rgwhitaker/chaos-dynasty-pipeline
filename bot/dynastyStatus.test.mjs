@@ -11,7 +11,7 @@ function loadModule(path, dependencies) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
   const exports = {};
-  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console })(exports, (name) => {
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console, process: { env: {} } })(exports, (name) => {
     if (name in dependencies) return dependencies[name];
     throw new Error(`Unexpected dependency: ${name}`);
   });
@@ -50,7 +50,7 @@ function makeResponse(data = [makeMember()]) {
   };
 }
 
-function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), failure } = {}) {
+function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), failure, advanceStore = {} } = {}) {
   const calls = [];
   class MockDynastyClient {
     constructor(options) {
@@ -73,6 +73,8 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
     "cfb27-dynasty": { DynastyClient: MockDynastyClient },
     "@/bot/config": { getDynastyApiKey: () => apiKey },
     "@/bot/logger": { logError: () => {} },
+    "@/bot/store/dynastyAdvanceStore": { getDynastyAdvanceStore: () => advanceStore },
+    "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
     "@/bot/store/dynastyMemberLinks": {
       getDynastyMemberLinkStore: () => ({
         listForLeague: async (leagueId) => {
@@ -97,9 +99,37 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
   return { module: loadedModule, calls, links };
 }
 
-function loadDynastyMembersUi(posterCalls = []) {
+function loadDynastyMembersUi(posterCalls = [], options = {}) {
   return loadModule("./ui/dynastyMembers.ts", {
     "discord.js": discord,
+    "@/bot/dynastyWeekSync": {
+      getApiPeriodKey: (response) =>
+        `${response.league_id}:${response.period.season}:${response.period.id}`,
+      getWeekIndexFromApiPeriod: () => options.weekNumber ?? 5,
+    },
+    "@/bot/logger": {
+      logError: (...args) => options.errors?.push(args),
+      logWarn: (...args) => options.warnings?.push(args),
+    },
+    "@/bot/store/readyStore": {
+      getReadyStore: () => ({
+        getWeekState: async () => {
+          if (options.error) throw options.error;
+          return options.weekState ?? {
+            weekNumber: 5,
+            apiPeriodKey: "123:2027:8",
+            deadline: "2026-03-22T12:00:00.000Z",
+          };
+        },
+      }),
+    },
+    "@/bot/store/dynastyAdvanceStore": {
+      getDynastyAdvanceStore: () => ({
+        listDeclarations: async () => options.declarations ?? [],
+        notificationSent: async () => options.earlyDeadline !== undefined,
+        getDeadline: async () => options.earlyDeadline,
+      }),
+    },
     "@/bot/ui/dynastyStatusPoster": {
       renderDynastyStatusPoster: async (input) => {
         posterCalls.push(input);
@@ -118,6 +148,7 @@ test("status snapshot comes directly from the API and includes persisted Discord
   assert.deepEqual(snapshot.links, links);
   assert.equal(snapshot.periodDisplayName, "Week 4");
   assert.equal(calls[0].options.apiKey, "test-key");
+  assert.equal(calls[0].options.etagCache, false);
   assert.equal(calls[1].query, undefined);
 });
 
@@ -127,6 +158,36 @@ test("status does not fall back when the key is missing or the API fails", async
 
   const unavailable = loadDynastyStatus({ failure: new Error("offline") });
   await assert.rejects(unavailable.module.getDynastyMembersResponse(), /offline/);
+});
+
+test("ready buttons are limited to the linked member and the current API period", async () => {
+  const saved = [];
+  const { module } = loadDynastyStatus({
+    advanceStore: { setDeclaration: async (...args) => saved.push(args) },
+  });
+  const replies = [];
+  const interaction = {
+    customId: "dynasty-ready:ready:123:2027:8",
+    user: { id: "discord-1" },
+    client: {},
+    deferReply: async () => {},
+    editReply: async (message) => replies.push(message),
+  };
+  assert.equal(await module.handleDynastyStatusButton(interaction), true);
+  assert.deepEqual(saved[0], [123, "123:2027:8", 2001, "discord-1", true]);
+  assert.match(replies[0], /does not change your in-game status/i);
+  interaction.customId = "dynasty-ready:undo:123:2027:8";
+  await module.handleDynastyStatusButton(interaction);
+  assert.equal(saved[1][4], false);
+  interaction.customId = "dynasty-ready:ready:123:2027:7";
+  await module.handleDynastyStatusButton(interaction);
+  assert.equal(saved.length, 2);
+  assert.match(replies[2], /week changed/i);
+  interaction.customId = "dynasty-ready:ready:123:2027:8";
+  interaction.user.id = "unlinked";
+  await module.handleDynastyStatusButton(interaction);
+  assert.equal(saved.length, 2);
+  assert.match(replies[3], /registered/i);
 });
 
 test("status message attaches the poster without separate text", async () => {
@@ -149,8 +210,83 @@ test("status message attaches the poster without separate text", async () => {
   assert.equal(posterCalls[0].members[0].teamName, "Team 1");
   assert.equal(posterCalls[0].members[0].userName, "Coach 1");
   assert.equal(posterCalls[0].members[0].gameResult, "W 35-14");
+  assert.equal(posterCalls[0].deadline, "2026-03-22T12:00:00.000Z");
+  assert.equal("online" in posterCalls[0].members[0], false);
   assert.equal(message.files[0].name, "dynasty-status.png");
   assert.deepEqual(JSON.parse(JSON.stringify(message.allowedMentions)), { parse: [] });
+});
+
+test("status hides stale or unavailable calendar deadlines", async () => {
+  const snapshot = {
+    response: makeResponse(),
+    periodDisplayName: "Week 4",
+    pulledAt: "2026-03-20T12:35:00.000Z",
+    links: [],
+  };
+  for (const weekState of [
+    { weekNumber: 5, apiPeriodKey: "123:2026:8", deadline: "2026-03-22T12:00:00Z" },
+    { weekNumber: 4, apiPeriodKey: "123:2027:8", deadline: "2026-03-22T12:00:00Z" },
+    { weekNumber: 5, apiPeriodKey: "123:2027:8", deadline: "invalid" },
+  ]) {
+    const calls = [];
+    const warnings = [];
+    await loadDynastyMembersUi(calls, { weekState, warnings }).buildDynastyMembersMessage(snapshot);
+    assert.equal(calls[0].deadline, undefined);
+    assert.equal(warnings.length, 1);
+  }
+
+  const calls = [];
+  const errors = [];
+  const error = new Error("database offline");
+  await loadDynastyMembersUi(calls, { error, errors }).buildDynastyMembersMessage(snapshot);
+  assert.equal(calls[0].deadline, undefined);
+  assert.equal(errors[0][1], error);
+});
+
+test("calendar stores expose the API period associated with their deadlines", async () => {
+  const weekSchedule = {
+    clampWeekIndex: (index) => index,
+    isValidWeekIndex: (index) => index >= 0,
+    getWeekByIndex: () => ({ isGameWeek: true }),
+    getWeekName: (index) => `Week ${index}`,
+    calculateDeadline: () => "2026-03-22T12:00:00Z",
+  };
+  const commonDependencies = {
+    "@/bot/gameSchedule": {},
+    "@/bot/store/teamNaming": {},
+    "@/lib/weekSchedule": weekSchedule,
+  };
+  const { InMemoryReadyStore } = loadModule("./store/readyStore.ts", {
+    ...commonDependencies,
+    "@/bot/config": {},
+    "@/bot/store/supabaseReadyStore": {},
+    "@/lib/supabase/service": {},
+  });
+  const memory = new InMemoryReadyStore({ dynastyId: "dynasty", startWeek: 0 });
+  assert.equal((await memory.getWeekState()).apiPeriodKey, undefined);
+  const synced = await memory.syncWeekFromApi("123:2027:8", 5);
+  assert.equal(synced.weekState.apiPeriodKey, "123:2027:8");
+  assert.equal((await memory.getWeekState()).apiPeriodKey, "123:2027:8");
+
+  const { SupabaseReadyStore } = loadModule("./store/supabaseReadyStore.ts", commonDependencies);
+  const row = {
+    dynasty_id: "dynasty",
+    current_week: 5,
+    deadline: "2026-03-22T12:00:00Z",
+    week_started_at: null,
+    game_schedule: {},
+    game_schedule_updated_at: null,
+    api_period_key: "123:2027:8",
+  };
+  const query = {
+    select: () => query,
+    eq: () => query,
+    maybeSingle: async () => ({ data: row, error: null }),
+  };
+  const database = new SupabaseReadyStore({ dynastyId: "dynasty" }, { from: () => query });
+  const state = await database.getWeekState();
+  assert.equal(state.apiPeriodKey, "123:2027:8");
+  assert.equal(state.deadline, row.deadline);
 });
 
 test("status pagination includes every member and retains the selected page on refresh", async () => {
@@ -223,4 +359,26 @@ test("status poster sorts ready members first without Discord details", async ()
   assert.equal("discordName" in posterCalls[0].members[0], false);
   assert.equal("linked" in posterCalls[0].members[0], false);
   assert.equal(message.content, "");
+});
+
+test("Discord declarations are displayed separately and require the current link", async () => {
+  const posterCalls = [];
+  const ui = loadDynastyMembersUi(posterCalls, { declarations: [
+    { memberUserId: 2002, discordUserId: "discord-2" },
+    { memberUserId: 2004, discordUserId: "former-user" },
+  ] });
+  const response = makeResponse([makeMember(4), makeMember(2), makeMember(1)]);
+  const message = await ui.buildDynastyMembersMessage({
+    response, periodDisplayName: "Week 4", pulledAt: "2026-03-20T12:35:00Z",
+    links: [
+      { memberUserId: 2002, discordUserId: "discord-2" },
+      { memberUserId: 2004, discordUserId: "new-user" },
+    ],
+  });
+  assert.equal(posterCalls[0].members[0].ready, true);
+  assert.equal(posterCalls[0].members[1].declaredReady, true);
+  assert.equal(posterCalls[0].members[2].declaredReady, false);
+  const buttons = message.components[0].toJSON().components;
+  assert.equal(buttons[1].custom_id, "dynasty-ready:ready:123:2027:8");
+  assert.equal(buttons[2].custom_id, "dynasty-ready:undo:123:2027:8");
 });

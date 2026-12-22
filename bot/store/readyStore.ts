@@ -247,6 +247,7 @@ export class InMemoryReadyStore implements ReadyStore {
       weekName: getWeekName(this.currentWeekIndex),
       isGameWeek: week?.isGameWeek ?? false,
       deadline: this.deadline,
+      apiPeriodKey: this.lastApiPeriodKey,
       advancedAt: this.startedAt,
       gameScheduleUpdatedAt: this.gameScheduleUpdatedAt,
       phase: "READY_CHECK",
@@ -284,13 +285,13 @@ export class InMemoryReadyStore implements ReadyStore {
     }
 
     const initialized = this.lastApiPeriodKey === undefined;
-    const weekState = await this.setCurrentWeek(weekNumber);
+    await this.setCurrentWeek(weekNumber);
     this.lastApiPeriodKey = periodKey;
     return {
       initialized,
       changed: !initialized,
       previousWeekNumber,
-      weekState,
+      weekState: this.buildWeekState(),
     };
   }
 
