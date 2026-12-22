@@ -6,7 +6,7 @@ import type { Font } from "fontkit";
 import sharp from "sharp";
 
 const POSTER_WIDTH = 1000;
-const HEADER_HEIGHT = 130;
+const HEADER_HEIGHT = 175;
 const CARD_WIDTH = 472;
 const CARD_HEIGHT = 130;
 const CARD_GAP = 12;
@@ -148,7 +148,7 @@ function svgText(
   return `<g fill="${options.color ?? "#f4f6f8"}">${paths.join("")}</g>`;
 }
 
-function formatUtc(value: string): string {
+function formatEasternTime(value: string): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) {
     return "time unavailable";
@@ -160,7 +160,7 @@ function formatUtc(value: string): string {
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
-    timeZone: "UTC",
+    timeZone: "America/New_York",
     timeZoneName: "short",
   }).format(date);
 }
@@ -252,16 +252,10 @@ export async function renderDynastyStatusPoster(
     HEADER_HEIGHT + 16 + rows * (CARD_HEIGHT + CARD_GAP) - CARD_GAP + PAGE_PADDING,
   );
   const logos = await Promise.all(input.members.map((member) => getTeamLogoBuffer(member.teamName)));
-  const pulledAt = formatUtc(input.pulledAt);
-  const observedRange = `${formatUtc(input.firstSeenAt)} to ${formatUtc(input.lastSeenAt)}`;
+  const pulledAt = formatEasternTime(input.pulledAt);
+  const observedRange = `${formatEasternTime(input.firstSeenAt)} to ${formatEasternTime(input.lastSeenAt)}`;
   const header = [
     svgText("DYNASTY · MEMBER STATUS", 24, 35, { size: 32, weight: 700, limit: 32 }),
-    svgText(`Advance: ${input.deadline ? formatUtc(input.deadline) : "unavailable"}`, 976, 35, {
-      size: 18,
-      color: "#b1b8c2",
-      anchor: "end",
-      maxWidth: 475,
-    }),
     svgText(
       `${input.periodDisplayName} · EA League ${input.leagueId} · Season ${input.season}`,
       24,
@@ -272,12 +266,20 @@ export async function renderDynastyStatusPoster(
       limit: 56,
       },
     ),
-    svgText(`Snapshot pulled ${pulledAt} · API v${input.dataVersion}`, 24, 90, {
+    `<rect x="20" y="76" width="960" height="40" rx="10" fill="#392f1c" stroke="#ad8c42"/>`,
+    svgText(`Advance deadline: ${input.deadline ? formatEasternTime(input.deadline) : "unavailable"}`, 34, 104, {
+      size: 27,
+      color: "#f6d37b",
+      weight: 700,
+      limit: 80,
+      maxWidth: 930,
+    }),
+    svgText(`Snapshot pulled ${pulledAt} · API v${input.dataVersion}`, 24, 138, {
       size: 18,
       color: "#b1b8c2",
       limit: 90,
     }),
-    svgText(`Period observed ${observedRange}`, 24, 114, {
+    svgText(`Period observed ${observedRange}`, 24, 162, {
       size: 16,
       color: "#8f99a6",
       limit: 112,

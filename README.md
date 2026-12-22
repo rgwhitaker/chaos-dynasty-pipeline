@@ -201,7 +201,8 @@ Text uses bundled Roboto glyph outlines, so rendering does not depend on
 host-installed fonts. Discord links, member IDs, team keys, and per-member capture
 lines are omitted for readability. The poster shows the API
 snapshot retrieval time, data version, period metadata, and the next advance
-deadline from the synchronized calendar (in UTC). If the calendar does not match
+deadline from the synchronized calendar. Poster timestamps use Eastern Time
+(EST or EDT as appropriate). If the calendar does not match
 the API period or cannot be read, the deadline is shown as unavailable. Page buttons and
 **Refresh** operate directly on the API snapshot. Registered members can use
 **Declare ready** and **Undo ready** from Discord; a declaration applies only to

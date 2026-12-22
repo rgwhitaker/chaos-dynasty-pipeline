@@ -87,7 +87,9 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
     ],
   };
   const image = await poster.renderDynastyStatusPoster(input);
-  assert.ok(textRuns.includes("Advance: Thu, Dec 24, 2026, 6:27 PM UTC"));
+  assert.ok(textRuns.includes("Advance deadline: Thu, Dec 24, 2026, 1:27 PM EST"));
+  assert.ok(textRuns.includes("Snapshot pulled Tue, Dec 22, 2026, 1:27 PM EST · API v7"));
+  assert.ok(textRuns.every((text) => !text.includes("UTC")));
   assert.ok(textRuns.includes("Discord ready"));
   assert.ok(!textRuns.includes("Online") && !textRuns.includes("Offline"));
   const metadata = await sharp(image).metadata();
@@ -101,7 +103,10 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   assert.ok(metadata.height < 450, "two member cards share one poster row");
   assert.ok(image.length > 1000);
   const withoutDeadline = await poster.renderDynastyStatusPoster({ ...input, deadline: undefined });
+  assert.ok(textRuns.includes("Advance deadline: unavailable"));
   assert.notDeepEqual(image, withoutDeadline, "the deadline changes the rendered poster");
+  await poster.renderDynastyStatusPoster({ ...input, deadline: "2026-07-04T18:27:00.000Z" });
+  assert.ok(textRuns.includes("Advance deadline: Sat, Jul 4, 2026, 2:27 PM EDT"));
   const withOnlineFields = await poster.renderDynastyStatusPoster({
     ...input,
     members: input.members.map((member) => ({ ...member, online: true })),
@@ -119,8 +124,19 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   }
   assert.ok(visibleHeaderPixels > 100, "poster text renders using bundled fonts without system fonts");
 
+  let highlightedDeadlinePixels = 0;
+  for (let y = 77; y < 112; y += 1) {
+    for (let x = 34; x < 930; x += 1) {
+      const offset = (y * info.width + x) * info.channels;
+      if (pixels[offset] > 200 && pixels[offset + 1] > 150 && pixels[offset + 2] < 160) {
+        highlightedDeadlinePixels += 1;
+      }
+    }
+  }
+  assert.ok(highlightedDeadlinePixels > 200, "the deadline is visibly highlighted");
+
   let yellowLogoPixels = 0;
-  for (let y = 155; y < 215; y += 1) {
+  for (let y = 200; y < 260; y += 1) {
     for (let x = 36; x < 96; x += 1) {
       const offset = (y * info.width + x) * info.channels;
       if (pixels[offset] > 180 && pixels[offset + 1] > 120 && pixels[offset + 2] < 80) {
@@ -130,7 +146,7 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   }
   assert.ok(yellowLogoPixels > 20, "the supplied Iowa logo is composited into the poster");
 
-  for (let y = 215; y < 230; y += 1) {
+  for (let y = 260; y < 275; y += 1) {
     for (let x = 36; x < 96; x += 1) {
       const offset = (y * info.width + x) * info.channels;
       assert.ok(
@@ -145,5 +161,5 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
     members: Array.from({ length: 7 }, (_, index) => input.members[index % 2]),
   });
   const fullRosterMetadata = await sharp(fullRoster).metadata();
-  assert.ok(fullRosterMetadata.height <= 725, "seven members fit in a shorter one-page poster");
+  assert.ok(fullRosterMetadata.height <= 770, "seven members fit in a compact one-page poster");
 });
