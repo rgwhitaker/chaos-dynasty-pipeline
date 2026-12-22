@@ -11,7 +11,7 @@ export const matchupsCommand: BotCommand = {
     .addIntegerOption((option) =>
       option
         .setName("week")
-        .setDescription("API week index (0-based). Defaults to the current week.")
+        .setDescription("Displayed week number (0-based). Defaults to the current period.")
         .setMinValue(0)
         .setRequired(false),
     )

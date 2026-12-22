@@ -10,6 +10,7 @@ import type {
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { areMatchupPreviewsEnabled, getLeagueConfig, getMatchupChannelId } from "@/bot/config";
 import { getDynastyApiClient, getDynastyMembersResponse } from "@/bot/dynastyStatus";
+import { getApiPeriodDisplayName } from "@/bot/dynastyWeekSync";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import {
   getMatchupPreviewStore,
@@ -164,8 +165,8 @@ function buildEmbed(matchup: MatchupPreview): EmbedBuilder {
     .setFooter({
       text:
         "Projection: Elo win probability P(H)=1/(1+10^(-Δoverall/400)); " +
-        "score estimate combines overall, offense/defense, and PPG. Week " +
-        `${matchup.week}`,
+        "score estimate combines overall, offense/defense, and PPG. " +
+        matchup.game.displayed_week,
     });
 }
 
@@ -223,7 +224,9 @@ export async function generateAndPostMatchups(
   const api = getDynastyApiClient();
   const snapshot = await getDynastyMembersResponse({ cacheMaxAgeMs: 60_000 });
   const season = snapshot.period.season;
-  const week = options?.week ?? snapshot.period.id;
+  const weekLabel = options?.week === undefined
+    ? getApiPeriodDisplayName(snapshot.period)
+    : `Week ${options.week}`;
 
   const [schedule, standings, teamStats] = await Promise.all([
     api.listSchedule({ season, user_games: true }),
@@ -232,7 +235,7 @@ export async function generateAndPostMatchups(
   ]);
 
   const userGames = schedule.data.filter((game) =>
-    game.week === week && !game.played &&
+    game.displayed_week.trim().toLowerCase() === weekLabel.trim().toLowerCase() && !game.played &&
     game.home.user_id >= 0 && game.away.user_id >= 0,
   );
 
@@ -241,6 +244,7 @@ export async function generateAndPostMatchups(
   let skipped = 0;
 
   for (const game of userGames) {
+    const week = game.week;
     if (!options?.force &&
       await store.wasPosted(season, week, game.home.team_key, game.away.team_key)) {
       skipped++;

@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import ts from "typescript";
+
+function load(path, deps = {}) {
+  const source = readFileSync(new URL(path, import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console })(exports, (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  });
+  return exports;
+}
+
+function setup(seasonText = "2033 Wk 1") {
+  const posted = [];
+  const checked = [];
+  const saved = [];
+  const games = [
+    { week: 1, displayed_week: " Week 0 ", played: false, home: { team_key: 10, team: "Home", user_id: 1 }, away: { team_key: 20, team: "Away", user_id: 2 } },
+    { week: 8, displayed_week: "Week 7", played: false, home: { team_key: 30, team: "Later", user_id: 3 }, away: { team_key: 40, team: "Other", user_id: 4 } },
+    { week: 18, displayed_week: "Conference Championships", played: false, home: { team_key: 50, team: "Finalist", user_id: 5 }, away: { team_key: 60, team: "Challenger", user_id: 6 } },
+    { week: 1, displayed_week: "Week 0", played: true, home: { team_key: 70, user_id: 7 }, away: { team_key: 80, user_id: 8 } },
+    { week: 1, displayed_week: "Week 0", played: false, home: { team_key: 90, user_id: 9 }, away: { team_key: 100, user_id: -1 } },
+  ];
+  const api = {
+    listSchedule: async () => ({ data: games }),
+    listStandings: async () => ({ data: [] }),
+    listTeamStats: async () => ({ data: [] }),
+    listRosters: async () => ({ data: [] }),
+    getTeamSchedule: async () => ({ data: [] }),
+    listSeasons: async () => ({ data: [] }),
+  };
+  class EmbedBuilder {
+    setTitle() { return this; }
+    setDescription() { return this; }
+    addFields() { return this; }
+    setFooter(footer) { this.footer = footer; return this; }
+  }
+  const weekSchedule = load("../lib/weekSchedule.ts");
+  const weekSync = load("./dynastyWeekSync.ts", {
+    "@/lib/weekSchedule": weekSchedule,
+    "@/bot/logger": {},
+    "@/bot/store/readyStore": {},
+  });
+  const matchups = load("./matchups.ts", {
+    "discord.js": { EmbedBuilder, AttachmentBuilder: class {} },
+    "@/bot/channels": { fetchSendableTextChannel: async () => ({ send: async (message) => posted.push(message) }) },
+    "@/bot/config": { getMatchupChannelId: () => "channel", getLeagueConfig: () => ({ dynastyId: 123 }) },
+    "@/bot/dynastyStatus": { getDynastyApiClient: () => api, getDynastyMembersResponse: async () => ({ period: { id: 8, season: 2033, season_text: seasonText } }) },
+    "@/bot/dynastyWeekSync": weekSync,
+    "@/bot/logger": { logBot: () => {}, logError: () => {}, logWarn: () => {} },
+    "@/bot/store/matchupPreviewStore": { getMatchupPreviewStore: () => ({
+      wasPosted: async (...args) => { checked.push(args); return false; },
+      listForWeek: async () => [],
+      markPosted: async (record) => saved.push(record),
+    }) },
+    "@/lib/grok/client": { generateImage: async () => { throw new Error("unavailable"); } },
+  });
+  return { matchups, posted, checked, saved };
+}
+
+test("current period resolves through its display label, not its ID", async () => {
+  const { matchups, posted, checked, saved } = setup();
+  const result = await matchups.generateAndPostMatchups({});
+  assert.equal(result.posted, 1);
+  assert.equal(result.total, 1);
+  assert.deepEqual(checked[0], [2033, 1, 10, 20]);
+  assert.equal(saved[0].week, 1);
+  assert.match(posted[0].embeds[0].footer.text, /Week 0/);
+});
+
+test("explicit week uses the displayed zero-based number", async () => {
+  const { matchups, checked, saved } = setup();
+  await matchups.generateAndPostMatchups({}, { week: 7 });
+  assert.deepEqual(checked[0], [2033, 8, 30, 40]);
+  assert.equal(saved[0].week, 8);
+  const weekZero = setup("2033 Wk 8");
+  await weekZero.matchups.generateAndPostMatchups({}, { week: 0 });
+  assert.equal(weekZero.saved[0].week, 1);
+});
+
+test("named periods resolve by label and periods with no games are skipped", async () => {
+  const championship = setup("2033 Conference Championships");
+  await championship.matchups.generateAndPostMatchups({});
+  assert.equal(championship.saved[0].week, 18);
+  const offseason = setup("2033 Offseason");
+  const result = await offseason.matchups.generateAndPostMatchups({});
+  assert.equal(result.total, 0);
+  assert.equal(result.posted, 0);
+  assert.equal(offseason.checked.length, 0);
+});
