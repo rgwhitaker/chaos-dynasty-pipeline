@@ -59,6 +59,11 @@ export function getBotToken(): string | undefined {
   return process.env.DISCORD_BOT_TOKEN?.trim() || undefined;
 }
 
+/** Read-only Dynasty API key used to fetch the current in-game member status. */
+export function getDynastyApiKey(): string | undefined {
+  return process.env.DYNASTY_API_KEY?.trim() || undefined;
+}
+
 /**
  * The Discord channel id where the Weekly Newspaper is posted. When unset, the
  * newspaper is generated and stored but not posted to a channel (a warning is

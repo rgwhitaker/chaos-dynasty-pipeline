@@ -1,9 +1,9 @@
 import type { Client } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { getStatusChannelId } from "@/bot/config";
+import { getDynastyReadySummary } from "@/bot/dynastyStatus";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import { getBotStateStore } from "@/bot/store/botStateStore";
-import { getReadyStore } from "@/bot/store/readyStore";
 import { buildStatusDashboardMessage } from "@/bot/ui/statusDashboard";
 
 /**
@@ -24,10 +24,9 @@ export async function updateStatusDashboard(client: Client): Promise<void> {
   }
 
   try {
-    const readyStore = getReadyStore();
     const stateStore = getBotStateStore();
 
-    const summary = await readyStore.getReadySummary();
+    const summary = await getDynastyReadySummary();
     const message = await buildStatusDashboardMessage(summary);
 
     const channel = await fetchSendableTextChannel(client, channelId);

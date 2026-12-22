@@ -22,6 +22,7 @@ It combines:
 - `bot/` – Discord bot client and interaction handlers
 - `bot/start.ts` – bot startup entry point (config validation, login, graceful shutdown)
 - `bot/client.ts` – Discord client factory, command registration, gateway lifecycle logging
+- `bot/dynastyStatus.ts` – read-only in-game readiness from the Dynasty API, with Discord-backed fallback
 - `bot/config.ts` / `bot/logger.ts` – env configuration/validation and structured logging
 - `bot/commands/` – slash command modules (`/ready`, `/status`, `/advance`, `/set-week`, `/set-game`, `/remind`, `/newspaper`, `/register`, `/set-ready`, `/set-emoji`, `/edit-team`, `/unlink`, `/delete-team`, `/ping`, `/process-video`, `/process-screenshot`, `/sync-onedrive`, `/import-from-onedrive`)
 - `bot/store/` – ready-to-advance state store + weekly newspaper store + box score store + extracted-data store + bot-state store (Supabase-backed, with an in-memory fallback)
@@ -83,7 +84,7 @@ The core weekly coordination flow lives in `bot/`:
 
 - `bot/commands/` – slash commands built with `SlashCommandBuilder`:
   - `/ready [ready:true|false]` – mark **your** team ready (or not ready) for the current week. Only users linked to a team may use it.
-  - `/status` – show the current week and which teams are ready / not ready.
+  - `/status` – show the current week and which teams are ready / not ready; reads in-game readiness from the Dynasty API when configured.
   - `/advance [deadline_hours]` – advance to the next week in the [season schedule](#season-schedule--deadlines). **Open to any user.** Advancing always proceeds after confirmation, regardless of readiness. It sets the next deadline (48h for game weeks, 24h otherwise, unless overridden), announces the week, and refreshes the dashboard. The Weekly Newspaper is **not** generated automatically — run `/newspaper` for that.
   - `/set-week <week> [deadline_hours]` – jump the dynasty to any week in the schedule (e.g. skip ahead to `Bowl Week 1` or reset to `Preseason`). Restricted to commissioners. The `week` option has autocomplete over the full schedule; the deadline is recalculated from the target week's default duration unless `deadline_hours` overrides it.
   - **Manage Teams → Manage Games** – privately select a team, then choose **Bye**, **CPU**, or **PvP / Member** and its opponent using buttons; changes save immediately and the panel stays open. Member matchups are reciprocal, and changing a matchup resets readiness for affected teams. Clear an existing member matchup before assigning that opponent elsewhere. Commissioners can also use `/set-game <team> <opponent>` for an individual assignment.
@@ -116,6 +117,7 @@ The core weekly coordination flow lives in `bot/`:
 | `LEAGUE_START_WEEK` | Schedule index a fresh dynasty starts on (0 = Preseason) | `0` |
 | `LEAGUE_ADVANCE_THRESHOLD` | Ready-team threshold for non-game weeks; early game-week eligibility always requires all scheduled players | `ALL` |
 | `LEAGUE_DYNASTY_ID` | Dynasty id the bot coordinates | `default` |
+| `DYNASTY_API_KEY` | Read-only Dynasty API key for actual in-game readiness in `/status` and the dashboard | none (uses Discord readiness) |
 | `DISCORD_COMMISSIONER_ROLE_ID` | Role pinged when a game week is ready for force advance after 24 hours; also pinged when all teams are ready during non-game weeks | none (Manage Server permission still permits commissioner commands) |
 | `DISCORD_LEAGUE_ROLE_ID` | Role mass-tagged in the public advance announcement | `@everyone` |
 | `DISCORD_TEAM_LINKS` | JSON linking Discord users to seeded teams (**in-memory fallback only**) | none |
@@ -133,6 +135,16 @@ When `NEXT_PUBLIC_SUPABASE_URL` **and** `SUPABASE_SERVICE_ROLE_KEY` are set,
 `getReadyStore()` uses the persistent `SupabaseReadyStore`. Otherwise it falls
 back to the in-memory store (state resets on restart) so local development works
 with no external dependencies.
+
+When `DYNASTY_API_KEY` is set, `/status` and the persistent dashboard read each
+team's in-game `ready_to_advance` status from the Dynasty API. Keep the key
+server-side; the bot falls back to Discord readiness if the API is unavailable
+or its team names do not map one-to-one to configured teams. The dashboard
+refreshes API status every five minutes. Discord readiness commands remain
+available as a fallback and do not write to the read-only API. API-backed status
+views only offer refresh; mark-ready controls remain on Discord-backed views.
+Week advancement and its automation are still Discord-backed while the API
+integration is being verified.
 
 Apply the [versioned database migrations](#versioned-migrations--railway)
 before deploying the bot. Existing weeks do not have a reliably recorded start

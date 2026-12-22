@@ -1,7 +1,7 @@
 import { SlashCommandBuilder } from "discord.js";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
-import { getReadyStore } from "@/bot/store/readyStore";
+import { getDynastyReadySummary } from "@/bot/dynastyStatus";
 import { buildReadyStatusMessage } from "@/bot/ui/readyMessage";
 
 /**
@@ -12,7 +12,7 @@ import { buildReadyStatusMessage } from "@/bot/ui/readyMessage";
 export const statusCommand: BotCommand = {
   data: new SlashCommandBuilder()
     .setName("status")
-    .setDescription("Show the current week and which teams are ready to advance."),
+    .setDescription("Show the current week and in-game readiness when the Dynasty API is configured."),
 
   async execute(interaction: ChatInputCommandInteraction) {
     // Defer immediately so we stay within Discord's 3s window while we hit the
@@ -20,8 +20,7 @@ export const statusCommand: BotCommand = {
     await interaction.deferReply({ ephemeral: true });
 
     try {
-      const store = getReadyStore();
-      const summary = await store.getReadySummary();
+      const summary = await getDynastyReadySummary();
       const message = await buildReadyStatusMessage(summary);
 
       await interaction.editReply(message);

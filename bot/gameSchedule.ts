@@ -117,6 +117,7 @@ export function buildGameAwareSummary(
     isGameWeek: week.isGameWeek,
     originalDeadline: week.deadline,
     startedAt: week.advancedAt,
+    gameScheduleUpdatedAt: week.gameScheduleUpdatedAt,
     earlyAdvanceAt,
     gameScheduleComplete: complete,
     deadline,

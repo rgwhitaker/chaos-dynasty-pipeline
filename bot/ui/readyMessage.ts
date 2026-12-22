@@ -125,6 +125,27 @@ export function formatReadyProgress(summary: ReadySummary): string {
     : progress;
 }
 
+export function formatStatusSource(summary: ReadySummary): string | undefined {
+  if (summary.statusSource === "dynasty_api") {
+    const period = summary.statusPeriod ? ` · ${summary.statusPeriod}` : "";
+    const capturedAtMs = summary.statusCapturedAt
+      ? Date.parse(summary.statusCapturedAt)
+      : Number.NaN;
+    const capturedAt = Number.isFinite(capturedAtMs)
+      ? ` · updated <t:${Math.floor(capturedAtMs / 1000)}:R>`
+      : "";
+    return `Dynasty API${period}${capturedAt}`;
+  }
+
+  if (summary.statusSource === "discord") {
+    return summary.statusSourceNote
+      ? `Discord fallback · ${summary.statusSourceNote}`
+      : "Discord readiness";
+  }
+
+  return undefined;
+}
+
 /**
  * Build the shared Mark Ready / Mark Not Ready / Refresh button row. The custom
  * ids are passed in so the same layout can back both the `/status` reply and the
@@ -134,26 +155,33 @@ export function formatReadyProgress(summary: ReadySummary): string {
  */
 export async function buildReadyButtonRow(
   ids: ReadyButtonIds,
+  allowManualReadiness = true,
 ): Promise<ActionRowBuilder<ButtonBuilder>> {
   const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = await import(
     /* webpackIgnore: true */ "discord.js"
   );
 
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
+  const row = new ActionRowBuilder<ButtonBuilder>();
+  if (allowManualReadiness) {
+    row.addComponents(
+      new ButtonBuilder()
       .setCustomId(ids.markReady)
       .setLabel("Mark Ready")
       .setEmoji(READY_EMOJI)
       .setStyle(ButtonStyle.Success),
-    new ButtonBuilder()
+      new ButtonBuilder()
       .setCustomId(ids.markNotReady)
       .setLabel("Mark Not Ready")
       .setStyle(ButtonStyle.Secondary),
+    );
+  }
+  row.addComponents(
     new ButtonBuilder()
       .setCustomId(ids.refresh)
       .setLabel("Refresh")
       .setStyle(ButtonStyle.Primary),
   );
+  return row;
 }
 
 /**
@@ -182,13 +210,21 @@ export async function buildReadyStatusMessage(
     })
     .setTimestamp(new Date());
 
+  const statusSource = formatStatusSource(summary);
+  if (statusSource) {
+    embed.addFields({ name: "Status source", value: statusSource, inline: true });
+  }
+
   // Surface the current week's deadline when one is set.
   const deadline = formatDeadline(summary.deadline);
   if (deadline) {
     embed.addFields({ name: "Deadline", value: deadline, inline: true });
   }
 
-  const row: ActionRowBuilder<ButtonBuilder> = await buildReadyButtonRow(READY_BUTTON_IDS);
+  const row: ActionRowBuilder<ButtonBuilder> = await buildReadyButtonRow(
+    READY_BUTTON_IDS,
+    summary.statusSource !== "dynasty_api",
+  );
 
   return { embeds: [embed], components: [row] };
 }

@@ -1,5 +1,6 @@
 import type { Client } from "discord.js";
 import { notifyCommissionersIfEveryoneReady } from "@/bot/allReadyNotifier";
+import { getDynastyApiKey, getStatusChannelId } from "@/bot/config";
 import { logBot, logError } from "@/bot/logger";
 import { pruneExpiredMemories } from "@/bot/memory";
 import { sendNotReadyReminder } from "@/bot/reminders";
@@ -17,11 +18,13 @@ export const REMINDER_INTERVAL_MS = 12 * MS_PER_HOUR; // 12 hours
  */
 export const SCHEDULER_TICK_MS = 30 * MS_PER_MINUTE; // 30 minutes
 export const EARLY_ADVANCE_TICK_MS = MS_PER_MINUTE;
+export const API_STATUS_REFRESH_MS = 5 * MS_PER_MINUTE;
 
 const globalForScheduler = globalThis as typeof globalThis & {
   reminderSchedulerStarted?: boolean;
   reminderSchedulerTimer?: ReturnType<typeof setInterval>;
   earlyAdvanceSchedulerTimer?: ReturnType<typeof setInterval>;
+  apiStatusRefreshTimer?: ReturnType<typeof setInterval>;
 };
 
 /**
@@ -135,4 +138,15 @@ export function startScheduler(client: Client): void {
   }, EARLY_ADVANCE_TICK_MS);
   earlyTimer.unref?.();
   globalForScheduler.earlyAdvanceSchedulerTimer = earlyTimer;
+
+  if (getDynastyApiKey() && getStatusChannelId()) {
+    const apiStatusTimer = setInterval(() => {
+      void updateStatusDashboard(client).catch((error) =>
+        logError("Dynasty API status dashboard refresh failed", error),
+      );
+    }, API_STATUS_REFRESH_MS);
+    apiStatusTimer.unref?.();
+    globalForScheduler.apiStatusRefreshTimer = apiStatusTimer;
+    logBot(`Refreshing Dynasty API status every ${API_STATUS_REFRESH_MS / MS_PER_MINUTE} minutes.`);
+  }
 }

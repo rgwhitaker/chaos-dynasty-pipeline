@@ -191,6 +191,7 @@ test("the dashboard splits large matchup lists into valid Discord fields", async
     DASHBOARD_BUTTON_IDS: {},
     formatDeadline: () => undefined,
     formatReadyProgress: () => "25/25 ready",
+    formatStatusSource: () => undefined,
   };
   const dashboard = load("./ui/statusDashboard.ts", {
     "discord.js": discord,
@@ -324,6 +325,7 @@ test("the scheduler checks the advance boundary on startup and every minute", as
   let checks = 0;
   const scheduler = load("./scheduler.ts", {
     "@/bot/allReadyNotifier": { notifyCommissionersIfEveryoneReady: async () => { checks++; } },
+    "@/bot/config": { getDynastyApiKey: () => undefined, getStatusChannelId: () => undefined },
     "@/bot/logger": { logBot: () => {}, logError: (...args) => { throw new Error(args.join(" ")); } },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/reminders": { sendNotReadyReminder: async () => {} },

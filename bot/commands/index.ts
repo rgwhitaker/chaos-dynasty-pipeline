@@ -25,6 +25,7 @@ import { statusCommand } from "@/bot/commands/status";
 import { syncOnedriveCommand } from "@/bot/commands/syncOnedrive";
 import { unlinkCommand } from "@/bot/commands/unlink";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
+import { getDynastyReadySummary } from "@/bot/dynastyStatus";
 import { getReadyStore } from "@/bot/store/readyStore";
 import {
   buildReadyStatusMessage,
@@ -109,7 +110,7 @@ export async function handleReadyButton(interaction: ButtonInteraction): Promise
   if (customId === ids.refresh) {
     await interaction.deferUpdate();
     try {
-      const summary = await store.getReadySummary();
+      const summary = await getDynastyReadySummary();
       const message = await buildMessage(summary);
       await interaction.editReply(message);
     } catch (error) {
@@ -152,7 +153,7 @@ export async function handleReadyButton(interaction: ButtonInteraction): Promise
     const wantsReady = customId === ids.markReady;
     await store.setReadyStatus(team.id, wantsReady ? "READY" : "NOT_READY", interaction.user.id);
 
-    const summary = await store.getReadySummary();
+    const summary = await getDynastyReadySummary();
     const message = await buildMessage(summary);
     // Update the message the button lives on in place so everyone sees the change.
     await interaction.editReply(message);

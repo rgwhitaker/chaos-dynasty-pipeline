@@ -14,6 +14,7 @@ import {
   DASHBOARD_BUTTON_IDS,
   formatDeadline,
   formatReadyProgress,
+  formatStatusSource,
 } from "@/bot/ui/readyMessage";
 
 const READY_EMOJI = "✅";
@@ -102,6 +103,7 @@ export async function buildStatusDashboardMessage(
   const readyEntries = summary.entries.filter((entry) => entry.status === "READY");
   const notReadyEntries = summary.entries.filter((entry) => entry.status !== "READY");
   const progress = formatReadyProgress(summary);
+  const statusSource = formatStatusSource(summary);
 
   const deadline = formatDeadline(summary.deadline);
 
@@ -116,6 +118,7 @@ export async function buildStatusDashboardMessage(
       ...formatTeamFields(readyEntries, READY_EMOJI, summary, `${READY_EMOJI} Ready (${readyEntries.length})`),
       ...formatTeamFields(notReadyEntries, NOT_READY_EMOJI, summary, `${NOT_READY_EMOJI} Not Ready (${notReadyEntries.length})`),
       { name: "Progress", value: progress },
+      ...(statusSource ? [{ name: "Status source", value: statusSource }] : []),
     )
     .setFooter({
       text: summary.canAdvance
@@ -128,6 +131,7 @@ export async function buildStatusDashboardMessage(
 
   const row: ActionRowBuilder<ButtonBuilder> = await buildReadyButtonRow(
     DASHBOARD_BUTTON_IDS,
+    summary.statusSource !== "dynasty_api",
   );
   const advanceRow: ActionRowBuilder<ButtonBuilder> = await buildAdvanceButtonRow();
 
