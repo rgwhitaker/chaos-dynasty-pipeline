@@ -8,7 +8,7 @@ import sharp from "sharp";
 const POSTER_WIDTH = 1000;
 const HEADER_HEIGHT = 130;
 const CARD_WIDTH = 472;
-const CARD_HEIGHT = 155;
+const CARD_HEIGHT = 130;
 const CARD_GAP = 12;
 const COLUMN_GAP = 16;
 const PAGE_PADDING = 20;
@@ -33,8 +33,6 @@ export interface DynastyStatusPosterMember {
   opponent: string;
   recruitingHours: number;
   autoPilot: string;
-  discordName?: string;
-  linked: boolean;
 }
 
 export interface DynastyStatusPosterInput {
@@ -100,13 +98,6 @@ async function getTeamLogoBuffer(teamName: string): Promise<Buffer | undefined> 
 function cleanText(value: string, limit: number): string {
   const compact = value.replace(/\s+/g, " ").trim();
   return compact.length > limit ? `${compact.slice(0, limit - 1)}…` : compact || "—";
-}
-
-function cleanPosterNickname(value: string, limit: number): string {
-  const withoutEmoji = value
-    .replace(/\p{Extended_Pictographic}/gu, "")
-    .replace(/[\uFE0E\uFE0F\u200D]/g, "");
-  return cleanText(withoutEmoji, limit);
 }
 
 function svgText(
@@ -200,9 +191,6 @@ function renderCard(
     : member.opponent.trim()
       ? `vs ${cleanText(member.opponent, 30)}`
       : "Opponent unavailable";
-  const discordLabel = member.linked
-    ? `@${cleanPosterNickname(member.discordName ?? "Linked", 18)}`
-    : "Not linked";
   const roleColor = member.role.toLowerCase() === "owner" ? "#713338" : "#303944";
 
   return [
@@ -255,10 +243,6 @@ function renderCard(
     svgText(`Autopilot: ${member.autoPilot}`, x + 240, y + 116, {
       size: 19,
       maxWidth: CARD_WIDTH - 256,
-    }),
-    svgText(`Discord: ${discordLabel}`, x + 16, y + 141, {
-      size: 19,
-      maxWidth: CARD_WIDTH - 32,
     }),
   ].join("");
 }

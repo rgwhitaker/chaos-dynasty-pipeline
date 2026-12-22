@@ -22,7 +22,7 @@ export const statusCommand: BotCommand = {
         logError("Failed to synchronize the calendar from Dynasty API status", error);
       }
       await interaction.editReply(
-        await buildDynastyMembersMessage(snapshot, 0, interaction.guild ?? undefined),
+        await buildDynastyMembersMessage(snapshot, 0),
       );
     } catch (error) {
       logError("Failed to load Dynasty member status", error);

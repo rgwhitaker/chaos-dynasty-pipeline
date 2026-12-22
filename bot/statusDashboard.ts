@@ -81,8 +81,7 @@ export async function updateStatusDashboard(
     }
 
     const page = existing ? getCurrentPage(existing) : 0;
-    const guild = "guild" in channel ? channel.guild : undefined;
-    const message = await buildDynastyMembersMessage(snapshot, page, guild);
+    const message = await buildDynastyMembersMessage(snapshot, page);
 
     if (existing) {
       await existing.edit({ ...message, attachments: [] });

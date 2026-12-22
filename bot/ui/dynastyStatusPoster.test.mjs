@@ -54,8 +54,6 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
         opponent: "Bye",
         recruitingHours: 0,
         autoPilot: "Off",
-        discordName: "Albert 🏆",
-        linked: true,
       },
       {
         teamName: "Stanford",
@@ -67,8 +65,6 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
         opponent: "Bye",
         recruitingHours: 0,
         autoPilot: "Off",
-        discordName: "afrog rice8113",
-        linked: true,
       },
     ],
   };
@@ -121,5 +117,5 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
     members: Array.from({ length: 7 }, (_, index) => input.members[index % 2]),
   });
   const fullRosterMetadata = await sharp(fullRoster).metadata();
-  assert.ok(fullRosterMetadata.height <= 850, "seven members fit in a compact one-page poster");
+  assert.ok(fullRosterMetadata.height <= 725, "seven members fit in a shorter one-page poster");
 });

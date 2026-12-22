@@ -100,7 +100,6 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
 function loadDynastyMembersUi(posterCalls = []) {
   return loadModule("./ui/dynastyMembers.ts", {
     "discord.js": discord,
-    "@/bot/logger": { logError: () => {}, logWarn: () => {} },
     "@/bot/ui/dynastyStatusPoster": {
       renderDynastyStatusPoster: async (input) => {
         posterCalls.push(input);
@@ -200,7 +199,7 @@ test("status poster fits on one page and omits the pc-sync-01 member", async () 
   assert.ok(!message.content.includes("pc-sync-01"));
 });
 
-test("status poster sorts ready members first and includes linked nicknames", async () => {
+test("status poster sorts ready members first without Discord details", async () => {
   const posterCalls = [];
   const ui = loadDynastyMembersUi(posterCalls);
   const response = makeResponse([makeMember(2), makeMember(1)]);
@@ -217,19 +216,11 @@ test("status poster sorts ready members first and includes linked nicknames", as
       periodDisplayName: "Week 4",
     },
     0,
-    {
-      members: {
-        cache: { get: () => undefined },
-        fetch: async (id) => {
-          assert.equal(id, "discord-1");
-          return { displayName: "Derek 🏆🏆" };
-        },
-      },
-    },
   );
 
   assert.equal(posterCalls[0].members[0].teamName, "Team 1");
   assert.equal(posterCalls[0].members[0].ready, true);
-  assert.equal(posterCalls[0].members[0].discordName, "Derek 🏆🏆");
+  assert.equal("discordName" in posterCalls[0].members[0], false);
+  assert.equal("linked" in posterCalls[0].members[0], false);
   assert.equal(message.content, "");
 });

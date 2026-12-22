@@ -4,9 +4,8 @@ import {
   ButtonBuilder,
   ButtonStyle,
 } from "discord.js";
-import type { Guild, MessageMentionOptions } from "discord.js";
+import type { MessageMentionOptions } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
-import { logError, logWarn } from "@/bot/logger";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import {
   renderDynastyStatusPoster,
@@ -30,38 +29,8 @@ function isExcludedMember(member: MembersResponse["data"][number]): boolean {
   return member.user_name.trim().toLowerCase() === EXCLUDED_MEMBER_NAME;
 }
 
-async function resolveDiscordDisplayNames(
-  guild: Guild | undefined,
-  discordUserIds: string[],
-): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
-  if (!guild) {
-    return names;
-  }
-
-  const uniqueIds = [...new Set(discordUserIds)];
-  const results = await Promise.allSettled(
-    uniqueIds.map(async (id) => {
-      const member = guild.members.cache.get(id) ?? await guild.members.fetch(id);
-      return { id, displayName: member.displayName };
-    }),
-  );
-  for (const [index, result] of results.entries()) {
-    if (result.status === "fulfilled") {
-      names.set(result.value.id, result.value.displayName);
-    } else {
-      const id = uniqueIds[index];
-      logWarn(`Could not resolve Discord nickname for linked member ${id}; showing linked status only.`);
-      logError("Discord nickname lookup for the status poster failed", result.reason);
-    }
-  }
-  return names;
-}
-
 function toPosterMember(
   member: MembersResponse["data"][number],
-  discordUserId: string | undefined,
-  discordDisplayNames: Map<string, string>,
 ): DynastyStatusPosterMember {
   return {
     teamName: member.team_name,
@@ -73,17 +42,14 @@ function toPosterMember(
     opponent: member.opponent,
     recruitingHours: member.recruiting_hours,
     autoPilot: member.auto_pilot,
-    discordName: discordUserId ? discordDisplayNames.get(discordUserId) : undefined,
-    linked: discordUserId !== undefined,
   };
 }
 
 export async function buildDynastyMembersMessage(
   snapshot: DynastyStatusSnapshot,
   requestedPage = 0,
-  guild?: Guild,
 ): Promise<DynastyMembersMessage> {
-  const { response, links } = snapshot;
+  const { response } = snapshot;
   const visibleMembers = response.data.filter((member) => !isExcludedMember(member));
   const sortedMembers = [...visibleMembers].sort(
     (left, right) => Number(right.ready_to_advance) - Number(left.ready_to_advance),
@@ -92,14 +58,6 @@ export async function buildDynastyMembersMessage(
   const page = Math.max(0, Math.min(requestedPage, pages - 1));
   const start = page * DYNASTY_STATUS_PAGE_SIZE;
   const members = sortedMembers.slice(start, start + DYNASTY_STATUS_PAGE_SIZE);
-  const linkByMemberId = new Map(
-    links.map((link) => [link.memberUserId, link.discordUserId]),
-  );
-  const pageDiscordIds = members.flatMap((member) => {
-    const discordUserId = linkByMemberId.get(member.user_id);
-    return discordUserId ? [discordUserId] : [];
-  });
-  const discordDisplayNames = await resolveDiscordDisplayNames(guild, pageDiscordIds);
   const poster = await renderDynastyStatusPoster({
     leagueId: response.league_id,
     periodDisplayName: snapshot.periodDisplayName,
@@ -108,13 +66,7 @@ export async function buildDynastyMembersMessage(
     pulledAt: snapshot.pulledAt,
     firstSeenAt: response.period.first_seen_at,
     lastSeenAt: response.period.last_seen_at,
-    members: members.map((member) =>
-      toPosterMember(
-        member,
-        linkByMemberId.get(member.user_id),
-        discordDisplayNames,
-      ),
-    ),
+    members: members.map(toPosterMember),
   });
   const altText =
     `Dynasty member status, ${snapshot.periodDisplayName}, ${members.length} members. ` +

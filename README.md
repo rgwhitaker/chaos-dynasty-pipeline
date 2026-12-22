@@ -84,7 +84,7 @@ Then open `http://localhost:3000`.
 The core weekly coordination flow lives in `bot/`:
 
 - `bot/commands/` – slash commands built with `SlashCommandBuilder`:
-  - `/status` – show a card-style image of the current Dynasty API members, their readiness, and linked Discord users, with refresh and page controls.
+  - `/status` – show a card-style image of the current Dynasty API members and their readiness, with refresh and page controls.
   - `/newspaper [week]` – manually (re)generate and post the Weekly Newspaper. Restricted to commissioners. Defaults to the most recently completed week; pass `week` to target the current or any specific week.
   - `/register <user> <member>` – link a Discord user to a Dynasty API member. Restricted to commissioners; autocomplete searches the current API members.
   - `/edit-team <team> [name] [abbreviation]` – rename a team and/or change its abbreviation. Restricted to commissioners. The `team` option has autocomplete; provide at least one of `name`/`abbreviation`.
@@ -192,11 +192,10 @@ Each page posts a dark, card-style PNG roster directly as an image attachment,
 with member cards arranged in two columns and compact, larger-text details for
 Discord's inline preview. It shows the member's team and name,
 role, online state, `ready_to_advance`, `game_result`, opponent, recruiting
-hours, autopilot state, and linked Discord nickname. Supplied WebP team logos
-are rendered into the poster. Text uses bundled Roboto glyph outlines, so
-rendering does not depend on host-installed fonts; nickname emojis and clickable
-mentions are not included in the image-only message. Member IDs, team keys, and
-per-member capture lines are omitted for readability. The poster shows the API
+hours, and autopilot state. Supplied WebP team logos are rendered into the poster.
+Text uses bundled Roboto glyph outlines, so rendering does not depend on
+host-installed fonts. Discord links, member IDs, team keys, and per-member capture
+lines are omitted for readability. The poster shows the API
 snapshot retrieval time, data version, and period metadata. Page buttons and
 **Refresh** operate directly on the API snapshot.
 
