@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import * as fontkit from "fontkit";
+import type { Font } from "fontkit";
 import sharp from "sharp";
 
 const POSTER_WIDTH = 1200;
@@ -45,6 +48,24 @@ export interface DynastyStatusPosterInput {
 }
 
 const logoBufferCache = new Map<string, Promise<Buffer>>();
+const ROBOTO_FONT_DIRECTORY = join(
+  process.cwd(),
+  "node_modules",
+  "@fontsource",
+  "roboto",
+  "files",
+);
+
+function openPosterFont(fileName: string): Font {
+  const font = fontkit.create(readFileSync(join(ROBOTO_FONT_DIRECTORY, fileName)));
+  if (!("layout" in font)) {
+    throw new Error(`Unsupported poster font collection: ${fileName}`);
+  }
+  return font;
+}
+
+const REGULAR_FONT = openPosterFont("roboto-latin-400-normal.woff");
+const BOLD_FONT = openPosterFont("roboto-latin-700-normal.woff");
 
 function normalizedName(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -75,23 +96,6 @@ async function getTeamLogoBuffer(teamName: string): Promise<Buffer | undefined> 
   return logoBuffer;
 }
 
-function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => {
-    switch (character) {
-      case "&":
-        return "&amp;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case '"':
-        return "&quot;";
-      default:
-        return "&apos;";
-    }
-  });
-}
-
 function cleanText(value: string, limit: number): string {
   const compact = value.replace(/\s+/g, " ").trim();
   return compact.length > limit ? `${compact.slice(0, limit - 1)}…` : compact || "—";
@@ -116,8 +120,29 @@ function svgText(
     anchor?: "start" | "middle" | "end";
   } = {},
 ): string {
-  const text = escapeXml(cleanText(value, options.limit ?? 52));
-  return `<text x="${x}" y="${y}" fill="${options.color ?? "#f4f6f8"}" font-size="${options.size ?? 18}" font-weight="${options.weight ?? 400}" text-anchor="${options.anchor ?? "start"}">${text}</text>`;
+  const text = cleanText(value, options.limit ?? 52);
+  const font = (options.weight ?? 400) >= 600 ? BOLD_FONT : REGULAR_FONT;
+  const scale = (options.size ?? 18) / font.unitsPerEm;
+  const run = font.layout(text);
+  const advance = run.positions.reduce((sum, position) => sum + position.xAdvance, 0) * scale;
+  let cursorX = x;
+  if (options.anchor === "middle") {
+    cursorX -= advance / 2;
+  } else if (options.anchor === "end") {
+    cursorX -= advance;
+  }
+
+  const paths = run.glyphs.map((glyph, index) => {
+    const position = run.positions[index];
+    const glyphX = cursorX + position.xOffset * scale;
+    const glyphY = y - position.yOffset * scale;
+    cursorX += position.xAdvance * scale;
+    const path = glyph.path.toSVG();
+    return path
+      ? `<path d="${path}" transform="translate(${glyphX} ${glyphY}) scale(${scale} ${-scale})"/>`
+      : "";
+  });
+  return `<g fill="${options.color ?? "#f4f6f8"}">${paths.join("")}</g>`;
 }
 
 function formatUtc(value: string): string {
@@ -238,7 +263,7 @@ export async function renderDynastyStatusPoster(
   );
   const logos = await Promise.all(input.members.map((member) => getTeamLogoBuffer(member.teamName)));
   const pulledAt = formatUtc(input.pulledAt);
-  const observedRange = `${formatUtc(input.firstSeenAt)} → ${formatUtc(input.lastSeenAt)}`;
+  const observedRange = `${formatUtc(input.firstSeenAt)} to ${formatUtc(input.lastSeenAt)}`;
   const header = [
     svgText("DYNASTY · MEMBER STATUS", 28, 48, { size: 34, weight: 700, limit: 32 }),
     svgText(
@@ -270,7 +295,7 @@ export async function renderDynastyStatusPoster(
         anchor: "middle",
       });
   const svg = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${POSTER_WIDTH}" height="${height}" viewBox="0 0 ${POSTER_WIDTH} ${height}"><defs><linearGradient id="background" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#10151b"/><stop offset="1" stop-color="#1b222b"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#background)"/><g font-family="Arial, Helvetica, sans-serif">${header}${cards}</g></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${POSTER_WIDTH}" height="${height}" viewBox="0 0 ${POSTER_WIDTH} ${height}"><defs><linearGradient id="background" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#10151b"/><stop offset="1" stop-color="#1b222b"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#background)"/>${header}${cards}</svg>`,
   );
 
   const baseImage = await sharp(svg).png({ compressionLevel: 9 }).toBuffer();

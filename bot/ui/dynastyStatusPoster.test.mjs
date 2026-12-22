@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import sharp from "sharp";
+import * as fontkit from "fontkit";
 import path from "node:path";
 import { createRequire } from "node:module";
 
@@ -22,8 +23,10 @@ function loadPosterModule() {
     `(function(exports, require) {${compiled}\n})`,
     { Buffer, console, process },
   )(exports, (name) => {
+    if (name === "node:fs") return require(name);
     if (name === "node:fs/promises") return require(name);
     if (name === "node:path") return path;
+    if (name === "fontkit") return fontkit;
     if (name === "sharp") return sharp;
     throw new Error(`Unexpected dependency: ${name}`);
   });
@@ -79,6 +82,17 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   assert.ok(metadata.height >= 330);
   assert.ok(metadata.height < 450, "two member cards share one poster row");
   assert.ok(image.length > 1000);
+
+  let visibleHeaderPixels = 0;
+  for (let y = 18; y < 55; y += 1) {
+    for (let x = 25; x < 500; x += 1) {
+      const offset = (y * info.width + x) * info.channels;
+      if (pixels[offset] > 200 && pixels[offset + 1] > 200 && pixels[offset + 2] > 200) {
+        visibleHeaderPixels += 1;
+      }
+    }
+  }
+  assert.ok(visibleHeaderPixels > 100, "poster text renders using bundled fonts without system fonts");
 
   let yellowLogoPixels = 0;
   for (let y = 223; y < 311; y += 1) {
