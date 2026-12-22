@@ -1,10 +1,7 @@
-import type { Client, MessageCreateOptions } from "discord.js";
+import type { Client } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
-import { fetchSendableTextChannel } from "@/bot/channels";
-import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
-import { logBot, logError, logWarn } from "@/bot/logger";
+import { logBot, logWarn } from "@/bot/logger";
 import { getReadyStore } from "@/bot/store/readyStore";
-import { formatDeadline } from "@/bot/ui/weekDeadline";
 import { findWeekIndexByName, getWeekName } from "@/lib/weekSchedule";
 
 export function getWeekIndexFromApiPeriod(
@@ -36,45 +33,8 @@ export function getApiPeriodKey(response: MembersResponse): string {
   return `${response.league_id}:${response.period.season}:${response.period.id}`;
 }
 
-async function postWeekChangeAnnouncement(
-  client: Client,
-  previousWeekNumber: number,
-  currentWeekName: string,
-  deadline?: string,
-): Promise<void> {
-  const channelId = getAnnounceChannelId();
-  if (!channelId) {
-    logWarn("Dynasty API week changed, but ANNOUNCE_CHANNEL_ID is not configured; announcement skipped.");
-    return;
-  }
-
-  try {
-    const channel = await fetchSendableTextChannel(client, channelId);
-    if (!channel) {
-      logError(`Dynasty API week announcement skipped: channel ${channelId} is unavailable.`);
-      return;
-    }
-
-    const { leagueRoleId } = getLeagueConfig();
-    const mention = leagueRoleId ? `<@&${leagueRoleId}>` : "@everyone";
-    const allowedMentions: NonNullable<MessageCreateOptions["allowedMentions"]> = leagueRoleId
-      ? { roles: [leagueRoleId] }
-      : { parse: ["everyone"] };
-    const deadlineText = formatDeadline(deadline);
-    const deadlineLine = deadlineText ? `\n🗓️ Deadline: ${deadlineText}` : "";
-    await channel.send({
-      content:
-        `${mention}\n📢 Dynasty API detected a new week: **${getWeekName(previousWeekNumber)} → ` +
-        `${currentWeekName}**.${deadlineLine}`,
-      allowedMentions,
-    });
-  } catch (error) {
-    logError("Failed to post the Dynasty API week-change announcement", error);
-  }
-}
-
 export async function syncDynastyWeekFromSnapshot(
-  client: Client,
+  _client: Client,
   snapshot: { response: MembersResponse },
 ): Promise<void> {
   const { response } = snapshot;
@@ -100,11 +60,5 @@ export async function syncDynastyWeekFromSnapshot(
   logBot(
     `Dynasty API period changed to "${response.period.season_text}"; ` +
       `synchronized the calendar to ${result.weekState.weekName}.`,
-  );
-  await postWeekChangeAnnouncement(
-    client,
-    result.previousWeekNumber,
-    result.weekState.weekName,
-    result.weekState.deadline,
   );
 }

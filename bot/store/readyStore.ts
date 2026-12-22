@@ -1,6 +1,7 @@
 import { getLeagueConfig } from "@/bot/config";
 import { assertGameScheduleSnapshot, assignGame, buildGameAwareSummary, type GameSchedule, type GameScheduleSnapshot } from "@/bot/gameSchedule";
 import { SupabaseReadyStore } from "@/bot/store/supabaseReadyStore";
+import { getWeekAnnouncementStore } from "@/bot/store/weekAnnouncementStore";
 import {
   generateAbbreviation,
   normalizeAbbreviation,
@@ -287,6 +288,12 @@ export class InMemoryReadyStore implements ReadyStore {
     const initialized = this.lastApiPeriodKey === undefined;
     await this.setCurrentWeek(weekNumber);
     this.lastApiPeriodKey = periodKey;
+    if (!initialized) {
+      await getWeekAnnouncementStore().enqueue({
+        dynastyId: this.config.dynastyId, periodKey, previousWeek: previousWeekNumber,
+        currentWeek: weekNumber, deadline: this.deadline,
+      });
+    }
     return {
       initialized,
       changed: !initialized,

@@ -13,6 +13,7 @@ const dynastyMemberLinks = readFileSync(new URL("../supabase/migrations/20261222
 const apiWeekDetection = readFileSync(new URL("../supabase/migrations/20261222000003_api_week_detection.sql", import.meta.url), "utf8");
 const apiWeekIndexAlignment = readFileSync(new URL("../supabase/migrations/20261222000004_api_week_index_alignment.sql", import.meta.url), "utf8");
 const apiReadinessAndAdvance = readFileSync(new URL("../supabase/migrations/20261222000005_api_readiness_and_advance.sql", import.meta.url), "utf8");
+const weekAnnouncementRetry = readFileSync(new URL("../supabase/migrations/20261222000006_week_announcement_retry.sql", import.meta.url), "utf8");
 
 test("migrations preserve existing data and align the calendar with API week indices", { skip: !binDir }, () => {
   const root = mkdtempSync(path.join(process.env.TEST_MIGRATION_TMPDIR || tmpdir(), "chaos-migration-"));
@@ -98,6 +99,11 @@ test("migrations preserve existing data and align the calendar with API week ind
       end;
       $test$;
       ${apiReadinessAndAdvance}
+      ${weekAnnouncementRetry}
+      reset role;
+      alter role service_role bypassrls;
+      set role service_role;
+      select count(*) from public.claim_week_announcement('no-such-dynasty', 'test');
       reset role;
       do $test$
       declare
@@ -112,6 +118,9 @@ test("migrations preserve existing data and align the calendar with API week ind
           or sync_result.current_week <> 2 then
           raise exception 'first API sync was not initialized silently';
         end if;
+        if exists (select 1 from public.dynasty_week_announcements where dynasty_id = 'api-test') then
+          raise exception 'initial sync enqueued an announcement';
+        end if;
 
         select * into sync_result
           from public.sync_dynasty_api_period(
@@ -121,6 +130,9 @@ test("migrations preserve existing data and align the calendar with API week ind
         if sync_result.initialized or sync_result.period_changed
           or sync_result.current_week <> 1 then
           raise exception 'same-period week-index correction changed or failed to update the period';
+        end if;
+        if exists (select 1 from public.dynasty_week_announcements where dynasty_id = 'api-test') then
+          raise exception 'index correction enqueued an announcement';
         end if;
 
         select * into sync_result
@@ -141,6 +153,83 @@ test("migrations preserve existing data and align the calendar with API week ind
         if sync_result.initialized or not sync_result.period_changed
           or sync_result.previous_week <> 1 or sync_result.current_week <> 2 then
           raise exception 'changed API period did not report the week transition';
+        end if;
+        if not exists (
+          select 1 from public.dynasty_week_announcements
+          where dynasty_id = 'api-test' and period_key = 'league:2027:9'
+            and previous_week = 1 and current_week = 2 and attempts = 0
+        ) then raise exception 'period change was not enqueued'; end if;
+        begin
+          perform public.sync_dynasty_api_period(
+            'api-test', 'league:2027:10', 3,
+            '2026-12-28T12:00:00Z', '2026-12-26T12:00:00Z'
+          );
+          raise exception 'rollback-test';
+        exception when others then
+          if sqlerrm <> 'rollback-test' then raise; end if;
+        end;
+        if exists (select 1 from public.dynasty_week_announcements where period_key = 'league:2027:10')
+          or (select api_period_key from public.dynasty_state where dynasty_id = 'api-test') <> 'league:2027:9' then
+          raise exception 'week sync and outbox did not roll back together';
+        end if;
+      end;
+      $test$;
+      select 'MIGRATION_TEST_PASSED';
+    `);
+    sql(`
+      do $test$
+      declare
+        claimed record;
+        i integer;
+      begin
+        if has_function_privilege('anon', 'public.claim_week_announcement(text,text)', 'execute')
+          or not has_table_privilege('service_role', 'public.dynasty_week_announcements', 'select,insert,update,delete') then
+          raise exception 'queue permissions are incorrect';
+        end if;
+        for i in 1..3 loop
+          select * into claimed from public.claim_week_announcement('api-test', 'token-' || i);
+          if claimed.attempts <> i or claimed.status <> 'pending' then
+            raise exception 'incorrect attempt %: %', i, claimed;
+          end if;
+          if exists (select 1 from public.claim_week_announcement('api-test', 'other')) then
+            raise exception 'active lease allowed duplicate claim';
+          end if;
+          if public.finish_week_announcement('api-test', 'league:2027:9', 'wrong', true) then
+            raise exception 'incorrect lease token accepted';
+          end if;
+          if not public.finish_week_announcement('api-test', 'league:2027:9', 'token-' || i, false) then
+            raise exception 'valid lease token rejected';
+          end if;
+          if i < 3 then
+            if exists (select 1 from public.claim_week_announcement('api-test', 'early')) then
+              raise exception 'retry claimed before one minute';
+            end if;
+            update public.dynasty_week_announcements set next_attempt_at = now() - interval '1 second'
+              where dynasty_id = 'api-test';
+          end if;
+        end loop;
+        select * into claimed from public.claim_week_announcement('api-test', 'escalation');
+        if claimed.status <> 'escalating' or claimed.attempts <> 3 then
+          raise exception 'third failure did not escalate';
+        end if;
+        perform public.finish_week_announcement('api-test', 'league:2027:9', 'escalation', false);
+        if exists (select 1 from public.claim_week_announcement('api-test', 'early-dm')) then
+          raise exception 'DM retry claimed before one minute';
+        end if;
+        update public.dynasty_week_announcements set next_attempt_at = now() - interval '1 second' where dynasty_id = 'api-test';
+        perform public.claim_week_announcement('api-test', 'dm-retry');
+        perform public.finish_week_announcement('api-test', 'league:2027:9', 'dm-retry', true);
+        if exists (select 1 from public.claim_week_announcement('api-test', 'after-success')) then
+          raise exception 'completed escalation claimed again';
+        end if;
+        insert into public.dynasty_week_announcements(dynasty_id, period_key, previous_week, current_week, attempts, lease_token, lease_until)
+          values ('crash', '123:2027:10', 2, 3, 3, 'expired', now() - interval '1 second');
+        select * into claimed from public.claim_week_announcement('crash', 'recovered');
+        if claimed.status <> 'escalating' or claimed.attempts <> 3 then
+          raise exception 'crashed third attempt did not escalate';
+        end if;
+        if public.finish_week_announcement('crash', '123:2027:10', 'expired', true) then
+          raise exception 'stale lease completed';
         end if;
       end;
       $test$;

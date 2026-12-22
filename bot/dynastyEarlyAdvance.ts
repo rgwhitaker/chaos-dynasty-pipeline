@@ -1,7 +1,8 @@
 import type { MembersResponse, ScheduleResponse } from "cfb27-dynasty";
 import type { Client } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
-import { getAnnounceChannelId, getGuildId, getLeagueConfig } from "@/bot/config";
+import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
+import { notifyCommissioners } from "@/bot/commissionerNotifications";
 import { getDynastyApiClient, type DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { getApiPeriodKey } from "@/bot/dynastyWeekSync";
 import { logError, logWarn } from "@/bot/logger";
@@ -97,36 +98,9 @@ export async function processDynastyEarlyAdvance(client: Client, snapshot: Dynas
         Date.parse(run.started_at) >= Date.parse(deadline))) {
     return;
   }
-  if (await store.notificationSent(response.league_id, periodKey, "dm:complete")) return;
-  const guildId = getGuildId();
-  const roleId = getLeagueConfig().commissionerRoleId;
-  if (!guildId || !roleId) throw new Error("DISCORD_GUILD_ID and DISCORD_COMMISSIONER_ROLE_ID are required for early-advance DMs.");
-  const guild = await client.guilds.fetch(guildId);
-  await guild.members.fetch();
-  const role = await guild.roles.fetch(roleId);
-  if (!role) throw new Error("The configured commissioner role was not found.");
-  const commissioners = role.members.filter((member) => !member.user.bot);
-  if (!commissioners.size) throw new Error("The configured commissioner role has no human members.");
-  let allNotified = true;
-  for (const member of commissioners.values()) {
-    const key = `dm:${member.id}`;
-    if (!await store.claimNotification(response.league_id, periodKey, key)) {
-      if (!await store.notificationSent(response.league_id, periodKey, key)) allNotified = false;
-      continue;
-    }
-    try {
-      await member.send(
-        `The ${snapshot.periodDisplayName} advance deadline has passed. ` +
-        "The latest Dynasty API sync still shows this week and all member games complete; please force the advance.",
-      );
-      await store.completeNotification(response.league_id, periodKey, key);
-    } catch (error) {
-      allNotified = false;
-      logError(`Failed to DM commissioner ${member.id} about the advance deadline`, error);
-      await store.releaseNotification(response.league_id, periodKey, key);
-    }
-  }
-  if (allNotified && await store.claimNotification(response.league_id, periodKey, "dm:complete")) {
-    await store.completeNotification(response.league_id, periodKey, "dm:complete");
-  }
+  await notifyCommissioners(
+    client, response.league_id, periodKey, "dm",
+    `The ${snapshot.periodDisplayName} advance deadline has passed. ` +
+      "The latest Dynasty API sync still shows this week and all member games complete; please force the advance.",
+  );
 }

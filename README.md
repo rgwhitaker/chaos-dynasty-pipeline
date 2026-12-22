@@ -115,7 +115,7 @@ The core weekly coordination flow lives in `bot/`:
 | `LEAGUE_START_WEEK` | Temporary schedule index before the first API period is synchronized (0 = Preseason) | `0` |
 | `LEAGUE_DYNASTY_ID` | Dynasty id the bot coordinates | `default` |
 | `DYNASTY_API_KEY` | Read-only Dynasty API key for status, registration, and automatic week detection | required |
-| `DISCORD_COMMISSIONER_ROLE_ID` | Commissioner command role and early-advance DM recipients; requires Server Members Intent | none (Manage Server permission also permits commands) |
+| `DISCORD_COMMISSIONER_ROLE_ID` | Commissioner command role and early-advance/failed-announcement DM recipients; requires Server Members Intent | none (Manage Server permission also permits commands) |
 | `DISCORD_LEAGUE_ROLE_ID` | Role mentioned in public API-detected week announcements | `@everyone` |
 | `DISCORD_TEAM_LINKS` | Legacy JSON team links used by the in-memory team-store fallback | none |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (web app) | none |
@@ -125,7 +125,7 @@ The core weekly coordination flow lives in `bot/`:
 | `STATUS_CHANNEL_ID` | Channel for the persistent status dashboard | none |
 | `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log chat from approved memory channels (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
 | `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, legacy roast, logged-chat, reported-score, and coach-history context with each other | none |
-| `ANNOUNCE_CHANNEL_ID` | Channel for public API-detected week announcements | none; announcements are skipped if unset |
+| `ANNOUNCE_CHANNEL_ID` | Channel for public API-detected week announcements | none; missing configuration counts as a delivery failure |
 
 When `NEXT_PUBLIC_SUPABASE_URL` **and** `SUPABASE_SERVICE_ROLE_KEY` are set,
 `getReadyStore()` uses the persistent `SupabaseReadyStore`. Otherwise it falls
@@ -179,6 +179,15 @@ period changes update the calendar and announce the new week in
 `ANNOUNCE_CHANNEL_ID`, mentioning `DISCORD_LEAGUE_ROLE_ID` or `@everyone`.
 Deadlines use each schedule entry's default duration and render as native
 Discord timestamps.
+
+Failed week announcements are retried twice, approximately one minute apart.
+After the third failure, the bot DMs each human member of the configured
+commissioner role; failed DMs are retried without repeating successful ones.
+The bot needs `DISCORD_GUILD_ID`, `DISCORD_COMMISSIONER_ROLE_ID`, Server Members
+Intent, and permission to send those DMs. The queue survives restarts with
+Supabase; the in-memory fallback does not. Delivery is at least once: a crash
+after Discord accepts a message but before it is recorded can cause a duplicate.
+Retries continue independently of the API poll.
 
 Manual `/advance` and `/set-week` commands have been removed; the API is the
 source of truth. If an API period label does not match the season schedule, the
@@ -369,6 +378,9 @@ adds game-week scheduling; `20261222000002_dynasty_member_links.sql` stores
 Discord-to-member links; `20261222000003_api_week_detection.sql` tracks API
 periods; and `20261222000004_api_week_index_alignment.sql` keeps the calendar
 aligned when API week labels map differently from a previously stored period.
+`20261222000005_api_readiness_and_advance.sql` adds ready declarations and
+early-advance notifications; `20261222000006_week_announcement_retry.sql`
+adds the durable week-announcement queue.
 The baseline intentionally refuses to run on a database with existing
 application objects so it cannot overwrite live functions or silently assume
 its schema matches.

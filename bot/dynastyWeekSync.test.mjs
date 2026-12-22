@@ -111,7 +111,7 @@ test("first API period synchronizes the calendar silently", async () => {
   assert.equal(calls.sent.length, 0);
 });
 
-test("a changed API period sends the configured league ping and deadline", async () => {
+test("a changed API period synchronizes without posting directly", async () => {
   const { module, calls } = loadWeekSync({
     syncResult: {
       initialized: false,
@@ -122,11 +122,6 @@ test("a changed API period sends the configured league ping and deadline", async
   });
   await module.syncDynastyWeekFromSnapshot({}, snapshot);
 
-  assert.equal(calls.sent.length, 1);
-  assert.equal(calls.sent[0].content.split("\n")[0], "<@&league-role>");
-  assert.match(calls.sent[0].content, /Week 3 → Week 4/);
-  assert.match(calls.sent[0].content, /Deadline: tomorrow/);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.sent[0].allowedMentions)), {
-    roles: ["league-role"],
-  });
+  assert.equal(calls.sent.length, 0);
+  assert.equal(calls.logs.length, 1);
 });

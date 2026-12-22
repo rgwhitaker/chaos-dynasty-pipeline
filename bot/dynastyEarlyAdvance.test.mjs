@@ -91,6 +91,16 @@ function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo
     "@/bot/time": { MS_PER_HOUR: 60 * 60 * 1000 },
     "@/bot/ui/weekDeadline": { formatDeadline: (value) => value },
   };
+  const helperSource = readFileSync(new URL("./commissionerNotifications.ts", import.meta.url), "utf8");
+  const helperCompiled = ts.transpileModule(helperSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const helperExports = {};
+  vm.runInNewContext(`(function(exports, require) {${helperCompiled}\n})`, { console })(helperExports, (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  });
+  deps["@/bot/commissionerNotifications"] = helperExports;
   vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console })(exports, (name) => {
     if (name in deps) return deps[name];
     throw new Error(`Unexpected dependency: ${name}`);

@@ -26,6 +26,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
     } },
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async (_client, value) => calls.push(["sync", value]) },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async (_client, value) => calls.push(["advance", value]) },
+    "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
   };
   const exports = {};
@@ -40,6 +41,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
     if (name in deps) return deps[name];
     throw new Error(`Unexpected dependency: ${name}`);
   });
+
   exports.startScheduler({});
   const poll = callbacks.find((timer) => timer.interval === 5 * 60_000).callback;
   poll();
@@ -51,4 +53,49 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(fetchCount, 2);
   assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard", "sync", "advance", "dashboard"]);
+});
+
+test("announcement retries run independently of failed API polls and do not overlap", async () => {
+  const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const callbacks = [];
+  let release;
+  let deliveryCalls = 0;
+  const blocked = new Promise((resolve) => { release = resolve; });
+  const deps = {
+    "@/bot/config": { getDynastyApiKey: () => "configured" },
+    "@/bot/logger": { logBot: () => {}, logError: () => {} },
+    "@/bot/memory": { pruneExpiredMemories: async () => {} },
+    "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
+    "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { throw new Error("offline"); } },
+    "@/bot/dynastyWeekSync": {},
+    "@/bot/dynastyEarlyAdvance": {},
+    "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {
+      deliveryCalls++;
+      if (deliveryCalls === 1) await blocked;
+    } },
+    "@/bot/time": { MS_PER_MINUTE: 60_000 },
+  };
+  const exports = {};
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
+    console, setInterval: (callback, interval) => {
+      callbacks.push({ callback, interval });
+      return { unref() {} };
+    },
+  })(exports, (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  });
+  exports.startScheduler({});
+  const retry = callbacks.find((timer) => timer.interval === 5_000).callback;
+  retry();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(deliveryCalls, 1);
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  retry();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(deliveryCalls, 2);
 });

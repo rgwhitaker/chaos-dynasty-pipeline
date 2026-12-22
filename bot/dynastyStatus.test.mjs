@@ -256,10 +256,12 @@ test("calendar stores expose the API period associated with their deadlines", as
     "@/bot/store/teamNaming": {},
     "@/lib/weekSchedule": weekSchedule,
   };
+  const announcements = [];
   const { InMemoryReadyStore } = loadModule("./store/readyStore.ts", {
     ...commonDependencies,
     "@/bot/config": {},
     "@/bot/store/supabaseReadyStore": {},
+    "@/bot/store/weekAnnouncementStore": { getWeekAnnouncementStore: () => ({ enqueue: async (item) => announcements.push(item) }) },
     "@/lib/supabase/service": {},
   });
   const memory = new InMemoryReadyStore({ dynastyId: "dynasty", startWeek: 0 });
@@ -267,6 +269,12 @@ test("calendar stores expose the API period associated with their deadlines", as
   const synced = await memory.syncWeekFromApi("123:2027:8", 5);
   assert.equal(synced.weekState.apiPeriodKey, "123:2027:8");
   assert.equal((await memory.getWeekState()).apiPeriodKey, "123:2027:8");
+  assert.equal(announcements.length, 0);
+  await memory.syncWeekFromApi("123:2027:8", 4);
+  assert.equal(announcements.length, 0);
+  await memory.syncWeekFromApi("123:2027:9", 5);
+  assert.equal(announcements.length, 1);
+  assert.equal(announcements[0].periodKey, "123:2027:9");
 
   const { SupabaseReadyStore } = loadModule("./store/supabaseReadyStore.ts", commonDependencies);
   const row = {

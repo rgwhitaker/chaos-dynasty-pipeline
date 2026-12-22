@@ -7,17 +7,31 @@ import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
 import { processDynastyEarlyAdvance } from "@/bot/dynastyEarlyAdvance";
+import { processWeekAnnouncements } from "@/bot/weekAnnouncementDelivery";
 import { MS_PER_MINUTE } from "@/bot/time";
 
 export const MEMORY_PRUNE_INTERVAL_MS = 30 * MS_PER_MINUTE;
 export const API_STATUS_REFRESH_MS = 5 * MS_PER_MINUTE;
+export const WEEK_ANNOUNCEMENT_CHECK_MS = 5_000;
 
 const globalForScheduler = globalThis as typeof globalThis & {
   botSchedulerStarted?: boolean;
   memoryPruneTimer?: ReturnType<typeof setInterval>;
   apiStatusRefreshTimer?: ReturnType<typeof setInterval>;
   apiStatusPollRunning?: boolean;
+  weekAnnouncementTimer?: ReturnType<typeof setInterval>;
+  weekAnnouncementRunning?: boolean;
 };
+
+async function runWeekAnnouncements(client: Client): Promise<void> {
+  if (globalForScheduler.weekAnnouncementRunning) return;
+  globalForScheduler.weekAnnouncementRunning = true;
+  try {
+    await processWeekAnnouncements(client);
+  } finally {
+    globalForScheduler.weekAnnouncementRunning = false;
+  }
+}
 
 async function pollDynastyApi(client: Client): Promise<void> {
   let snapshot: DynastyStatusSnapshot;
@@ -31,6 +45,7 @@ async function pollDynastyApi(client: Client): Promise<void> {
 
   try {
     await syncDynastyWeekFromSnapshot(client, snapshot);
+    await runWeekAnnouncements(client);
   } catch (error) {
     logError("Failed to synchronize the calendar from Dynasty API data", error);
   }
@@ -71,6 +86,13 @@ export function startScheduler(client: Client): void {
   }, MEMORY_PRUNE_INTERVAL_MS);
   pruneTimer.unref?.();
   globalForScheduler.memoryPruneTimer = pruneTimer;
+
+  void runWeekAnnouncements(client).catch((error) => logError("Week announcement processing failed", error));
+  const announcementTimer = setInterval(() => {
+    void runWeekAnnouncements(client).catch((error) => logError("Week announcement processing failed", error));
+  }, WEEK_ANNOUNCEMENT_CHECK_MS);
+  announcementTimer.unref?.();
+  globalForScheduler.weekAnnouncementTimer = announcementTimer;
 
   if (getDynastyApiKey()) {
     void runDynastyApiPoll(client).catch((error) => logError("Dynasty API poll failed", error));
