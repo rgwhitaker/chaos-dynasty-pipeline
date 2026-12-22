@@ -127,24 +127,24 @@ test("member status includes every API field, Discord linkage, and capture time"
   });
   const embed = message.embeds[0].toJSON();
 
-  assert.match(embed.description, /API data version 7/);
+  assert.match(embed.description, /API v7/);
   assert.match(embed.description, /2027 Wk 5/);
-  assert.match(embed.description, /Period first seen/);
-  assert.match(embed.description, /API snapshot retrieved/);
+  assert.match(embed.description, /Period observed/);
+  assert.match(embed.description, /Snapshot pulled/);
   assert.equal(embed.fields.length, 1);
-  assert.match(embed.fields[0].name, /Team 1 — Coach 1/);
+  assert.match(embed.fields[0].name, /Team 1 · Coach 1/);
   for (const field of [
-    "Member ID: 2001",
-    "Team key: 101",
-    "Role: Commissioner",
-    "Online: No",
-    "Ready to advance: Yes",
-    "Game result: W 35-14",
-    "Opponent: Opponent",
-    "Recruiting hours: 5",
-    "Autopilot: Off",
-    "Captured: <t:1774010096:F>",
-    "Discord: <@discord-1>",
+    "`2001`",
+    "Team key `101`",
+    "**Commissioner**",
+    "⚫ Offline",
+    "✅ Ready to advance",
+    "**Game:** W 35-14",
+    "**Opponent:** Opponent",
+    "**Recruiting:** 5 hrs",
+    "**Autopilot:** Off",
+    "**Captured:** <t:1774010096:F>",
+    "**Discord:** <@discord-1>",
   ]) {
     assert.ok(embed.fields[0].value.includes(field), `missing ${field}`);
   }
@@ -161,9 +161,9 @@ test("status pagination includes every member and retains the selected page on r
   const firstPage = ui.buildDynastyMembersMessage(snapshot, 0);
   const secondPage = ui.buildDynastyMembersMessage(snapshot, 1);
 
-  assert.equal(firstPage.embeds[0].toJSON().fields.length, 8);
-  assert.equal(secondPage.embeds[0].toJSON().fields.length, 1);
-  assert.match(secondPage.embeds[0].toJSON().fields[0].name, /Team 9/);
+  assert.equal(firstPage.embeds[0].toJSON().fields.length, 4);
+  assert.equal(secondPage.embeds[0].toJSON().fields.length, 4);
+  assert.match(secondPage.embeds[0].toJSON().fields[0].name, /Team 5/);
 
   const buttons = secondPage.components[0].toJSON().components;
   assert.equal(buttons[0].custom_id, "dynasty-status:page:0");

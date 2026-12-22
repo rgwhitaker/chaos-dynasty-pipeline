@@ -8,7 +8,7 @@ import type { MessageMentionOptions } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 
-export const DYNASTY_STATUS_PAGE_SIZE = 8;
+export const DYNASTY_STATUS_PAGE_SIZE = 4;
 const BUTTON_PREFIX = "dynasty-status";
 
 export interface DynastyMembersMessage {
@@ -29,34 +29,21 @@ function discordTime(value: string, style: "F" | "R"): string {
     : display(value);
 }
 
-function formatCapturedRange(members: MembersResponse["data"]): string {
-  const times = members
-    .map((member) => Date.parse(member.captured_at))
-    .filter(Number.isFinite)
-    .sort((a, b) => a - b);
-  if (times.length === 0) {
-    return "Capture time unavailable";
-  }
-  const oldest = new Date(times[0]).toISOString();
-  const newest = new Date(times[times.length - 1]).toISOString();
-  return oldest === newest
-    ? `Captured ${discordTime(oldest, "F")} (${discordTime(oldest, "R")})`
-    : `Captured ${discordTime(oldest, "F")} to ${discordTime(newest, "F")}`;
-}
-
 function formatMember(
   member: MembersResponse["data"][number],
   discordUserId?: string,
 ): { name: string; value: string } {
-  const name = `${display(member.team_name, 100)} — ${display(member.user_name, 100)}`;
-  const discord = discordUserId ? `<@${discordUserId}>` : "_Not linked_";
+  const name = `🏈 ${display(member.team_name, 100)} · ${display(member.user_name, 100)}`;
+  const online = member.online ? "🟢 Online" : "⚫ Offline";
+  const ready = member.ready_to_advance ? "✅ Ready" : "⏳ Not ready";
+  const discord = discordUserId ? `<@${discordUserId}>` : "Not linked";
   const value = [
-    `Member ID: ${member.user_id} · Team key: ${member.team_key} · Role: ${display(member.role)}`,
-    `Online: ${member.online ? "Yes" : "No"} · Ready to advance: ${member.ready_to_advance ? "Yes" : "No"}`,
-    `Game result: ${display(member.game_result)} · Opponent: ${display(member.opponent)}`,
-    `Recruiting hours: ${member.recruiting_hours} · Autopilot: ${display(member.auto_pilot)}`,
-    `Captured: ${discordTime(member.captured_at, "F")} (${discordTime(member.captured_at, "R")})`,
-    `Discord: ${discord}`,
+    `🪪 \`${member.user_id}\` · Team key \`${member.team_key}\` · **${display(member.role)}**`,
+    `${online}  ·  ${ready} to advance`,
+    `🎮 **Game:** ${display(member.game_result)}  ·  **Opponent:** ${display(member.opponent)}`,
+    `📊 **Recruiting:** ${member.recruiting_hours} hrs  ·  **Autopilot:** ${display(member.auto_pilot)}`,
+    `🕒 **Captured:** ${discordTime(member.captured_at, "F")} (${discordTime(member.captured_at, "R")})`,
+    `🔗 **Discord:** ${discord}`,
   ].join("\n");
   return { name: name.slice(0, 256), value: value.slice(0, 1024) };
 }
@@ -74,20 +61,20 @@ export function buildDynastyMembersMessage(
     links.map((link) => [link.memberUserId, link.discordUserId]),
   );
   const description = [
-    `EA league ${response.league_id} · API data version ${response.data_version}`,
-    `Period ${response.period.id}: ${display(response.period.season_text)} · ` +
-      `Season ${response.period.season} · Members: ${response.data.length}`,
-    `Period first seen ${discordTime(response.period.first_seen_at, "F")} · ` +
-      `last seen ${discordTime(response.period.last_seen_at, "F")}`,
-    `API snapshot retrieved ${discordTime(snapshot.pulledAt, "F")} (${discordTime(snapshot.pulledAt, "R")})`,
-    formatCapturedRange(response.data),
+    `🏟 **EA League \`${response.league_id}\`** · **Season ${response.period.season}** · ` +
+      `**Period #${response.period.id}** · **${response.data.length} members**`,
+    `📡 **Snapshot pulled** ${discordTime(snapshot.pulledAt, "F")} ` +
+      `(${discordTime(snapshot.pulledAt, "R")}) · **API v${response.data_version}**`,
+    `🗓 **${display(response.period.season_text)}** · Period observed ` +
+      `${discordTime(response.period.first_seen_at, "F")} → ${discordTime(response.period.last_seen_at, "F")}`,
   ].join("\n");
 
   const embed = new EmbedBuilder()
-    .setTitle(`Dynasty Members — ${display(response.period.season_text, 180)}`)
+    .setAuthor({ name: "DYNASTY · MEMBER STATUS" })
+    .setTitle(`🏈 ${display(response.period.season_text, 180)}`)
     .setDescription(description)
     .setColor(0x2563eb)
-    .setFooter({ text: `Page ${page + 1} of ${pages} · In-game data from the Dynasty API` });
+    .setFooter({ text: `PAGE ${page + 1} / ${pages} · LIVE DYNASTY API DATA` });
 
   if (members.length === 0) {
     embed.addFields({ name: "Members", value: "_No members were returned for this period._" });
