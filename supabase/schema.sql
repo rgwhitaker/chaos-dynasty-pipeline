@@ -13,8 +13,6 @@
 --                          for compatibility with existing databases.
 
 -- Teams -----------------------------------------------------------------------
--- Resolve output-column names in the API sync function as table columns.
--- The function is configured after it is created below.
 create table if not exists public.dynasty_ready_declarations (
   league_id integer not null,
   period_key text not null,
@@ -183,6 +181,7 @@ create or replace function public.sync_dynasty_api_period(
   game_schedule_updated_at timestamptz,
   api_period_key text
 ) language plpgsql as $$
+#variable_conflict use_column
 declare
   current_state public.dynasty_state%rowtype;
   v_previous_period_key text;
@@ -260,8 +259,6 @@ end;
 $$;
 revoke all on function public.sync_dynasty_api_period(text, text, integer, timestamptz, timestamptz) from public, anon, authenticated;
 grant execute on function public.sync_dynasty_api_period(text, text, integer, timestamptz, timestamptz) to service_role;
-alter function public.sync_dynasty_api_period(text, text, integer, timestamptz, timestamptz)
-  set plpgsql.variable_conflict = 'use_column';
 
 -- Weekly newspapers -----------------------------------------------------------
 -- One row per generated "Weekly Newspaper". `content` holds the structured

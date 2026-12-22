@@ -83,7 +83,22 @@ test("migrations preserve existing data and align the calendar with API week ind
       ${dynastyMemberLinks}
       ${apiWeekDetection}
       ${apiWeekIndexAlignment}
+      create role migration_owner;
+      grant usage, create on schema public to migration_owner;
+      alter function public.sync_dynasty_api_period(text, text, integer, timestamptz, timestamptz) owner to migration_owner;
+      set role migration_owner;
+      do $test$
+      begin
+        begin
+          execute 'alter function public.sync_dynasty_api_period(text, text, integer, timestamptz, timestamptz) set plpgsql.variable_conflict = ''use_column''';
+        exception when insufficient_privilege then
+          return;
+        end;
+        raise exception 'migration role unexpectedly changed the restricted setting';
+      end;
+      $test$;
       ${apiReadinessAndAdvance}
+      reset role;
       do $test$
       declare
         sync_result record;
