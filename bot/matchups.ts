@@ -67,7 +67,7 @@ function buildProjection(home: MatchupTeam, away: MatchupTeam) {
   const offDiff = (home.standing?.offense ?? 75) - (away.standing?.defense ?? 75);
   const defDiff = (away.standing?.offense ?? 75) - (home.standing?.defense ?? 75);
   const expectedMargin = 7 + ratingDifferential * 0.12 + (offDiff - defDiff) * 0.08;
-  const total = 48 + (numberStat(home.teamStats?.stats, "OffPointsPerGame") ?? 24)
+  const total = (numberStat(home.teamStats?.stats, "OffPointsPerGame") ?? 24)
     + (numberStat(away.teamStats?.stats, "OffPointsPerGame") ?? 24);
   const projectedHomeScore = Math.max(0, Math.round((total / 2) + expectedMargin / 2));
   const projectedAwayScore = Math.max(0, Math.round((total / 2) - expectedMargin / 2));
