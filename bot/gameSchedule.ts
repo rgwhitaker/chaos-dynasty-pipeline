@@ -2,6 +2,22 @@ import { MS_PER_HOUR } from "@/bot/time";
 import type { GameAssignment, LeagueConfig, ReadySummary, ReadySummaryEntry, WeekState } from "@/lib/types";
 
 export type GameSchedule = Record<string, GameAssignment>;
+export type GameScheduleSnapshot = Record<string, GameAssignment | null>;
+
+export function gameScheduleSnapshot(entries: ReadySummaryEntry[]): GameScheduleSnapshot {
+  return Object.fromEntries(entries.map((entry) => [entry.team.id, entry.gameAssignment ?? null]));
+}
+
+export function assertGameScheduleSnapshot(
+  expected: GameScheduleSnapshot | undefined,
+  schedule: GameSchedule,
+  teamIds: string[],
+): void {
+  if (expected && (Object.keys(expected).length !== teamIds.length || teamIds.some((id) =>
+    !Object.prototype.hasOwnProperty.call(expected, id) || expected[id] !== (schedule[id] ?? null)))) {
+    throw new Error("The game schedule changed; refresh and try again.");
+  }
+}
 
 /** Replace a team's assignment, keeping member matchups reciprocal. */
 export function assignGame(

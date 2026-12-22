@@ -12,7 +12,7 @@ import { logError } from "@/bot/logger";
 import { isCommissioner } from "@/bot/permissions";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
 import { getReadyStore } from "@/bot/store/readyStore";
-import { COMMISSIONER_READY_BUTTON_ID, readyCycleId } from "@/bot/ui/readyMessage";
+import { COMMISSIONER_GAMES_BUTTON_ID, COMMISSIONER_READY_BUTTON_ID, readyCycleId } from "@/bot/ui/readyMessage";
 import type { ReadySummary } from "@/lib/types";
 
 const PANEL_PREFIX = "commissioner-ready";
@@ -55,22 +55,26 @@ export function buildCommissionerReadyPanel(
     rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons));
   }
 
+  const controls = new ActionRowBuilder<ButtonBuilder>();
   if (pages > 1) {
-    rows.push(
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`${PANEL_PREFIX}:page:${cycle}:${page - 1}`)
-          .setLabel("Previous")
-          .setStyle(ButtonStyle.Secondary)
-          .setDisabled(page === 0),
-        new ButtonBuilder()
-          .setCustomId(`${PANEL_PREFIX}:page:${cycle}:${page + 1}`)
-          .setLabel("Next")
-          .setStyle(ButtonStyle.Secondary)
-          .setDisabled(page === pages - 1),
-      ),
+    controls.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`${PANEL_PREFIX}:page:${cycle}:${page - 1}`)
+        .setLabel("Previous")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(page === 0),
+      new ButtonBuilder()
+        .setCustomId(`${PANEL_PREFIX}:page:${cycle}:${page + 1}`)
+        .setLabel("Next")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(page === pages - 1),
     );
   }
+  controls.addComponents(new ButtonBuilder()
+    .setCustomId(COMMISSIONER_GAMES_BUTTON_ID)
+    .setLabel("Manage Games")
+    .setStyle(ButtonStyle.Primary));
+  rows.push(controls);
 
   const description = entries.length
     ? entries.map(({ team, status }) => {
@@ -84,7 +88,7 @@ export function buildCommissionerReadyPanel(
     .setFooter({ text: `Page ${page + 1} of ${pages} · Red = not ready, green = ready` });
 
   return {
-    content: notice ?? "Select a team to toggle readiness. Use `/set-game` to set its Bye, CPU, or member matchup.",
+    content: notice ?? "Select a team to toggle readiness, or choose Manage Games to set matchups.",
     embeds: [embed],
     components: rows,
     allowedMentions: { parse: [] },

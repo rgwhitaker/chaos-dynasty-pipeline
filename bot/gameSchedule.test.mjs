@@ -100,7 +100,9 @@ test("in-memory game changes reset affected readiness and new cycles clear assig
   const firstReady = await store.setReadyStatus(a, "READY");
   assert.equal(firstReady.updatedAt, (await store.getReadySummary()).entries[0].updatedAt);
   await store.setReadyStatus(b, "READY");
+  const staleSchedule = game.gameScheduleSnapshot((await store.getReadySummary()).entries);
   await store.setGameAssignment(a, "CPU", initial.weekNumber, initial.startedAt);
+  await assert.rejects(() => store.setGameAssignment(a, "BYE", initial.weekNumber, initial.startedAt, staleSchedule), /schedule changed/i);
   const changed = await store.getReadySummary();
   assert.equal(changed.entries[0].status, "NOT_READY");
   assert.equal(changed.entries[1].status, "NOT_READY");
@@ -108,6 +110,25 @@ test("in-memory game changes reset affected readiness and new cycles clear assig
   await store.advanceWeek({ force: true });
   assert.equal((await store.getReadySummary()).entries[0].gameAssignment, undefined);
   await assert.rejects(() => store.setGameAssignment(a, "BYE", initial.weekNumber, initial.startedAt), /week changed/i);
+});
+
+test("Supabase rejects an outdated panel snapshot before writing", async () => {
+  const { SupabaseReadyStore } = load("./store/supabaseReadyStore.ts", {
+    "@/bot/gameSchedule": game, "@/bot/store/teamNaming": {}, "@/lib/weekSchedule": {},
+  });
+  let writes = 0;
+  const data = { current_week: 3, week_started_at: week.advancedAt, game_schedule: { a: "CPU" } };
+  const client = {
+    from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data, error: null }) }) }) }),
+    rpc: async () => { writes++; return { error: null }; },
+  };
+  const store = new SupabaseReadyStore({ dynastyId: "test" }, client);
+  store.getWeekState = async () => ({ ...week });
+  store.fetchTeamRows = async () => [{ id: "a" }, { id: "b" }];
+  await assert.rejects(() => store.setGameAssignment("b", "BYE", 3, week.advancedAt, { a: null, b: null }), /schedule changed/i);
+  assert.equal(writes, 0);
+  await store.setGameAssignment("b", "BYE", 3, week.advancedAt, { a: "CPU", b: null });
+  assert.equal(writes, 1);
 });
 
 test("the commissioner command accepts autocomplete selections and protects long team ids", async () => {
