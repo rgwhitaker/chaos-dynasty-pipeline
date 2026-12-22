@@ -82,7 +82,13 @@ export async function handleDynastyStatusButton(
   await interaction.deferUpdate();
   try {
     const snapshot = await getDynastyStatusSnapshot();
-    await interaction.editReply(await buildDynastyMembersMessage(snapshot, page));
+    await interaction.editReply(
+      await buildDynastyMembersMessage(
+        snapshot,
+        page,
+        interaction.guild?.emojis.cache.values(),
+      ),
+    );
   } catch (error) {
     logError("Failed to refresh Dynasty member status data", error);
     await interaction.editReply({

@@ -4,6 +4,7 @@ import {
   ButtonStyle,
   EmbedBuilder,
 } from "discord.js";
+import type { GuildEmoji } from "discord.js";
 import type { MessageMentionOptions } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
@@ -31,13 +32,58 @@ function discordTime(value: string, style: "F" | "R"): string {
     : display(value);
 }
 
+function normalizeEmojiAlias(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function createTeamEmojiResolver(
+  members: MembersResponse["data"],
+  guildEmojis: Iterable<Pick<GuildEmoji, "name" | "toString">>,
+): (teamName: string) => string | undefined {
+  const emojis = [...guildEmojis].map((emoji) => ({
+    alias: normalizeEmojiAlias(emoji.name),
+    mention: emoji.toString(),
+  }));
+  const uniqueTeamsByToken = new Map<string, Set<string>>();
+
+  for (const member of members) {
+    const teamName = normalizeEmojiAlias(member.team_name);
+    for (const token of member.team_name
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((part) => part.length >= 3)) {
+      const teams = uniqueTeamsByToken.get(token) ?? new Set<string>();
+      teams.add(teamName);
+      uniqueTeamsByToken.set(token, teams);
+    }
+  }
+
+  return (teamName) => {
+    const normalizedName = normalizeEmojiAlias(teamName);
+    const exactMatch = emojis.find((emoji) => emoji.alias === normalizedName);
+    if (exactMatch) {
+      return exactMatch.mention;
+    }
+
+    const tokens = teamName.toLowerCase().split(/[^a-z0-9]+/).filter((part) => part.length >= 3);
+    const matches = emojis.filter(
+      (emoji) =>
+        tokens.includes(emoji.alias) &&
+        uniqueTeamsByToken.get(emoji.alias)?.size === 1,
+    );
+    return matches.length === 1 ? matches[0].mention : undefined;
+  };
+}
+
 function formatMember(
   member: MembersResponse["data"][number],
   discordUserId?: string,
+  teamEmoji?: string,
 ): { name: string; value: string } {
-  const name = `🏈 ${display(member.team_name, 100)} · ${display(member.user_name, 100)}`;
+  const emoji = teamEmoji ? `${teamEmoji} ` : "";
+  const name = `${emoji}${display(member.team_name, 100)} · ${display(member.user_name, 100)}`;
   const online = member.online ? "🟢 Online" : "⚫ Offline";
-  const ready = member.ready_to_advance ? "✅ Ready" : "⏳ Not ready";
+  const ready = member.ready_to_advance ? "🟢 Ready" : "🔴 Not ready";
   const discord = discordUserId ? `<@${discordUserId}>` : "Not linked";
   const value = [
     `**${display(member.role)}**`,
@@ -56,19 +102,24 @@ function isExcludedMember(member: MembersResponse["data"][number]): boolean {
 export function buildDynastyMembersMessage(
   snapshot: DynastyStatusSnapshot,
   requestedPage = 0,
+  guildEmojis: Iterable<Pick<GuildEmoji, "name" | "toString">> = [],
 ): DynastyMembersMessage {
   const { response, links } = snapshot;
   const visibleMembers = response.data.filter((member) => !isExcludedMember(member));
-  const pages = Math.max(1, Math.ceil(visibleMembers.length / DYNASTY_STATUS_PAGE_SIZE));
+  const sortedMembers = [...visibleMembers].sort(
+    (left, right) => Number(right.ready_to_advance) - Number(left.ready_to_advance),
+  );
+  const resolveTeamEmoji = createTeamEmojiResolver(sortedMembers, guildEmojis);
+  const pages = Math.max(1, Math.ceil(sortedMembers.length / DYNASTY_STATUS_PAGE_SIZE));
   const page = Math.max(0, Math.min(requestedPage, pages - 1));
   const start = page * DYNASTY_STATUS_PAGE_SIZE;
-  const members = visibleMembers.slice(start, start + DYNASTY_STATUS_PAGE_SIZE);
+  const members = sortedMembers.slice(start, start + DYNASTY_STATUS_PAGE_SIZE);
   const linkByMemberId = new Map(
     links.map((link) => [link.memberUserId, link.discordUserId]),
   );
   const description = [
     `🏟 **EA League \`${response.league_id}\`** · **Season ${response.period.season}** · ` +
-      `**Period #${response.period.id}** · **${visibleMembers.length} members**`,
+      `**Period #${response.period.id}** · **${sortedMembers.length} members**`,
     `📡 **Snapshot pulled** ${discordTime(snapshot.pulledAt, "F")} ` +
       `(${discordTime(snapshot.pulledAt, "R")}) · **API v${response.data_version}**`,
     `🗓 **${display(response.period.season_text)}** · Period observed ` +
@@ -77,7 +128,7 @@ export function buildDynastyMembersMessage(
 
   const embed = new EmbedBuilder()
     .setAuthor({ name: "DYNASTY · MEMBER STATUS" })
-    .setTitle(`🏈 ${display(response.period.season_text, 180)}`)
+    .setTitle(display(response.period.season_text, 180))
     .setDescription(description)
     .setColor(0x2563eb)
     .setFooter({ text: `PAGE ${page + 1} / ${pages} · LIVE DYNASTY API DATA` });
@@ -87,7 +138,11 @@ export function buildDynastyMembersMessage(
   } else {
     const fields = members.flatMap((member, index) => {
       const field = {
-        ...formatMember(member, linkByMemberId.get(member.user_id)),
+        ...formatMember(
+          member,
+          linkByMemberId.get(member.user_id),
+          resolveTeamEmoji(member.team_name),
+        ),
         inline: true,
       };
       if (index % 2 === 1 && index < members.length - 1) {

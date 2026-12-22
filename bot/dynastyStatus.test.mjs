@@ -136,7 +136,7 @@ test("member cards retain status details and Discord linkage without IDs or capt
   for (const field of [
     "**Commissioner**",
     "⚫ Offline",
-    "✅ Ready to advance",
+    "🟢 Ready to advance",
     "**Game:** W 35-14",
     "**Opponent:** Opponent",
     "**Recruiting:** 5 hrs",
@@ -166,7 +166,8 @@ test("status pagination includes every member and retains the selected page on r
   assert.equal(firstPageFields.length, 17);
   assert.ok(firstPageFields.filter((field) => field.name !== "\u200b").every((field) => field.inline));
   assert.equal(secondPage.embeds[0].toJSON().fields.length, 1);
-  assert.match(secondPage.embeds[0].toJSON().fields[0].name, /Team 13/);
+  assert.ok(firstPageFields.some((field) => field.name.includes("Team 13")));
+  assert.match(secondPage.embeds[0].toJSON().fields[0].name, /Team 12/);
 
   const buttons = secondPage.components[0].toJSON().components;
   assert.equal(buttons[0].custom_id, "dynasty-status:page:0");
@@ -195,4 +196,25 @@ test("status fits on one page in two columns and omits the pc-sync-01 member", a
   assert.ok(memberFields.every((field) => field.inline));
   assert.ok(memberFields.every((field) => !field.name.includes("pc-sync-01")));
   assert.equal(embed.fields.filter((field) => field.name === "\u200b").length, 3);
+});
+
+test("status uses matching server emojis and sorts ready members first", async () => {
+  const ui = loadModule("./ui/dynastyMembers.ts", {
+    "discord.js": discord,
+  });
+  const response = makeResponse([makeMember(2), makeMember(1)]);
+  const message = ui.buildDynastyMembersMessage(
+    { response, pulledAt: "2026-03-20T12:35:00.000Z", links: [] },
+    0,
+    [
+      { name: "team-2", toString: () => "<:team_2:987654321>" },
+      { name: "team-1", toString: () => "<:team_1:123456789>" },
+    ],
+  );
+  const fields = message.embeds[0].toJSON().fields;
+
+  assert.match(fields[0].name, /<:team_1:123456789> Team 1/);
+  assert.match(fields[0].value, /🟢 Ready to advance/);
+  assert.match(fields[1].name, /<:team_2:987654321> Team 2/);
+  assert.match(fields[1].value, /🔴 Not ready to advance/);
 });

@@ -15,7 +15,9 @@ export const statusCommand: BotCommand = {
 
     try {
       const snapshot = await getDynastyStatusSnapshot();
-      await interaction.editReply(buildDynastyMembersMessage(snapshot));
+      await interaction.editReply(
+        buildDynastyMembersMessage(snapshot, 0, interaction.guild?.emojis.cache.values()),
+      );
     } catch (error) {
       logError("Failed to load Dynasty member status", error);
       await interaction.editReply({

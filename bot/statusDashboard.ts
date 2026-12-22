@@ -77,7 +77,8 @@ export async function updateStatusDashboard(client: Client): Promise<void> {
     }
 
     const page = existing ? getCurrentPage(existing) : 0;
-    const message = buildDynastyMembersMessage(snapshot, page);
+    const guildEmojis = "guild" in channel ? channel.guild.emojis.cache.values() : [];
+    const message = buildDynastyMembersMessage(snapshot, page, guildEmojis);
 
     if (existing) {
       await existing.edit(message);
