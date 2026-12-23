@@ -36,57 +36,103 @@ const card = loadTs("./weekAdvanceCard.ts", {
 function sampleGameWeekInput(overrides = {}) {
   return {
     dynastyName: "ChaosTwo",
-    previousWeek: 0,
-    currentWeek: 1,
+    previousWeek: 1,
+    currentWeek: 2,
     deadline: "2026-12-26T01:00:00.000Z", // Fri, Dec 25, 8:00 PM EST
     pulseTiles: [
-      { key: "TOP 25", value: "Ohio State #3 · Oregon #6", oneLine: true },
-      { key: "ELO LEADER", value: "Oregon · Alonius38", sub: "1,524 Elo", teamName: "Oregon" },
+      { key: "LAST WEEK", value: "1 PvP game · Kevin took down Al", oneLine: true },
+      { key: "ELO LEADER", value: "Ohio State · Kevin", sub: "1,524 Elo", teamName: "Ohio State" },
       { key: "RECRUITING", value: "12 commits", sub: "across all 6 league programs" },
     ],
     bodyMode: "matchups",
     matchups: [
-      { teamName: "Alabama", coachName: "RibFalcon", site: "HOME", opponentName: "Western Kentucky" },
-      { teamName: "Oregon", coachName: "Alonius38", site: "HOME", opponentName: "Ohio State", opponentRank: 3, isUserVsUser: true },
-      { teamName: "Clemson", coachName: "vAutoBoard", site: "HOME", opponentName: "Troy" },
-      { teamName: "Ohio State", coachName: "Buckeye3333", site: "AWAY", opponentName: "Oregon", opponentRank: 6, isUserVsUser: true },
-      { teamName: "Miami", coachName: "Dodgerblue2544", site: "BYE" },
-      { teamName: "Georgia", coachName: "HookJamORWeasel", site: "AWAY", opponentName: "Charlotte" },
+      { teamName: "Ohio State", coachName: "Kevin", elo: 1524, eloPosition: 1, site: "HOME", opponentName: "Akron" },
+      { teamName: "Oregon", coachName: "Al", elo: 1476, eloPosition: 2, site: "HOME", opponentName: "Texas", opponentRank: 7, isUserVsUser: true, opponentCoachName: "JPATT" },
+      { teamName: "Georgia", coachName: "Derek", elo: 1500, eloPosition: 3, site: "AWAY", opponentName: "Alabama", opponentRank: 13, isUserVsUser: true, opponentCoachName: "Rob" },
+      { teamName: "Miami", coachName: "Grice", elo: 1500, eloPosition: 4, site: "BYE" },
+      { teamName: "Alabama", coachName: "Rob", elo: 1500, eloPosition: 5, site: "HOME", opponentName: "Georgia", opponentRank: 4, isUserVsUser: true, opponentCoachName: "Derek" },
+      { teamName: "Clemson", coachName: "Tony", elo: 1500, eloPosition: 6, site: "HOME", opponentName: "Troy" },
     ],
     callouts: [
-      { key: "ELO #1", title: "Oregon leads", body: "Alonius38 tops the Elo table heading into Week 0.", accent: "gold", logoTeamName: "Oregon" },
-      { key: "TOP MATCHUP", title: "Oregon vs #3 Ohio State", body: "The only user-vs-user game this week.", accent: "orange", logoTeamName: "Ohio State" },
+      { key: "ELO #1", title: "Ohio State leads", body: "Kevin tops the Elo table heading into Week 1.", accent: "gold", logoTeamName: "Ohio State" },
+      { key: "TOP MATCHUP", title: "Oregon vs #7 Texas", body: "2 user-vs-user games this week.", accent: "orange", logoTeamName: "Texas" },
       { key: "RECRUITING WATCH", title: "Recruiting News is live", body: "New commits and flips for your class.", accent: "green" },
-      { key: "DAILY DRIVE", title: "Daily Drive", body: "Recaps, upsets and Elo movers after games.", accent: "blue" },
+      { key: "DAILY DRIVE", title: "Daily Drive", body: "Recaps, upsets and Elo movers after games.", accent: "blue", variant: "note" },
     ],
     ...overrides,
   };
 }
 
-test("renders a non-empty 1200x900 PNG for game week and non-game week", async () => {
-  const gameBuf = await card.renderWeekAdvanceCard(sampleGameWeekInput());
-  assert.ok(Buffer.isBuffer(gameBuf) && gameBuf.length > 10_000);
-  const gameMeta = await sharp(gameBuf).metadata();
-  assert.equal(gameMeta.width, 1200);
-  assert.equal(gameMeta.height, 900);
+test("renders 1200x960 Option C PNG for 6-coach and 7-coach layouts, and expands height cleanly for 8+ coaches", async () => {
+  // 6-coach game week -> 1200x960
+  const game6Buf = await card.renderWeekAdvanceCard(sampleGameWeekInput());
+  assert.ok(Buffer.isBuffer(game6Buf) && game6Buf.length > 10_000);
+  const game6Meta = await sharp(game6Buf).metadata();
+  assert.equal(game6Meta.width, 1200);
+  assert.equal(game6Meta.height, 960);
 
-  const nonGameBuf = await card.renderWeekAdvanceCard(sampleGameWeekInput({
-    previousWeek: 21,
-    currentWeek: 22,
+  // 7-coach game week -> 1200x960 with all 7 teams rendered (no .slice(0, 6) truncation)
+  const sevenMatchups = [
+    ...sampleGameWeekInput().matchups,
+    { teamName: "Texas", coachName: "JPATT", elo: 1500, eloPosition: 7, site: "AWAY", opponentName: "Oregon", opponentRank: 2, isUserVsUser: true, opponentCoachName: "Al" },
+  ];
+  const built7 = card.buildWeekAdvanceCardSvg(sampleGameWeekInput({ matchups: sevenMatchups }));
+  assert.equal(built7.height, 960);
+  for (const row of sevenMatchups) {
+    assert.ok(built7.renderedTexts.includes(row.teamName), `Expected ${row.teamName} to render`);
+  }
+  assert.ok(built7.renderedTexts.includes("ELO #1"));
+  assert.ok(built7.renderedTexts.includes("ELO #7"));
+
+  // 8-coach game week -> expands to 1200x1090 with all 8 teams rendered
+  const eightMatchups = [
+    ...sevenMatchups,
+    { teamName: "Notre Dame", coachName: "Coach8", elo: 1480, eloPosition: 8, site: "AWAY", opponentName: "Michigan", opponentRank: 9 },
+  ];
+  const built8 = card.buildWeekAdvanceCardSvg(sampleGameWeekInput({ matchups: eightMatchups }));
+  assert.equal(built8.height, 1090);
+  assert.ok(built8.renderedTexts.includes("Notre Dame"));
+  assert.ok(built8.renderedTexts.includes("ELO #8"));
+  const game8Buf = await card.renderWeekAdvanceCard(sampleGameWeekInput({ matchups: eightMatchups }));
+  const game8Meta = await sharp(game8Buf).metadata();
+  assert.equal(game8Meta.width, 1200);
+  assert.equal(game8Meta.height, 1090);
+});
+
+test("dual-mode Preseason YOUR PROGRAMS renders AP rank, OVR, and unambiguous ELO pills with full non-truncated subtitle", async () => {
+  const built = card.buildWeekAdvanceCardSvg(sampleGameWeekInput({
+    previousWeek: 0,
+    currentWeek: 0,
     bodyMode: "programs",
     matchups: undefined,
     programs: [
-      { teamName: "Alabama", coachName: "RibFalcon", recruitingSummary: "#3 class · 12 commits" },
-      { teamName: "Unknown University", coachName: "TestCoach" },
+      { teamName: "Ohio State", coachName: "Kevin", apRank: 1, overall: 94, elo: 1500, eloPosition: 1 },
+      { teamName: "Oregon", coachName: "Al", apRank: 2, overall: 91, elo: 1500, eloPosition: 2 },
+      { teamName: "Georgia", coachName: "Derek", apRank: 4, overall: 96, elo: 1500, eloPosition: 3 },
+      { teamName: "Miami", coachName: "Grice", apRank: 6, overall: 89, elo: 1500, eloPosition: 4 },
+      { teamName: "Alabama", coachName: "Rob", apRank: 13, overall: 92, elo: 1500, eloPosition: 5 },
+      { teamName: "Clemson", coachName: "Tony", apRank: undefined, overall: 87, elo: 1500, eloPosition: 6 },
     ],
     callouts: [
+      { key: "ELO #1", title: "Ohio State leads", body: "Kevin tops the Elo table heading into Preseason.", accent: "gold", logoTeamName: "Ohio State" },
       { key: "THIS WEEK", title: "No games scheduled", body: "Use the time for recruiting and roster prep.", accent: "blue" },
       { key: "RECRUITING WATCH", title: "Recruiting News", body: "Updates appear after the next Dynasty sync.", accent: "green" },
+      { key: "DAILY DRIVE", title: "Daily Drive", body: "Recaps, upsets and Elo movers after games.", accent: "blue", variant: "note" },
     ],
   }));
-  const nonGameMeta = await sharp(nonGameBuf).metadata();
-  assert.equal(nonGameMeta.width, 1200);
-  assert.equal(nonGameMeta.height, 900);
+
+  assert.equal(built.height, 960);
+  assert.ok(built.renderedTexts.includes("YOUR PROGRAMS"));
+  assert.ok(built.renderedTexts.includes("No games this week. Recruiting and roster moves continue."));
+  assert.ok(built.renderedTexts.includes("PRESEASON ENDS"));
+  assert.ok(built.renderedTexts.includes("#1"));
+  assert.ok(built.renderedTexts.includes("94 OVR"));
+  assert.ok(built.renderedTexts.includes("1,500 ELO"));
+  assert.ok(built.renderedTexts.includes("NR"));
+  assert.ok(built.renderedTexts.includes("Kevin tops the Elo table heading into Preseason."));
+  for (const txt of built.renderedTexts) {
+    assert.doesNotMatch(txt, /REC\s*[-—]/i);
+  }
 });
 
 test("deadline formatting returns static Eastern time (EST/EDT) with zero countdown strings", () => {
@@ -112,7 +158,7 @@ test("labels use in-game names only and drop all mockup chrome", () => {
 
   const allText = built.renderedTexts.join(" | ");
   assert.doesNotMatch(allText, /PRE Wk|REG Wk|POST Wk|\d+:\d{4}:\d+/);
-  assert.doesNotMatch(allText, /OPTION B|EXAMPLE DATA|Buttons below/i);
+  assert.doesNotMatch(allText, /OPTION B|OPTION C|EXAMPLE DATA|SIMULATED|Buttons below/i);
 });
 
 test("Slot 1 one-line PvP recap fits within 48px tile and shrinks/ellipsizes long names", () => {
@@ -120,13 +166,13 @@ test("Slot 1 one-line PvP recap fits within 48px tile and shrinks/ellipsizes lon
     previousWeek: 2,
     currentWeek: 3,
     pulseTiles: [
-      { key: "LAST WEEK", value: "2 PvP games · Buckeye3333 took down Alonius38", oneLine: true },
-      { key: "ELO LEADER", value: "Oregon · Alonius38", sub: "1,524 Elo", teamName: "Oregon" },
+      { key: "LAST WEEK", value: "2 PvP games · Kevin took down Al", oneLine: true },
+      { key: "ELO LEADER", value: "Oregon · Al", sub: "1,524 Elo", teamName: "Oregon" },
       { key: "RECRUITING", value: "12 commits", sub: "across all 6 league programs" },
     ],
   }));
   assert.deepEqual([...pvpShort.pulseTileTops], [118, 174, 230]);
-  assert.ok(pvpShort.renderedTexts.includes("2 PvP games · Buckeye3333 took down Alonius38"));
+  assert.ok(pvpShort.renderedTexts.includes("2 PvP games · Kevin took down Al"));
 
   const pvpLong = card.buildWeekAdvanceCardSvg(sampleGameWeekInput({
     previousWeek: 2,
@@ -159,7 +205,7 @@ test("League Pulse reflow handles 3, 2, 1, and 0 tiles inside y 118..278", () =>
   assert.ok(!zeroBuilt.renderedTexts.includes("LEAGUE PULSE"));
 
   const oneBuilt = card.buildWeekAdvanceCardSvg(sampleGameWeekInput({
-    pulseTiles: [{ key: "ELO LEADER", value: "Oregon · Alonius38", sub: "1,524 Elo", teamName: "Oregon" }],
+    pulseTiles: [{ key: "ELO LEADER", value: "Oregon · Al", sub: "1,524 Elo", teamName: "Oregon" }],
   }));
   assert.deepEqual([...oneBuilt.pulseTileTops], [174]);
   assert.ok(oneBuilt.renderedTexts.includes("LEAGUE PULSE"));
@@ -168,7 +214,7 @@ test("League Pulse reflow handles 3, 2, 1, and 0 tiles inside y 118..278", () =>
 test("missing logos fall back to initials badge without throwing", async () => {
   const built = card.buildWeekAdvanceCardSvg(sampleGameWeekInput({
     matchups: [
-      { teamName: "Imaginary Tech", coachName: "CoachX", site: "HOME", opponentName: "Fictional State" },
+      { teamName: "Imaginary Tech", coachName: "CoachX", elo: 1500, site: "HOME", opponentName: "Fictional State" },
     ],
   }), { hasLogo: () => false });
   assert.ok(built.renderedTexts.includes("IT"));
@@ -176,22 +222,26 @@ test("missing logos fall back to initials badge without throwing", async () => {
 
   const png = await card.renderWeekAdvanceCard(sampleGameWeekInput({
     matchups: [
-      { teamName: "Imaginary Tech", coachName: "CoachX", site: "HOME", opponentName: "Fictional State" },
+      { teamName: "Imaginary Tech", coachName: "CoachX", elo: 1500, site: "HOME", opponentName: "Fictional State" },
     ],
     deadline: undefined,
     dynastyName: undefined,
   }));
   const meta = await sharp(png).metadata();
   assert.equal(meta.width, 1200);
-  assert.equal(meta.height, 900);
+  assert.equal(meta.height, built.height);
 });
 
-test("Daily Drive callout renders as a flat editorial note without a bordered button-like card rect", () => {
+test("What's New renders 3-across strip and Daily Drive renders as a flat full-width editorial note", () => {
   const input = sampleGameWeekInput();
   const built = card.buildWeekAdvanceCardSvg(input, { hasLogo: () => false });
-  // Expect a hairline editorial divider line for Daily Drive
-  assert.match(built.svg, /<line x1="708" y1="[^"]+" x2="1156" y2="[^"]+" stroke="#273244"/);
-  // Only the 3 non-Daily-Drive callouts should render rx="14" cards in the right column (x="708")
-  const rightColCards = built.svg.match(/<rect x="708" y="[^"]+" width="448" height="[^"]+" rx="14"/g) ?? [];
-  assert.equal(rightColCards.length, 3);
+  // Expect full-width hairline editorial divider line for Daily Drive (x=44..1156)
+  assert.match(built.svg, /<line x1="44" y1="908" x2="1156" y2="908" stroke="#273244"/);
+  // Expect 3 horizontal strip cards at y="790" height="104" width="360"
+  const stripCards = built.svg.match(/<rect x="[^"]+" y="790" width="360" height="104" rx="14"/g) ?? [];
+  assert.equal(stripCards.length, 3);
+  // Expect featured ELO #1 gold card
+  assert.match(built.svg, /<rect x="44" y="368" width="1112" height="104" rx="16" fill="url\(#feat\)"/);
+  // Expect USER vs USER · JPATT tag in PvP matchup
+  assert.ok(built.renderedTexts.includes("USER vs USER · JPATT"));
 });
