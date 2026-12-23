@@ -325,3 +325,26 @@ export function getBotConfig(): BotConfig {
 
   return { enabled, token, applicationId, guildId, errors, warnings };
 }
+
+/** Whether automated weekly Daily Drive editions are enabled (default: true). */
+export function isNewsletterAutoPostEnabled(): boolean {
+  return process.env.NEWSPAPER_AUTO_POST?.trim().toLowerCase() !== "false";
+}
+
+/**
+ * The Discord channel id where The Daily Drive newsletter is posted.
+ * Uses NEWSPAPER_CHANNEL_ID, falling back to ANNOUNCE_CHANNEL_ID.
+ */
+export function getNewsletterChannelId(): string | undefined {
+  return (
+    process.env.NEWSPAPER_CHANNEL_ID?.trim() ||
+    getAnnounceChannelId() ||
+    undefined
+  );
+}
+
+/** Max polls to wait for unplayed games or Elo lag before auto-publishing (default: 6). */
+export function getNewsletterMaxWaitPolls(): number {
+  const parsed = Number.parseInt(process.env.NEWSPAPER_MAX_WAIT_POLLS?.trim() ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 6;
+}

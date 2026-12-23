@@ -22,6 +22,10 @@ function isUserGame(game: Game): boolean {
     side.user_id > 0 && side.user_name?.trim().toLowerCase() !== SYNC_ACCOUNT);
 }
 
+export function eloPeriodOfGame(game: Game): EloPeriod {
+  return periodOf(game);
+}
+
 function periodOf(game: Game): EloPeriod {
   const label = `${game.displayed_week} ${game.bowl_name ?? ""}`;
   const stage = /national\s+champ/i.test(label) ? ELO_STAGE.nationalChampionship

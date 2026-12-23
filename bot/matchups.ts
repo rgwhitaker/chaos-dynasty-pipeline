@@ -171,7 +171,7 @@ function buildEmbed(matchup: MatchupPreview): EmbedBuilder {
     });
 }
 
-async function loadHeadToHead(
+export async function loadMatchupHeadToHead(
   api: ReturnType<typeof getDynastyApiClient>,
   season: number,
   teamKey: number,
@@ -287,7 +287,7 @@ export async function generateAndPostMatchups(
       };
 
       const projection = buildProjection(home, away);
-      let headToHead = await loadHeadToHead(api, season, game.home.team_key, game.away.team_key);
+      let headToHead = await loadMatchupHeadToHead(api, season, game.home.team_key, game.away.team_key);
       if (!headToHead) {
         const stored = await store.listForWeek(season, week);
         const storedRecord = stored.find((record) =>
