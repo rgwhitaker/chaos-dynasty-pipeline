@@ -28,6 +28,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async (_client, value) => calls.push(["advance", value]) },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async (_client, value) => calls.push(["rosters", value]) },
     "@/bot/recruiting": { processRecruitingNews: async (_client, value) => calls.push(["recruiting", value]) },
+    "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
     "@/bot/elo": { syncEloRankings: async (_client, value) => {
       calls.push(["elo", value]);
       throw new Error("Elo unavailable");
@@ -83,6 +84,7 @@ test("announcement retries run independently of failed API polls and do not over
     "@/bot/dynastyEarlyAdvance": {},
     "@/bot/rosterAnalysis": {},
     "@/bot/recruiting": {},
+    "@/bot/newsletter": {},
     "@/bot/elo": {},
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {
       deliveryCalls++;
@@ -131,7 +133,9 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => calls.push(["advance"]) },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => calls.push(["rosters"]) },
+    "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
     "@/bot/recruiting": { processRecruitingNews: async () => calls.push(["recruiting"]) },
+    "@/bot/newsletter": { processScheduledNewsletter: async () => calls.push(["newsletter"]) },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/matchups": { generateAndPostMatchups: async () => {
@@ -183,6 +187,7 @@ test("recruiting news hook runs without blocking API poll completion", async () 
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
     "@/bot/recruiting": { processRecruitingNews: async () => { recruitingStarted = true; await blockedRecruiting; } },
+    "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
@@ -208,4 +213,75 @@ test("recruiting news hook runs without blocking API poll completion", async () 
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(pollCount, 2);
   releaseRecruiting();
+});
+
+test("newsletter hook runs non-blocking, is overlap-guarded, and logs errors without breaking the poll", async () => {
+  const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const callbacks = [];
+  const errors = [];
+  let newsletterCalls = 0;
+  let releaseFirst;
+  const firstBlocked = new Promise((resolve) => { releaseFirst = resolve; });
+  let pollCount = 0;
+  const deps = {
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
+    "@/bot/logger": { logBot: () => {}, logError: (...args) => errors.push(args) },
+    "@/bot/memory": { pruneExpiredMemories: async () => {} },
+    "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
+    "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { pollCount++; return { response: {} }; } },
+    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => {} },
+    "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
+    "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
+    "@/bot/recruiting": { processRecruitingNews: async () => {} },
+    "@/bot/newsletter": {
+      processScheduledNewsletter: async () => {
+        newsletterCalls += 1;
+        if (newsletterCalls === 1) {
+          await firstBlocked;
+          throw new Error("boom newsletter");
+        }
+      },
+    },
+    "@/bot/elo": { syncEloRankings: async () => {} },
+    "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
+    "@/bot/time": { MS_PER_MINUTE: 60_000 },
+  };
+  const exports = {};
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
+    console,
+    setInterval: (callback, interval) => {
+      callbacks.push({ callback, interval });
+      return { unref() {} };
+    },
+  })(exports, (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  });
+
+  exports.startScheduler({});
+  const poll = callbacks.find((t) => t.interval === 5 * 60_000).callback;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pollCount, 1);
+  assert.equal(newsletterCalls, 1);
+
+  // Second poll while newsletter is still running: poll succeeds, newsletter is overlap-guarded
+  poll();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pollCount, 2);
+  assert.equal(newsletterCalls, 1);
+
+  // Release first call which throws -> error is logged, guard resets
+  releaseFirst();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(errors.length, 1);
+  assert.match(String(errors[0][0]), /Daily Drive/i);
+
+  // Third poll after error can run newsletter again
+  poll();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(newsletterCalls, 2);
 });

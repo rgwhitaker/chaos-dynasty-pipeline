@@ -7,6 +7,7 @@ import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
 import { processDynastyEarlyAdvance } from "@/bot/dynastyEarlyAdvance";
+import { processScheduledNewsletter } from "@/bot/newsletter";
 import { processRecruitingNews } from "@/bot/recruiting";
 import { processRosterAnalysis } from "@/bot/rosterAnalysis";
 import { syncEloRankings } from "@/bot/elo";
@@ -25,6 +26,7 @@ const globalForScheduler = globalThis as typeof globalThis & {
   weekAnnouncementTimer?: ReturnType<typeof setInterval>;
   weekAnnouncementRunning?: boolean;
   matchupPreviewRunning?: boolean;
+  newsletterRunning?: boolean;
 };
 
 async function runScheduledMatchups(client: Client): Promise<void> {
@@ -40,6 +42,19 @@ async function runScheduledMatchups(client: Client): Promise<void> {
     logError("Failed to process scheduled matchup previews", error);
   } finally {
     globalForScheduler.matchupPreviewRunning = false;
+  }
+}
+
+async function runScheduledNewsletter(
+  client: Client,
+  snapshot: DynastyStatusSnapshot,
+): Promise<void> {
+  if (globalForScheduler.newsletterRunning) return;
+  globalForScheduler.newsletterRunning = true;
+  try {
+    await processScheduledNewsletter(client, snapshot);
+  } finally {
+    globalForScheduler.newsletterRunning = false;
   }
 }
 
@@ -82,6 +97,10 @@ async function pollDynastyApi(client: Client): Promise<void> {
   // Not awaited: a first-time backfill must not hold up week detection.
   void syncEloRankings(client, snapshot).catch((error) =>
     logError("Failed to update Elo rankings from Dynasty API data", error));
+
+  void runScheduledNewsletter(client, snapshot).catch((error) =>
+    logError("Failed to process the weekly Daily Drive edition", error),
+  );
 
   try {
     await processRosterAnalysis(client, snapshot);
