@@ -11,6 +11,7 @@ import {
   type DynastyStatusSnapshot,
 } from "@/bot/dynastyStatus";
 import { getApiPeriodKey } from "@/bot/dynastyWeekSync";
+import { resolveEffectiveDeadline } from "@/bot/effectiveDeadline";
 import { logError, logWarn } from "@/bot/logger";
 import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
 import { getReadyStore } from "@/bot/store/readyStore";
@@ -153,27 +154,28 @@ async function maybeSendDeadlineReminder(
   coaches: readonly CoachReadiness[],
   nowMs: number,
 ): Promise<void> {
-  if (!week.deadline) return;
-  const deadlineMs = Date.parse(week.deadline);
-  if (!Number.isFinite(deadlineMs)) return;
-
+  if (week.overridePaused) return;
   if (coaches.length === 0 || coaches.every((coach) => coach.ready)) {
     return;
   }
 
   const advanceStore = getDynastyAdvanceStore();
-  let effectiveMs = deadlineMs;
-  let effectiveIso = week.deadline;
-  if (week.isGameWeek) {
-    const earlyDeadline = await advanceStore.getDeadline(leagueId, periodKey);
-    if (earlyDeadline) {
-      const earlyMs = Date.parse(earlyDeadline);
-      if (Number.isFinite(earlyMs) && earlyMs < deadlineMs) {
-        effectiveMs = earlyMs;
-        effectiveIso = earlyDeadline;
-      }
-    }
-  }
+  const earlyDeadline =
+    week.isGameWeek && !week.overrideDeadlineSet
+      ? await advanceStore.getDeadline(leagueId, periodKey)
+      : undefined;
+  const effective = resolveEffectiveDeadline({
+    week,
+    earlyDeadline,
+    earlyAnnounced: true,
+  });
+  if (effective.kind !== "deadline") return;
+
+  const effectiveIso = effective.iso;
+  const effectiveMs = Date.parse(effectiveIso);
+  const calendarMs = week.deadline ? Date.parse(week.deadline) : effectiveMs;
+  const deadlineMs = Number.isFinite(calendarMs) ? calendarMs : effectiveMs;
+  if (!Number.isFinite(effectiveMs) || !Number.isFinite(deadlineMs)) return;
 
   const parsedStartedAt = week.advancedAt ? Date.parse(week.advancedAt) : Number.NaN;
   const startedAtMs = Number.isFinite(parsedStartedAt) ? parsedStartedAt : undefined;

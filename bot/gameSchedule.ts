@@ -102,14 +102,17 @@ export function buildGameAwareSummary(
   const readyCount = relevant.filter((entry) => entry.status === "READY").length;
   const totalCount = relevant.length;
   const requiredCount = complete ? totalCount : (config.advanceThreshold ?? totalCount);
-  const earlyAdvanceAt = week.isGameWeek
-    ? earlyAdvanceTime(entries, week.advancedAt, week.gameScheduleUpdatedAt)
-    : undefined;
+  const earlyAdvanceAt =
+    week.isGameWeek && !week.overridePaused && !week.overrideDeadlineSet
+      ? earlyAdvanceTime(entries, week.advancedAt, week.gameScheduleUpdatedAt)
+      : undefined;
   const earlyMs = earlyAdvanceAt ? Date.parse(earlyAdvanceAt) : NaN;
   const deadlineMs = week.deadline ? Date.parse(week.deadline) : NaN;
-  const deadline = earlyAdvanceAt && (!Number.isFinite(deadlineMs) || earlyMs < deadlineMs)
-    ? earlyAdvanceAt
-    : week.deadline;
+  const deadline = week.overridePaused
+    ? undefined
+    : earlyAdvanceAt && (!Number.isFinite(deadlineMs) || earlyMs < deadlineMs)
+      ? earlyAdvanceAt
+      : week.deadline;
   return {
     dynastyId: week.dynastyId,
     weekNumber: week.weekNumber,

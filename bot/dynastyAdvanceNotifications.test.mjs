@@ -112,6 +112,7 @@ const membersMod = loadTs("./dynastyMembers.ts", {
       "@/bot/dynastyWeekSync": {
         getApiPeriodKey: (res) => `${res.league_id}:${res.period.season}:${res.period.id}`,
       },
+      "@/bot/effectiveDeadline": loadTs("./effectiveDeadline.ts", {}),
       "@/bot/logger": {
         logError: (...args) => errors.push(args),
         logWarn: (...args) => warnings.push(args),

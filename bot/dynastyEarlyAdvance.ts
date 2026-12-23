@@ -41,6 +41,7 @@ export async function processDynastyEarlyAdvance(client: Client, snapshot: Dynas
   const { response } = snapshot;
   const periodKey = getApiPeriodKey(response);
   const week = await getReadyStore().getWeekState();
+  if (week.overridePaused || week.overrideDeadlineSet) return;
   if (!week.isGameWeek || week.apiPeriodKey !== periodKey || !week.advancedAt) return;
   const start = Date.parse(week.advancedAt);
   if (!Number.isFinite(start)) {
