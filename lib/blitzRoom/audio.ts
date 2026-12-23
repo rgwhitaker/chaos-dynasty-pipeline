@@ -11,9 +11,9 @@ const execFileAsync = promisify(execFile);
 
 export const MAX_DISCORD_AUDIO_BYTES = 8 * 1024 * 1024;
 export const INTRO_DELAY_MS = 5500;
-export const DEFAULT_SPEAKER_CHANGE_PAUSE_MS = 220;
-export const DEFAULT_SAME_SPEAKER_PAUSE_MS = 120;
-export const DEFAULT_SEGMENT_TRANSITION_PAUSE_MS = 600;
+export const DEFAULT_SPEAKER_CHANGE_PAUSE_MS = 150;
+export const DEFAULT_SAME_SPEAKER_PAUSE_MS = 150;
+export const DEFAULT_SEGMENT_TRANSITION_PAUSE_MS = 400;
 
 export function resolveFfmpegBinaries(): { ffmpegPath: string; ffprobePath: string } {
   return {
@@ -238,9 +238,9 @@ export async function stitchBlitzAudio(
         if (turn.segment && next.segment && turn.segment !== next.segment) {
           pauseMs = DEFAULT_SEGMENT_TRANSITION_PAUSE_MS;
         } else if (turn.speaker !== next.speaker) {
-          pauseMs = turn.pauseAfterMs ?? speakerChangePauseMs;
+          pauseMs = speakerChangePauseMs;
         } else {
-          pauseMs = turn.pauseAfterMs ?? DEFAULT_SAME_SPEAKER_PAUSE_MS;
+          pauseMs = DEFAULT_SAME_SPEAKER_PAUSE_MS;
         }
 
         const silencePath = join(tempDir, "pause-" + i + ".wav");

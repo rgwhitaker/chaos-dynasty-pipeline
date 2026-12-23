@@ -1,5 +1,6 @@
 import { normalizeDisallowedDashes } from "@/lib/commentary/validateCopy";
 import { AI_DISCLOSURE_TEXT } from "./disclosure";
+import { stripAllSpeechTags } from "./speechTags";
 import type { BlitzEpisodePacket, BlitzScript, BlitzSpeaker } from "./types";
 
 const SPEAKER_DISPLAY: Record<BlitzSpeaker, string> = {
@@ -18,7 +19,7 @@ export function formatRuntimeLabel(durationSec: number | null | undefined): stri
 
 export function formatTranscriptText(script: BlitzScript): string {
   return script.turns
-    .map((turn) => "**" + SPEAKER_DISPLAY[turn.speaker] + ":** " + normalizeDisallowedDashes(turn.text))
+    .map((turn) => "**" + SPEAKER_DISPLAY[turn.speaker] + ":** " + normalizeDisallowedDashes(stripAllSpeechTags(turn.text)))
     .join("\n\n");
 }
 

@@ -141,6 +141,8 @@ const RAW_ANTI_SLOP_PHRASES = [
   "let's dive in",
   "dive into",
   "welcome back folks",
+  "welcome back to another exciting episode",
+  "another exciting episode",
   "it's worth noting",
   "without further ado",
   "strap in",
