@@ -82,6 +82,21 @@ export function getStatusChannelId(): string | undefined {
 }
 
 /**
+ * The Discord channel used for weekly matchup previews. Falls back to the
+ * public announcement channel, never the persistent status dashboard.
+ */
+export function getMatchupChannelId(): string | undefined {
+  return process.env.MATCHUP_CHANNEL_ID?.trim()
+    || getAnnounceChannelId()
+    || undefined;
+}
+
+/** Whether the scheduler should automatically post weekly matchup previews. */
+export function areMatchupPreviewsEnabled(): boolean {
+  return process.env.MATCHUP_PREVIEW_ENABLED?.trim().toLowerCase() === "true";
+}
+
+/**
  * The Discord channel id where API-detected week changes are announced. It does
  * not fall back to the status channel, keeping mass-tag announcements separate
  * from the persistent dashboard.

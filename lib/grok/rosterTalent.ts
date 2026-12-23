@@ -17,6 +17,6 @@ export async function generateRosterTalentImage(
     "Dress a faceless helmeted player in each team's traditional colors.",
     "Use only the title, rank numbers, and team names as text, spelled exactly as given.",
     "No other words, statistics, official logos, or real people.",
-  ].join("\n"));
-  return sharp(image).jpeg({ quality: 88 }).toBuffer();
+  ].join("\n"), "16:9");
+  return sharp(image.buffer).jpeg({ quality: 88 }).toBuffer();
 }

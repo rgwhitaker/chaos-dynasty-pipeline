@@ -3,6 +3,7 @@ import { deleteTeamCommand } from "@/bot/commands/deleteTeam";
 import { editTeamCommand } from "@/bot/commands/editTeam";
 import { forgetMeCommand, resetMemoryCommand } from "@/bot/commands/memory";
 import { importFromOnedriveCommand } from "@/bot/commands/importFromOnedrive";
+import { matchupsCommand } from "@/bot/commands/matchups";
 import { newspaperCommand } from "@/bot/commands/newspaper";
 import { pingCommand } from "@/bot/commands/ping";
 import { processScreenshotCommand } from "@/bot/commands/processScreenshot";
@@ -17,6 +18,7 @@ export { handleDynastyStatusButton } from "@/bot/dynastyStatus";
 
 export const commands: BotCommand[] = [
   statusCommand,
+  matchupsCommand,
   newspaperCommand,
   registerCommand,
   editTeamCommand,

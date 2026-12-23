@@ -305,11 +305,17 @@ test("Grok Imagine requests go to the configured host and decode the image", asy
   t.after(() => { process.env = saved; });
   process.env.XAI_API_KEY = "test-key";
   process.env.XAI_API_BASE_URL = "https://grok.example/v1/chat/completions";
+  delete process.env.XAI_IMAGE_API_URL;
   const fetchMock = t.mock.method(globalThis, "fetch", async () =>
     Response.json({ data: [{ b64_json: Buffer.from("image").toString("base64") }] }));
   const { generateImage } = createLoader({})("@/lib/grok/client");
-  assert.equal((await generateImage("prompt")).toString(), "image");
+  assert.equal((await generateImage("prompt", "16:9")).buffer.toString(), "image");
   assert.equal(String(fetchMock.mock.calls[0].arguments[0]), "https://grok.example/v1/images/generations");
+  assert.equal(JSON.parse(fetchMock.mock.calls[0].arguments[1].body).aspect_ratio, "16:9");
+  process.env.XAI_IMAGE_API_URL = "https://images.example/v1/images/generations";
+  const explicitClient = createLoader({})("@/lib/grok/client");
+  await explicitClient.generateImage("prompt");
+  assert.equal(String(fetchMock.mock.calls[1].arguments[0]), process.env.XAI_IMAGE_API_URL);
   fetchMock.mock.mockImplementation(async () => new Response("no", { status: 500 }));
   await assert.rejects(generateImage("prompt"), /Grok image API error \(500/);
 });

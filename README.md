@@ -90,6 +90,7 @@ The core weekly coordination flow lives in `bot/`:
 
 - `bot/commands/` – slash commands built with `SlashCommandBuilder`:
   - `/status` – show a card-style image of the current Dynasty API members and their readiness, with refresh and page controls.
+  - `/matchups [week] [force]` – post user-vs-user weekly matchup previews, records, rankings, team ratings, key roster stars, projected scores, win probabilities, and Grok Imagine hype posters. Available to every member.
   - `/newspaper [week]` – manually (re)generate and post the Weekly Newspaper. Restricted to commissioners. Defaults to the most recently completed week; pass `week` to target the current or any specific week.
   - `/register <user> <member>` – link a Discord user to a Dynasty API member. Restricted to commissioners; autocomplete searches the current API members.
   - `/edit-team <team> [name] [abbreviation]` – rename a team and/or change its abbreviation. Restricted to commissioners. The `team` option has autocomplete; provide at least one of `name`/`abbreviation`.
@@ -122,10 +123,13 @@ The core weekly coordination flow lives in `bot/`:
 | `DISCORD_TEAM_LINKS` | Legacy JSON team links used by the in-memory team-store fallback | none |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (web app) | none |
 | `XAI_API_KEY` | xAI Grok API key (required for bot chat and newspapers) | none |
-| `XAI_MODEL_IMAGE` | Grok Imagine model for roster talent visuals | `grok-imagine-image-2.0` |
+| `XAI_MODEL_IMAGE` | Grok Imagine model for matchup and roster talent visuals | `grok-imagine-image` |
+| `XAI_IMAGE_API_URL` | Grok Imagine image generations endpoint; overrides the endpoint derived from `XAI_API_BASE_URL` | `https://api.x.ai/v1/images/generations` |
 | `NEWSPAPER_CHANNEL_ID` | Discord channel id the Weekly Newspaper is posted to | none |
 | `NEWSPAPER_IMAGE_URL` | Optional image shown as the newspaper embed thumbnail | none |
 | `STATUS_CHANNEL_ID` | Channel for the persistent status dashboard | none |
+| `MATCHUP_CHANNEL_ID` | Main Discord channel for weekly matchup previews | Falls back to `ANNOUNCE_CHANNEL_ID`, never `STATUS_CHANNEL_ID` |
+| `MATCHUP_PREVIEW_ENABLED` | Set `true` to automatically post previews when the Dynasty API week advances | `false` |
 | `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log chat from approved memory channels (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
 | `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, legacy roast, logged-chat, reported-score, and coach-history context with each other | none |
 | `ANNOUNCE_CHANNEL_ID` | Channel for public API-detected week announcements | none; missing configuration counts as a delivery failure |
@@ -236,6 +240,33 @@ Set `ANNOUNCE_CHANNEL_ID`, `DISCORD_GUILD_ID`, and
 The dashboard refreshes on startup, after member registration changes, and every
 five minutes. If the API is unavailable, the bot logs the error; it never
 replaces API data with self-reported readiness.
+
+### Weekly Matchup Previews
+
+`/matchups [week] [force]` posts one preview per upcoming user-vs-user game.
+Any member may request the normal preview; `force:true` reposts are limited to
+commissioners or members with Manage Server permission.
+The optional `week` is the displayed week number (for example, `0` for Week 0);
+when omitted, previews use the current Dynasty API period.
+The preview includes team records, polls, overall/offense/defense ratings,
+points-per-game, recent form, key roster players and abilities, historical
+head-to-head results when available, a simple projected score, and win
+probability. Set `MATCHUP_CHANNEL_ID` for a dedicated channel; otherwise previews
+fall back to `ANNOUNCE_CHANNEL_ID`, never the persistent dashboard channel.
+Set `MATCHUP_CHANNEL_ID` explicitly if the main chat differs from announcements.
+Posters use `grok-imagine-image`; the retired `grok-2-image-1212` setting is
+upgraded with a warning. Failed image generation does not post a text-only preview
+or mark it delivered, so it can be retried. After correcting the deployment
+configuration, a commissioner can use `/matchups force:true` to repost an
+already-recorded text-only preview with its poster (the old message is not deleted).
+Set `MATCHUP_PREVIEW_ENABLED=true` to post
+automatically after the Dynasty API detects a week advance.
+
+The formula is deliberately documented in each embed:
+`P(home)=1/(1+10^(-overall differential/400))`. The projected score combines
+overall rating differential, the teams' offense/defense ratings, and PPG. It is
+a lightweight projection, not a simulated game. Grok Imagine poster prompts use
+only verified team, player, record, and ranking data returned by the Dynasty API.
 
 **Chat with the bot**
 
