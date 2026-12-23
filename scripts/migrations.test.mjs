@@ -376,3 +376,24 @@ test("20261223000013_coach_preferred_display_name.sql is additive, idempotent, s
   assert.match(backfillText, /and l\.display_name is null/i);
   assert.doesNotMatch(backfillText, /'JPATT'/i);
 });
+
+test("20261223000016_discord_feedback_intake.sql creates dynasty_feedback_intake with checks, unique guard, indexes, and RLS", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261223000016_discord_feedback_intake.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(sqlText, /create table if not exists public\.dynasty_feedback_intake/i);
+  assert.match(sqlText, /discord_message_id text not null unique/i);
+  assert.match(sqlText, /check \(kind in \('suggestion', 'bug'\)\)/i);
+  assert.match(sqlText, /'auto_implement_commissioner', 'auto_implement_bug', 'queue_for_rob_approval'/i);
+  assert.match(sqlText, /constraint dynasty_feedback_intake_tier_consistency check/i);
+  assert.match(sqlText, /create index if not exists dynasty_feedback_intake_status_created_idx/i);
+  assert.match(sqlText, /create index if not exists dynasty_feedback_intake_author_created_idx/i);
+  assert.match(sqlText, /alter table public\.dynasty_feedback_intake enable row level security/i);
+  assert.match(sqlText, /revoke all on table public\.dynasty_feedback_intake from anon, authenticated/i);
+  assert.match(sqlText, /grant select, insert, update, delete on public\.dynasty_feedback_intake to service_role/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(schemaText, /create table if not exists public\.dynasty_feedback_intake/i);
+});

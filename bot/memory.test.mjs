@@ -151,6 +151,7 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
       }),
     },
     "@/bot/logger": { logError: (...args) => { throw new Error(args.join(" ")); } },
+    "@/bot/feedbackIntake": { handleFeedbackIntake: async () => false },
     "@/bot/memory": memory,
     "@/bot/coachRegistration": {
       handleCoachNameMessage: async (_message, text) => text === "confirm my coach name",
