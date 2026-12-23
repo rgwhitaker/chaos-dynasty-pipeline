@@ -99,6 +99,7 @@ test("stopScheduler and stopOnedriveMonitor clear their intervals when stopDisco
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
     "@/bot/recruiting": { processRecruitingNews: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
+    "@/bot/records": { processLeagueRecordBook: async () => ({ skipped: true, candidatesEvaluated: 0, recordsUpserted: 0, eventsRecorded: 0, alertsPosted: 0 }) },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
   };

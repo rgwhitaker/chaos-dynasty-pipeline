@@ -820,6 +820,7 @@ test("handleBotMention ignores DMs, bypasses Grok & 1800-char cap for intake, an
     "@/bot/pvpLedger": { handlePvpLedgerRequest: async () => undefined, summarizePvpScores: () => "" },
     "@/bot/pvpScores": { handleScoreMessage: async () => false, loadAllPvpScores: async () => [] },
     "@/bot/newsletterChat": { handleNewsletterRequest: async () => false },
+    "@/bot/recordBookChat": { handleRecordBookRequest: async () => undefined },
     "@/bot/recruitingChat": { handleRecruitingRequest: async () => false },
     "@/bot/rosterTalentChat": { handleRosterTalentRequest: async () => false, sendRosterTalentVisual: async () => {} },
     "@/bot/store/readyStore": { getReadyStore: () => ({ listTeams: async () => [] }) },
