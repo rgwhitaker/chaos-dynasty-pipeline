@@ -44,6 +44,33 @@ function loadPosterModule(textRuns = []) {
       },
     };
     if (name === "sharp") return sharp;
+    if (name === "./teamLogos") {
+      const logosSource = readFileSync(new URL("./teamLogos.ts", import.meta.url), "utf8");
+      const logosCompiled = ts.transpileModule(logosSource, {
+        compilerOptions: {
+          module: ts.ModuleKind.CommonJS,
+          target: ts.ScriptTarget.ES2020,
+          esModuleInterop: true,
+        },
+      }).outputText;
+      const logosExports = {};
+      const manifestJson = JSON.parse(
+        readFileSync(new URL("./teamLogoManifest.json", import.meta.url), "utf8"),
+      );
+      vm.runInNewContext(`(function(exports, require) {${logosCompiled}\n})`, {
+        Buffer,
+        console,
+        process,
+      })(logosExports, (dep) => {
+        if (dep === "node:fs/promises") return require(dep);
+        if (dep === "node:path") return path;
+        if (dep === "./teamLogoManifest.json") return manifestJson;
+        if (dep === "./teamLogoData.json") return JSON.parse(readFileSync(new URL("./teamLogoData.json", import.meta.url), "utf8"));
+        if (dep === "@/bot/logger") return { logWarn: () => {} };
+        throw new Error(`Unexpected teamLogos dependency: ${dep}`);
+      });
+      return logosExports;
+    }
     throw new Error(`Unexpected dependency: ${name}`);
   });
   return exports;
@@ -162,4 +189,74 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   });
   const fullRosterMetadata = await sharp(fullRoster).metadata();
   assert.ok(fullRosterMetadata.height <= 770, "seven members fit in a compact one-page poster");
+});
+
+test("status poster composites logos for all FBS teams including aliases and converted PNGs", async () => {
+  const textRuns = [];
+  const poster = loadPosterModule(textRuns);
+  const makeMember = (teamName, userName) => ({
+    teamName,
+    userName,
+    role: "User",
+    ready: true,
+    declaredReady: false,
+    gameResult: "",
+    opponent: "Bye",
+    recruitingHours: 0,
+    autoPilot: "Off",
+  });
+  const baseInput = {
+    leagueId: 582658,
+    periodDisplayName: "Preseason",
+    season: 2027,
+    dataVersion: 1,
+    pulledAt: "2026-12-22T18:27:00.000Z",
+    firstSeenAt: "2026-12-22T17:22:00.000Z",
+    lastSeenAt: "2026-12-22T18:27:00.000Z",
+    deadline: "2026-12-24T18:27:00.000Z",
+  };
+  const teams = [
+    "Ohio State",
+    "Miami",
+    "Clemson",
+    "Alabama",
+    "North Dakota State",
+    "Sacramento State",
+  ];
+  const knownImage = await poster.renderDynastyStatusPoster({
+    ...baseInput,
+    members: teams.map((team, idx) => makeMember(team, `Coach${idx + 1}`)),
+  });
+
+  // None of the 6 teams should render the 3-letter initials fallback badge.
+  for (const team of teams) {
+    assert.equal(
+      textRuns.includes(team.slice(0, 3).toUpperCase()),
+      false,
+      `${team} should render its logo, not initials badge`,
+    );
+  }
+
+  // Compare against a poster with an unknown team that falls back to the initials badge.
+  const unknownRuns = [];
+  const unknownPoster = loadPosterModule(unknownRuns);
+  const unknownImage = await unknownPoster.renderDynastyStatusPoster({
+    ...baseInput,
+    members: [makeMember("Unknown U", "CoachX")],
+  });
+  assert.equal(unknownRuns.includes("UNK"), true, "unknown team falls back to initials badge");
+
+  // Verify the first card's logo box (x=36..96, y=200..260) does not use the #26313d badge fill.
+  const { data: knownPixels, info } = await sharp(knownImage).raw().toBuffer({ resolveWithObject: true });
+  let badgeBgPixels = 0;
+  for (let y = 200; y < 260; y += 1) {
+    for (let x = 36; x < 96; x += 1) {
+      const offset = (y * info.width + x) * info.channels;
+      if (knownPixels[offset] === 0x26 && knownPixels[offset + 1] === 0x31 && knownPixels[offset + 2] === 0x3d) {
+        badgeBgPixels += 1;
+      }
+    }
+  }
+  assert.equal(badgeBgPixels, 0, "Ohio State logo box should not contain initials badge background");
+  assert.notDeepEqual(knownImage, unknownImage);
 });

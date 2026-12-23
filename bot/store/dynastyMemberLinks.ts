@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { toMemberUserId } from "@/bot/store/memberUserId";
 import {
   getSupabaseServiceClient,
   hasSupabaseServiceCredentials,
@@ -21,7 +22,7 @@ interface DynastyMemberLinkStore {
 interface DynastyMemberLinkRow {
   discord_user_id: string;
   league_id: number;
-  member_user_id: number;
+  member_user_id: number | string;
   team_key: number;
 }
 
@@ -32,7 +33,7 @@ function mapLink(row: DynastyMemberLinkRow): DynastyMemberLink {
   return {
     discordUserId: row.discord_user_id,
     leagueId: row.league_id,
-    memberUserId: row.member_user_id,
+    memberUserId: toMemberUserId(row.member_user_id),
     teamKey: row.team_key,
   };
 }
