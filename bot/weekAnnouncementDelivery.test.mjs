@@ -27,6 +27,7 @@ function setup() {
   });
   const { InMemoryDynastyAdvanceStore } = load("./store/dynastyAdvanceStore.ts", {
     "@/lib/supabase/service": {},
+    "@/bot/store/memberUserId": load("./store/memberUserId.ts", {}),
   });
   const store = new InMemoryWeekAnnouncementStore();
   const advanceStore = new InMemoryDynastyAdvanceStore();

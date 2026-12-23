@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as fontkit from "fontkit";
 import type { Font } from "fontkit";
 import sharp from "sharp";
+import { loadTeamLogo } from "./teamLogos";
 
 const POSTER_WIDTH = 1000;
 const HEADER_HEIGHT = 175;
@@ -13,15 +13,6 @@ const CARD_GAP = 12;
 const COLUMN_GAP = 16;
 const PAGE_PADDING = 20;
 const LOGO_SIZE = 60;
-const TEAM_LOGO_FILES: Record<string, string> = {
-  florida: "florida-100.webp",
-  georgia: "georgia-100.webp",
-  iowa: "iowa-100.webp",
-  oregon: "oregon-100.webp",
-  rutgers: "rutgers-100.webp",
-  stanford: "stanford-100.webp",
-  usc: "usc-100.webp",
-};
 
 export interface DynastyStatusPosterMember {
   teamName: string;
@@ -47,7 +38,6 @@ export interface DynastyStatusPosterInput {
   members: DynastyStatusPosterMember[];
 }
 
-const logoBufferCache = new Map<string, Promise<Buffer>>();
 const ROBOTO_FONT_DIRECTORY = join(
   process.cwd(),
   "node_modules",
@@ -66,35 +56,6 @@ function openPosterFont(fileName: string): Font {
 
 const REGULAR_FONT = openPosterFont("roboto-latin-400-normal.woff");
 const BOLD_FONT = openPosterFont("roboto-latin-700-normal.woff");
-
-function normalizedName(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function logoFileForTeam(teamName: string): string | undefined {
-  const name = normalizedName(teamName);
-  const matches = Object.keys(TEAM_LOGO_FILES).filter(
-    (team) => name === team || name.startsWith(team),
-  );
-  return matches.length === 1 ? TEAM_LOGO_FILES[matches[0]] : undefined;
-}
-
-async function getTeamLogoBuffer(teamName: string): Promise<Buffer | undefined> {
-  const fileName = logoFileForTeam(teamName);
-  if (!fileName) {
-    return undefined;
-  }
-
-  let logoBuffer = logoBufferCache.get(fileName);
-  if (!logoBuffer) {
-    logoBuffer = readFile(
-      join(process.cwd(), "public", "team-logos", fileName),
-    );
-    logoBufferCache.set(fileName, logoBuffer);
-  }
-
-  return logoBuffer;
-}
 
 function cleanText(value: string, limit: number): string {
   const compact = value.replace(/\s+/g, " ").trim();
@@ -251,7 +212,7 @@ export async function renderDynastyStatusPoster(
     330,
     HEADER_HEIGHT + 16 + rows * (CARD_HEIGHT + CARD_GAP) - CARD_GAP + PAGE_PADDING,
   );
-  const logos = await Promise.all(input.members.map((member) => getTeamLogoBuffer(member.teamName)));
+  const logos = await Promise.all(input.members.map((member) => loadTeamLogo(member.teamName)));
   const pulledAt = formatEasternTime(input.pulledAt);
   const observedRange = `${formatEasternTime(input.firstSeenAt)} to ${formatEasternTime(input.lastSeenAt)}`;
   const header = [
