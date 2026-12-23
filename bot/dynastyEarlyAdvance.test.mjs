@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo = 25, newDeadline = false, syncStatus = "ok", syncKind = "light", scheduleVersion = 7 } = {}) {
+function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo = 25, newDeadline = false, syncStatus = "ok", syncKind = "light", scheduleVersion = 7, allReadyHoursAgo } = {}) {
   const now = Date.now();
   const deadline = new Date(now - 60 * 60 * 1000).toISOString();
   const response = {
@@ -25,6 +25,11 @@ function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo
     }],
   };
   const notices = new Map();
+  const sentAtMap = new Map();
+  if (allReadyHoursAgo !== undefined) {
+    notices.set("all-ready", "sent");
+    sentAtMap.set("all-ready", new Date(now - allReadyHoursAgo * 60 * 60 * 1000).toISOString());
+  }
   const sent = [];
   const proposedDeadlines = [];
   const store = {
@@ -37,9 +42,10 @@ function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo
       notices.set(key, "claimed");
       return true;
     },
-    completeNotification: async (_league, _period, key) => notices.set(key, "sent"),
-    releaseNotification: async (_league, _period, key) => notices.delete(key),
+    completeNotification: async (_league, _period, key) => { notices.set(key, "sent"); sentAtMap.set(key, new Date(now).toISOString()); },
+    releaseNotification: async (_league, _period, key) => { notices.delete(key); sentAtMap.delete(key); },
     notificationSent: async (_league, _period, key) => notices.get(key) === "sent",
+    getNotificationSentAt: async (_league, _period, key) => sentAtMap.get(key),
   };
   const api = {
     getLeague: async () => ({
@@ -188,4 +194,25 @@ test("does not DM before a post-deadline sync, or announce for unplayed or chang
     await example.module.processDynastyEarlyAdvance(example.client, example.snapshot);
     assert.equal(example.sent.filter((item) => item.dm).length, 0);
   }
+});
+
+test("early-advance announcement is silent (no role mention, no @everyone, allowedMentions.parse = [])", async () => {
+  const { module, snapshot, client, sent } = setup();
+  await module.processDynastyEarlyAdvance(client, snapshot);
+  const ann = sent.find((item) => item.announcement)?.announcement;
+  assert.ok(ann);
+  assert.doesNotMatch(ann.content, /<@&|@everyone/);
+  assert.match(ann.content, /^All member games are complete\. The new advance deadline is /);
+  assert.deepEqual(JSON.parse(JSON.stringify(ann.allowedMentions)), { parse: [] });
+});
+
+test("deduplicates Commissioner DM against all-ready within 6h, then allows follow-up after >= 6h", async () => {
+  const recent = setup({ allReadyHoursAgo: 2 });
+  await recent.module.processDynastyEarlyAdvance(recent.client, recent.snapshot);
+  assert.equal(recent.sent.filter((item) => item.announcement).length, 1);
+  assert.equal(recent.sent.filter((item) => item.dm).length, 0);
+
+  const stale = setup({ allReadyHoursAgo: 6.5 });
+  await stale.module.processDynastyEarlyAdvance(stale.client, stale.snapshot);
+  assert.equal(stale.sent.filter((item) => item.dm).length, 2);
 });

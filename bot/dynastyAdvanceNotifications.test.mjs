@@ -443,3 +443,86 @@ test("18. Keys never collide with announcement or dm:* rows", async () => {
   assert.equal(x.sent.length, 1);
   assert.equal(await x.store.notificationSent(123, x.periodKey, "all-ready"), true);
 });
+
+test("19. Reminder copy directs coaches to Declare Ready on the #lobby week-advance post (not status dashboard)", async () => {
+  const x = setup({
+    members: [
+      { user_id: 1, user_name: "CoachA", team_name: "Ohio State", ready_to_advance: false },
+    ],
+    links: [{ discordUserId: "discord-1", leagueId: 123, memberUserId: 1, teamKey: 10 }],
+    weekState: {
+      weekNumber: 5,
+      weekName: "Week 4",
+      isGameWeek: true,
+      apiPeriodKey: "123:2027:8",
+      advancedAt: "2026-12-20T00:00:00.000Z",
+      deadline: "2026-12-22T00:00:00.000Z",
+    },
+  });
+  await x.mod.processDynastyAdvanceNotifications({}, x.snapshot, { now: new Date("2026-12-21T15:00:00.000Z") });
+  assert.equal(x.sent.length, 1);
+  assert.match(x.sent[0].content, /Declare Ready.*#lobby week-advance post/);
+  assert.doesNotMatch(x.sent[0].content, /status dashboard/i);
+
+  await x.mod.processDynastyAdvanceNotifications({}, x.snapshot, { now: new Date("2026-12-22T01:00:00.000Z") });
+  assert.equal(x.sent.length, 2);
+  assert.match(x.sent[1].content, /Declare Ready.*#lobby week-advance post/);
+  assert.doesNotMatch(x.sent[1].content, /status dashboard/i);
+});
+
+test("20. Anti-spam 1-hour spacing guard defers warning/overdue pings right after week-advance or early-advance posts", async () => {
+  // Case 1: within 1h of week-advance post (advancedAt)
+  const nearAdvance = setup({
+    members: [
+      { user_id: 1, user_name: "CoachA", team_name: "Ohio State", ready_to_advance: false },
+    ],
+    links: [{ discordUserId: "discord-1", leagueId: 123, memberUserId: 1, teamKey: 10 }],
+    weekState: {
+      weekNumber: 5,
+      weekName: "Week 4",
+      isGameWeek: false,
+      apiPeriodKey: "123:2027:8",
+      advancedAt: "2026-12-20T00:00:00.000Z",
+      deadline: "2026-12-20T04:00:00.000Z", // 4h week (already in 6h warning window)
+    },
+  });
+  // 30 minutes after week advance -> suppressed
+  await nearAdvance.mod.processDynastyAdvanceNotifications({}, nearAdvance.snapshot, { now: new Date("2026-12-20T00:30:00.000Z") });
+  assert.equal(nearAdvance.sent.length, 0);
+  // 65 minutes after week advance -> fires cleanly
+  await nearAdvance.mod.processDynastyAdvanceNotifications({}, nearAdvance.snapshot, { now: new Date("2026-12-20T01:05:00.000Z") });
+  assert.equal(nearAdvance.sent.length, 1);
+
+  // Case 2: within 1h of early-advance announcement
+  const customStore = {
+    listDeclarations: async () => [],
+    getDeadline: async () => "2026-12-21T00:30:00.000Z",
+    getNotificationSentAt: async (_l, _p, key) =>
+      key === "announcement" ? "2026-12-21T00:00:00.000Z" : undefined,
+    claimNotification: async () => true,
+    completeNotification: async () => {},
+    releaseNotification: async () => {},
+    notificationSent: async () => false,
+  };
+  const nearEarly = setup({
+    members: [
+      { user_id: 1, user_name: "CoachA", team_name: "Ohio State", ready_to_advance: false },
+    ],
+    links: [{ discordUserId: "discord-1", leagueId: 123, memberUserId: 1, teamKey: 10 }],
+    weekState: {
+      weekNumber: 5,
+      weekName: "Week 4",
+      isGameWeek: true,
+      apiPeriodKey: "123:2027:8",
+      advancedAt: "2026-12-20T00:00:00.000Z",
+      deadline: "2026-12-22T00:00:00.000Z",
+    },
+    advanceStore: customStore,
+  });
+  // 45 minutes after early-advance announcement (even though 15m past early deadline) -> deferred
+  await nearEarly.mod.processDynastyAdvanceNotifications({}, nearEarly.snapshot, { now: new Date("2026-12-21T00:45:00.000Z") });
+  assert.equal(nearEarly.sent.length, 0);
+  // 65 minutes after early-advance announcement -> fires cleanly
+  await nearEarly.mod.processDynastyAdvanceNotifications({}, nearEarly.snapshot, { now: new Date("2026-12-21T01:05:00.000Z") });
+  assert.equal(nearEarly.sent.length, 1);
+});
