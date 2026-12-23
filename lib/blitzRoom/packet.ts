@@ -15,6 +15,13 @@ import {
 } from "./lines";
 import { emptyBlitzMemory } from "./memory";
 import { selectBlitzMode } from "./mode";
+import {
+  buildPlayerInsights,
+  playerInsightNames,
+  playerInsightNumbers,
+  type PlayerRosterInput,
+  type PlayerStatInput,
+} from "./playerInsights";
 import type {
   BlitzBoardKind,
   BlitzCoachPacket,
@@ -102,6 +109,10 @@ export interface BuildBlitzPacketInput {
   h2h?: BlitzEpisodePacket["h2h"];
   recruitingFacts?: readonly string[];
   memory?: BlitzMemory;
+  /** Dynasty API roster rows (ratings and speed). Optional; omitted from packet when absent. */
+  playerRosters?: readonly PlayerRosterInput[] | null;
+  /** Dynasty API season player stat rows. Used only outside preseason modes. */
+  playerStats?: readonly PlayerStatInput[] | null;
 }
 
 function isHumanMember(member: PacketMemberInput): boolean {
@@ -552,6 +563,16 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
     memory: input.memory ?? emptyBlitzMemory(),
   };
 
+  const players = buildPlayerInsights({
+    teams: coaches.map((c) => ({ coach: c.name, team: c.team, teamId: c.teamId })),
+    roster: input.playerRosters,
+    stats: input.playerStats,
+    upcomingPvp,
+    includeUsage: mode !== "preseason" && mode !== "preseason_pilot",
+  });
+  if (players) basePacket.players = players;
+  const playerNumbers = playerInsightNumbers(players);
+
   const allowedNames = Array.from(
     new Set([
       ...coaches.map((c) => c.name),
@@ -559,12 +580,13 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
       ...completedGames.flatMap((g) => [g.homeTeam, g.awayTeam]),
       ...upcomingPvp.flatMap((l) => [l.homeTeamName, l.awayTeamName]),
       ...(cpuSpotlight ? [cpuSpotlight.coachTeamName, cpuSpotlight.cpuTeamName] : []),
+      ...playerInsightNames(players),
     ]),
   ).sort();
 
   return {
     ...basePacket,
-    allowedNumbers: collectAllowedNumbers(basePacket),
+    allowedNumbers: Array.from(new Set([...collectAllowedNumbers(basePacket), ...playerNumbers.map(String)])).sort(),
     allowedNames,
   };
 }
