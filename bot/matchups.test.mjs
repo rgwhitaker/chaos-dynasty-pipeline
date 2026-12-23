@@ -132,7 +132,7 @@ test("poster failure is reported without posting or recording delivery and relea
 
 test("matchups use the explicit main channel or announcements, never the status fallback", () => {
   const env = { MATCHUP_CHANNEL_ID: "main", ANNOUNCE_CHANNEL_ID: "announcements", STATUS_CHANNEL_ID: "dashboard" };
-  const config = load("./config.ts", {}, { process: { env } });
+  const config = load("./config.ts", { "@/lib/elo": load("../lib/elo.ts") }, { process: { env } });
   assert.equal(config.getMatchupChannelId(), "main");
   env.MATCHUP_CHANNEL_ID = " ";
   assert.equal(config.getMatchupChannelId(), "announcements");

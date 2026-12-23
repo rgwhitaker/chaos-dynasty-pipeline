@@ -1,7 +1,9 @@
 import { SlashCommandBuilder } from "discord.js";
 import type { AutocompleteInteraction, ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
+import { parseCoachName } from "@/bot/coachRegistration";
 import { getDynastyMembersResponse } from "@/bot/dynastyStatus";
+import { registerEloCoach } from "@/bot/elo";
 import { getLeagueConfig } from "@/bot/config";
 import { isCommissioner } from "@/bot/permissions";
 import { logError } from "@/bot/logger";
@@ -26,6 +28,18 @@ export const registerCommand: BotCommand = {
         .setDescription("The Dynasty member to link. Start typing to search.")
         .setRequired(true)
         .setAutocomplete(true),
+    )
+    .addStringOption((option) =>
+      option
+        .setName("coach_name")
+        .setDescription("Their in-game coach name. Leave blank to have them confirm it later.")
+        .setRequired(false),
+    )
+    .addBooleanOption((option) =>
+      option
+        .setName("transfer_history")
+        .setDescription("Move this member's past Elo results to this user, to fix an earlier wrong link.")
+        .setRequired(false),
     ),
 
   async execute(interaction: ChatInputCommandInteraction) {
@@ -42,6 +56,16 @@ export const registerCommand: BotCommand = {
     if (!Number.isSafeInteger(memberUserId) || memberUserId <= 0) {
       await interaction.reply({
         content: "Choose a Dynasty member from the autocomplete list.",
+        ephemeral: true,
+      });
+      return;
+    }
+
+    const coachNameInput = interaction.options.getString("coach_name");
+    const coachName = coachNameInput ? parseCoachName(coachNameInput) : undefined;
+    if (coachNameInput && !coachName) {
+      await interaction.reply({
+        content: "That coach name isn't valid. Use up to 40 letters, numbers, and basic punctuation.",
         ephemeral: true,
       });
       return;
@@ -69,13 +93,35 @@ export const registerCommand: BotCommand = {
       });
       await updateStatusDashboard(interaction.client);
 
+      let coachNote: string;
+      try {
+        const { result, coach } = await registerEloCoach({
+          leagueId: response.league_id,
+          discordUserId: targetUser.id,
+          coachName,
+          confirm: coachName !== undefined,
+          members: response.data,
+          ...(interaction.options.getBoolean("transfer_history")
+            ? { transferFromMemberId: member.user_id } : {}),
+        });
+        coachNote = result === "taken"
+          ? "That coach name belongs to another registered member, so it was not saved."
+          : coach?.confirmed
+            ? `In-game coach name: **${coach.coachName}**.`
+            : `Coach name assumed to be **${coach?.coachName ?? member.user_name}**. ` +
+              "They can mention me with `my coach name is …` or `confirm my coach name`.";
+      } catch (error) {
+        logError("Failed to update the Elo coach mapping", error);
+        coachNote = "The link was saved, but the coach name could not be updated. Run `/register` again shortly.";
+      }
+
       const moved = previous && previous.discordUserId !== targetUser.id
         ? ` (previously linked to <@${previous.discordUserId}>)`
         : "";
       await interaction.editReply({
         content:
           `Linked ${targetUser} to **${member.team_name} — ${member.user_name}** ` +
-          `(member ID ${member.user_id}).${moved}`,
+          `(member ID ${member.user_id}).${moved}\n${coachNote}`,
         allowedMentions: { parse: [] },
       });
     } catch (error) {

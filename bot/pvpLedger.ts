@@ -7,6 +7,8 @@ import type { PvpScore } from "@/bot/store/pvpScoreStore";
 import { LEAGUE_OWNERS, messageMentionsName } from "@/lib/grok/roasts";
 
 function ledgerRequest(text: string): "table" | "coaches" | "teams" | "head-to-head" | undefined {
+  // Elo and prediction questions need the rankings only the chat context has.
+  if (/\b(?:elo|power\s+rank(?:ings?|ed|s)?|favou?red|favou?rites?|odds|win\s+probabilit(?:y|ies))\b/i.test(text)) return undefined;
   if (/\b(?:averages?|avg|mean|median|differentials?|margins?|points?|scoring|trends?|analy[sz]e|analysis|compare|comparison)\b/i.test(text) ||
     /\b(?:(?:19|20|21)\d{2}|2200)\b/.test(text) ||
     /\b\d{1,3}\s*(?:to|[-–:])\s*\d{1,3}\b/i.test(text) ||

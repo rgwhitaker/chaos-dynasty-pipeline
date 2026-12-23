@@ -8,6 +8,7 @@ import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
 import { processDynastyEarlyAdvance } from "@/bot/dynastyEarlyAdvance";
 import { processRosterAnalysis } from "@/bot/rosterAnalysis";
+import { syncEloRankings } from "@/bot/elo";
 import { processWeekAnnouncements } from "@/bot/weekAnnouncementDelivery";
 import { MS_PER_MINUTE } from "@/bot/time";
 
@@ -77,6 +78,9 @@ async function pollDynastyApi(client: Client): Promise<void> {
     logError("Failed to process the Dynasty early-advance deadline", error);
   }
   await updateStatusDashboard(client, snapshot);
+  // Not awaited: a first-time backfill must not hold up week detection.
+  void syncEloRankings(client, snapshot).catch((error) =>
+    logError("Failed to update Elo rankings from Dynasty API data", error));
 
   try {
     await processRosterAnalysis(client, snapshot);

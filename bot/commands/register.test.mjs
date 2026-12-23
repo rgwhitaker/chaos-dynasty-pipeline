@@ -5,13 +5,13 @@ import vm from "node:vm";
 import ts from "typescript";
 import * as discord from "discord.js";
 
-function loadRegisterCommand(response, savedLinks = []) {
+function loadRegisterCommand(response, savedLinks = [], registerEloCoach = undefined) {
   const source = readFileSync(new URL("./register.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
   const exports = {};
-  const calls = { links: [], dashboardUpdates: 0 };
+  const calls = { links: [], elo: [], dashboardUpdates: 0 };
   const store = {
     findByMember: async (leagueId, memberUserId) =>
       savedLinks.find((link) => link.leagueId === leagueId && link.memberUserId === memberUserId),
@@ -24,6 +24,13 @@ function loadRegisterCommand(response, savedLinks = []) {
       return { getDynastyMembersResponse: async () => response };
     }
     if (name === "@/bot/config") return { getLeagueConfig: () => ({}) };
+    if (name === "@/bot/coachRegistration") return { parseCoachName: (value) => value };
+    if (name === "@/bot/elo") {
+      return { registerEloCoach: registerEloCoach ?? (async (options) => {
+        calls.elo.push(options);
+        return { result: "saved", coach: { coachName: options.coachName, confirmed: options.confirm } };
+      }) };
+    }
     if (name === "@/bot/permissions") return { isCommissioner: () => true };
     if (name === "@/bot/logger") return { logError: () => {} };
     if (name === "@/bot/statusDashboard") {
@@ -51,7 +58,8 @@ test("register links the selected current API member to the Discord user", async
   const interaction = {
     options: {
       getUser: () => ({ id: "discord-1", toString: () => "<@discord-1>" }),
-      getString: () => "2001",
+      getString: (name) => name === "member" ? "2001" : "Smith",
+      getBoolean: () => null,
     },
     deferReply: async () => {},
     editReply: async (reply) => replies.push(reply),
@@ -68,6 +76,27 @@ test("register links the selected current API member to the Discord user", async
   }]);
   assert.equal(calls.dashboardUpdates, 1);
   assert.match(replies[0].content, /Team One — Coach One/);
+  assert.match(replies[0].content, /In-game coach name: \*\*Smith\*\*/);
+  assert.equal(calls.elo[0].discordUserId, "discord-1");
+  assert.equal(calls.elo[0].coachName, "Smith");
+  assert.equal(calls.elo[0].transferFromMemberId, undefined);
+});
+
+test("register keeps the member link when the Elo mapping fails", async () => {
+  const { command, calls } = loadRegisterCommand(response, [], async () => { throw new Error("offline"); });
+  const replies = [];
+  await command.execute({
+    options: {
+      getUser: () => ({ id: "discord-1", toString: () => "<@discord-1>" }),
+      getString: (name) => name === "member" ? "2001" : null,
+      getBoolean: () => null,
+    },
+    deferReply: async () => {},
+    editReply: async (reply) => replies.push(reply),
+    client: {},
+  });
+  assert.equal(calls.links.length, 1);
+  assert.match(replies[0].content, /The link was saved, but the coach name could not be updated/);
 });
 
 test("register autocomplete searches API team names and user names", async () => {

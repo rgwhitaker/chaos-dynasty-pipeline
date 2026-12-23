@@ -129,6 +129,7 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
     "@/bot/dynastyStatus": {
       getDynastyStatusSnapshot: async () => ({
         response: {
+          league_id: 7,
           period: { season_text: "2027 Wk 5" },
           data: [{
             user_id: 2001,
@@ -151,6 +152,13 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
     },
     "@/bot/logger": { logError: (...args) => { throw new Error(args.join(" ")); } },
     "@/bot/memory": memory,
+    "@/bot/coachRegistration": {
+      handleCoachNameMessage: async (_message, text) => text === "confirm my coach name",
+    },
+    "@/bot/elo": {
+      getEloRankings: async (leagueId) => ({ leagueId }),
+      formatEloContext: ({ leagueId }, teams) => `Elo league ${leagueId}: ${teams.size} team`,
+    },
     "@/bot/coachHistory": {
       handleCoachHistoryMessage: async () => false,
       loadCoachSeasons: async (_guild, channel) => channel === "30" ? [] :
@@ -201,6 +209,7 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
   assert.match(prompts[1], /All accessible confirmed member-reported PvP results[\s\S]*"teamOneScore":38/);
   assert.match(prompts[1], /"week":"Week 24"/);
   assert.match(prompts[1], /"confirmedGames":25/);
+  assert.match(prompts[1], /Current Elo rankings[^\n]*\nElo league 7: 1 team/);
   assert.match(prompts[1], /coach assignments by season[\s\S]*"coach":"Derek","program":"Iowa"/);
   assert.match(systemPrompts[1], /use their known owner nickname rather than their team name/);
   assert.match(systemPrompts[1], /even if they didn't explicitly say 'roast'/);
@@ -220,9 +229,12 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
   assert.doesNotMatch(prompts[3], /I love recruiting/);
   assert.doesNotMatch(prompts[3], /"teamOneScore":38/);
   assert.doesNotMatch(prompts[3], /"program":"Iowa"/);
+  assert.match(prompts[3], /Elo rankings are unavailable/);
   assert.equal((await store.listMemories("guild", ["30"], "2000-01-01", 10)).length, 0);
 
   await chat.handleBotMention(message("6", "10", "456", "What is Al's average win differential?"));
+  await chat.handleBotMention(message("7", "10", "456", "confirm my coach name"));
+  assert.equal(prompts.length, 5);
   const analysisPrompt = prompts[4];
   const analysisInstructions = systemPrompts[4];
   assert.match(analysisPrompt, /Current user message:\nWhat is Al's average win differential\?/);
