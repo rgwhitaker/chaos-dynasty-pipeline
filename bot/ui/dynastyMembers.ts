@@ -6,7 +6,12 @@ import {
 } from "discord.js";
 import type { MessageMentionOptions } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
-import { listActiveHumanCoaches } from "@/bot/dynastyMembers";
+import {
+  buildCoachDisplayNameByTeamKey,
+  buildCoachDisplayNameMap,
+  coachDisplayNameForMember,
+  listActiveHumanCoaches,
+} from "@/bot/dynastyMembers";
 import { getApiPeriodKey, getWeekIndexFromApiPeriod } from "@/bot/dynastyWeekSync";
 import { logError, logWarn } from "@/bot/logger";
 import { getReadyStore } from "@/bot/store/readyStore";
@@ -32,10 +37,12 @@ export interface DynastyMembersMessage {
 function toPosterMember(
   member: MembersResponse["data"][number],
   declaredReady: boolean,
+  displayNameByMember: ReadonlyMap<number, string>,
+  displayNameByTeam: ReadonlyMap<number, string>,
 ): DynastyStatusPosterMember {
   return {
     teamName: member.team_name,
-    userName: member.user_name,
+    userName: coachDisplayNameForMember(member, displayNameByMember, displayNameByTeam),
     role: member.role,
     ready: member.ready_to_advance,
     declaredReady,
@@ -90,6 +97,8 @@ export async function buildDynastyMembersMessage(
   if (calendarMatches && await advanceStore.notificationSent(response.league_id, periodKey, "announcement")) {
     deadline = await advanceStore.getDeadline(response.league_id, periodKey);
   }
+  const displayNameByMember = buildCoachDisplayNameMap(snapshot.links);
+  const displayNameByTeam = buildCoachDisplayNameByTeamKey(snapshot.links);
   const poster = await renderDynastyStatusPoster({
     leagueId: response.league_id,
     periodDisplayName: snapshot.periodDisplayName,
@@ -99,7 +108,9 @@ export async function buildDynastyMembersMessage(
     firstSeenAt: response.period.first_seen_at,
     lastSeenAt: response.period.last_seen_at,
     deadline,
-    members: members.map((member) => toPosterMember(member, validDeclarations.has(member.user_id))),
+    members: members.map((member) =>
+      toPosterMember(member, validDeclarations.has(member.user_id), displayNameByMember, displayNameByTeam),
+    ),
   });
   const altText =
     `Dynasty member status, ${snapshot.periodDisplayName}, ${members.length} members. ` +

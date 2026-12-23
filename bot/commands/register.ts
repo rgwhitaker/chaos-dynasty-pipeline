@@ -9,6 +9,10 @@ import { isCommissioner } from "@/bot/permissions";
 import { logError } from "@/bot/logger";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
 import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
+import {
+  MAX_DISPLAY_NAME_LENGTH,
+  normalizeDisplayName,
+} from "@/lib/dynasty/coachName";
 
 const MAX_AUTOCOMPLETE_RESULTS = 25;
 /** The Dynasty sync account is not a human member, so it can't be registered. */
@@ -46,6 +50,13 @@ export const registerCommand: BotCommand = {
         .setName("transfer_history")
         .setDescription("Move this member's past Elo results to this user, to fix an earlier wrong link.")
         .setRequired(false),
+    )
+    .addStringOption((option) =>
+      option
+        .setName("display_name")
+        .setDescription("Preferred name shown on cards, newsletters, and recaps (e.g., Rob). Use '-' to clear.")
+        .setMaxLength(MAX_DISPLAY_NAME_LENGTH)
+        .setRequired(false),
     ),
 
   async execute(interaction: ChatInputCommandInteraction) {
@@ -77,6 +88,24 @@ export const registerCommand: BotCommand = {
       return;
     }
 
+    const rawDisplayName = interaction.options.getString("display_name");
+    let displayName: string | null | undefined;
+    if (rawDisplayName !== null) {
+      if (rawDisplayName.trim() === "-") {
+        displayName = null;
+      } else {
+        const cleaned = normalizeDisplayName(rawDisplayName);
+        if (!cleaned) {
+          await interaction.reply({
+            content: "That display name isn't valid. Use 1–32 characters without @, < or >.",
+            ephemeral: true,
+          });
+          return;
+        }
+        displayName = cleaned;
+      }
+    }
+
     await interaction.deferReply({ ephemeral: true });
 
     try {
@@ -103,6 +132,7 @@ export const registerCommand: BotCommand = {
         leagueId: response.league_id,
         memberUserId: member.user_id,
         teamKey: member.team_key,
+        ...(displayName !== undefined ? { displayName } : {}),
       });
       await updateStatusDashboard(interaction.client);
 
@@ -128,13 +158,25 @@ export const registerCommand: BotCommand = {
         coachNote = "The link was saved, but the coach name could not be updated. Run `/register` again shortly.";
       }
 
+      let displayNote = "";
+      if (typeof displayName === "string") {
+        displayNote = `\nShown as **${displayName}** on cards, newsletters, and recaps.`;
+      } else if (displayName === null) {
+        displayNote = `\nPreferred display name cleared; shown as **${member.user_name}** (in-game name).`;
+      } else {
+        const saved = await store.findByMember(response.league_id, member.user_id);
+        if (saved?.displayName) {
+          displayNote = `\nShown as **${saved.displayName}**.`;
+        }
+      }
+
       const moved = previous && previous.discordUserId !== targetUser.id
         ? ` (previously linked to <@${previous.discordUserId}>)`
         : "";
       await interaction.editReply({
         content:
           `Linked ${targetUser} to **${member.team_name} — ${member.user_name}** ` +
-          `(member ID ${member.user_id}).${moved}\n${coachNote}`,
+          `(member ID ${member.user_id}).${moved}\n${coachNote}${displayNote}`,
         allowedMentions: { parse: [] },
       });
     } catch (error) {

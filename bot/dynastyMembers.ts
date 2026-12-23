@@ -1,3 +1,13 @@
+export {
+  MAX_DISPLAY_NAME_LENGTH,
+  normalizeDisplayName,
+  resolveCoachDisplayName,
+  buildCoachDisplayNameMap,
+  buildCoachDisplayNameByTeamKey,
+  coachDisplayNameForMember,
+  type CoachNameLink,
+} from "@/lib/dynasty/coachName";
+
 export const DYNASTY_SYNC_ACCOUNT = "pc-sync-01";
 
 export function isDynastySyncAccount(member: { user_name: string }): boolean {

@@ -39,6 +39,17 @@ function loadRegisterCommand(response, savedLinks = [], registerEloCoach = undef
     if (name === "@/bot/store/dynastyMemberLinks") {
       return { getDynastyMemberLinkStore: () => store };
     }
+    if (name === "@/lib/dynasty/coachName") {
+      const cnSource = readFileSync(new URL("../../lib/dynasty/coachName.ts", import.meta.url), "utf8");
+      const cnCompiled = ts.transpileModule(cnSource, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText;
+      const cnExports = {};
+      vm.runInNewContext(`(function(exports, require) {${cnCompiled}\n})`, { console })(cnExports, () => {
+        throw new Error("Unexpected dependency in coachName");
+      });
+      return cnExports;
+    }
     throw new Error(`Unexpected dependency: ${name}`);
   });
   return { command: exports.registerCommand, calls };
@@ -58,7 +69,7 @@ test("register links the selected current API member to the Discord user", async
   const interaction = {
     options: {
       getUser: () => ({ id: "discord-1", toString: () => "<@discord-1>" }),
-      getString: (name) => name === "member" ? "2001" : "Smith",
+      getString: (name) => name === "member" ? "2001" : name === "coach_name" ? "Smith" : null,
       getBoolean: () => null,
     },
     deferReply: async () => {},
@@ -186,4 +197,87 @@ test("register supports 64-bit Dynasty member user IDs in autocomplete and execu
   assert.equal(calls.links.length, 1);
   assert.equal(calls.links[0].memberUserId, 1005453896963);
   assert.equal(calls.links[0].teamKey, 145);
+});
+
+test("register command exposes optional display_name option with max length 32", () => {
+  const { command } = loadRegisterCommand(response);
+  const json = command.data.toJSON();
+  const opt = json.options.find((o) => o.name === "display_name");
+  assert.ok(opt, "display_name option should exist");
+  assert.equal(opt.required, false);
+  assert.equal(opt.max_length, 32);
+});
+
+test("register display_name sets normalized name, preserves when omitted, clears with '-', and rejects invalid", async () => {
+  // Valid normalized name
+  const { command: cmd1, calls: calls1 } = loadRegisterCommand(response);
+  const replies1 = [];
+  await cmd1.execute({
+    options: {
+      getUser: () => ({ id: "discord-1", toString: () => "<@discord-1>" }),
+      getString: (name) => name === "member" ? "2001" : name === "display_name" ? "  Rob  " : null,
+      getBoolean: () => null,
+    },
+    deferReply: async () => {},
+    editReply: async (reply) => replies1.push(reply),
+    client: {},
+  });
+  assert.equal(calls1.links[0].displayName, "Rob");
+  assert.match(replies1[0].content, /Shown as \*\*Rob\*\* on cards, newsletters, and recaps\./);
+  assert.match(replies1[0].content, /Team One — Coach One/);
+
+  // Clear with '-'
+  const { command: cmd2, calls: calls2 } = loadRegisterCommand(response, [
+    { discordUserId: "discord-1", leagueId: 123, memberUserId: 2001, teamKey: 101, displayName: "Rob" },
+  ]);
+  const replies2 = [];
+  await cmd2.execute({
+    options: {
+      getUser: () => ({ id: "discord-1", toString: () => "<@discord-1>" }),
+      getString: (name) => name === "member" ? "2001" : name === "display_name" ? "-" : null,
+      getBoolean: () => null,
+    },
+    deferReply: async () => {},
+    editReply: async (reply) => replies2.push(reply),
+    client: {},
+  });
+  assert.equal(calls2.links[0].displayName, null);
+  assert.match(replies2[0].content, /Preferred display name cleared; shown as \*\*Coach One\*\*/);
+
+  // Omitted preserves and echoes existing stored name
+  const { command: cmd3, calls: calls3 } = loadRegisterCommand(response, [
+    { discordUserId: "discord-1", leagueId: 123, memberUserId: 2001, teamKey: 101, displayName: "Rob" },
+  ]);
+  const replies3 = [];
+  await cmd3.execute({
+    options: {
+      getUser: () => ({ id: "discord-1", toString: () => "<@discord-1>" }),
+      getString: (name) => name === "member" ? "2001" : null,
+      getBoolean: () => null,
+    },
+    deferReply: async () => {},
+    editReply: async (reply) => replies3.push(reply),
+    client: {},
+  });
+  assert.equal("displayName" in calls3.links[0], false);
+  assert.match(replies3[0].content, /Shown as \*\*Rob\*\*\./);
+
+  // Invalid values ("@", "<@1>") reply ephemerally without writing
+  for (const bad of ["@", "<@1>"]) {
+    const { command: cmdBad, calls: callsBad } = loadRegisterCommand(response);
+    const badReplies = [];
+    await cmdBad.execute({
+      options: {
+        getUser: () => ({ id: "discord-1", toString: () => "<@discord-1>" }),
+        getString: (name) => name === "member" ? "2001" : name === "display_name" ? bad : null,
+        getBoolean: () => null,
+      },
+      reply: async (reply) => badReplies.push(reply),
+      deferReply: async () => { throw new Error("should not defer on invalid display_name"); },
+      client: {},
+    });
+    assert.equal(callsBad.links.length, 0);
+    assert.equal(badReplies[0].ephemeral, true);
+    assert.match(badReplies[0].content, /display name isn't valid/i);
+  }
 });
