@@ -123,6 +123,16 @@ function makeHarness(overrides = {}) {
       getDynastyApiClient: () => defaultApi,
       getDynastyStatusSnapshot: async () => dynastySnapshot,
     },
+    "@/bot/dynastyMembers": (() => {
+      const cnMod = { exports: {} };
+      vm.runInNewContext(`(function(exports, require, module) {${transpile(new URL("../lib/dynasty/coachName.ts", import.meta.url))}\n})`, { console })(cnMod.exports, () => { throw new Error("unexpected"); }, cnMod);
+      const dmMod = { exports: {} };
+      vm.runInNewContext(`(function(exports, require, module) {${transpile(new URL("./dynastyMembers.ts", import.meta.url))}\n})`, { console })(dmMod.exports, (n) => {
+        if (n === "@/lib/dynasty/coachName") return cnMod.exports;
+        throw new Error(`Unexpected dep: ${n}`);
+      }, dmMod);
+      return dmMod.exports;
+    })(),
     "@/bot/logger": {
       logBot: (msg) => logs.push(["info", msg]),
       logWarn: (msg) => logs.push(["warn", msg]),

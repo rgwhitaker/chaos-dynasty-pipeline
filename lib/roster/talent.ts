@@ -1,5 +1,10 @@
 import type { Member, PlayerCareer, RosterPlayer } from "cfb27-dynasty";
-import { ownerNameFor } from "@/lib/grok/roasts";
+import {
+  buildCoachDisplayNameByTeamKey,
+  buildCoachDisplayNameMap,
+  coachDisplayNameForMember,
+  type CoachNameLink,
+} from "@/lib/dynasty/coachName";
 
 export const POSITION_GROUPS = ["QB", "RB", "WR", "TE", "OL", "DL", "LB", "DB", "ST"] as const;
 export type PositionGroup = (typeof POSITION_GROUPS)[number];
@@ -112,6 +117,7 @@ export interface RosterTalentInput {
   players: readonly RosterPlayer[];
   careers?: readonly PlayerCareer[];
   generatedAt?: string;
+  links?: readonly CoachNameLink[];
 }
 
 function average(values: readonly number[]): number | null {
@@ -239,6 +245,8 @@ export function rankTeamsAtGroup(
 
 export function buildRosterTalentReport(input: RosterTalentInput): RosterTalentReport {
   const careers = new Map((input.careers ?? []).map((career) => [career.player_key, career]));
+  const displayNameByMember = buildCoachDisplayNameMap(input.links ?? []);
+  const displayNameByTeam = buildCoachDisplayNameByTeamKey(input.links ?? []);
   const playersByTeam = new Map<number, RosterPlayer[]>();
   for (const player of input.players) {
     const players = playersByTeam.get(player.team_key);
@@ -278,7 +286,7 @@ export function buildRosterTalentReport(input: RosterTalentInput): RosterTalentR
     teams.push({
       teamKey,
       teamName,
-      ownerName: ownerNameFor({ teamName }) ?? member.user_name,
+      ownerName: coachDisplayNameForMember(member, displayNameByMember, displayNameByTeam),
       playerCount: players.length,
       averageOverall: average(players.map((player) => player.overall)) ?? 0,
       lineupAverage: average(lineup),

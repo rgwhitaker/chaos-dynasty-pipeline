@@ -8,6 +8,13 @@ import {
   getDynastyStatusSnapshot,
   type DynastyStatusSnapshot,
 } from "@/bot/dynastyStatus";
+import {
+  buildCoachDisplayNameByTeamKey,
+  buildCoachDisplayNameMap,
+  coachDisplayNameForMember,
+  isDynastySyncAccount,
+  normalizeDisplayName,
+} from "@/bot/dynastyMembers";
 import { logBot, logWarn } from "@/bot/logger";
 import {
   getRecruitingNewsStore,
@@ -146,12 +153,17 @@ function leagueTeamsFromDynastySnapshot(
   dynastySnapshot: DynastyStatusSnapshot | undefined,
 ): RecruitingLeagueTeam[] {
   if (!dynastySnapshot) return [];
+  const byMember = buildCoachDisplayNameMap(dynastySnapshot.links);
+  const byTeam = buildCoachDisplayNameByTeamKey(dynastySnapshot.links);
   const teams = new Map<number, RecruitingLeagueTeam>();
   for (const member of dynastySnapshot.response.data) {
+    const ownerName = isDynastySyncAccount(member)
+      ? undefined
+      : coachDisplayNameForMember(member, byMember, byTeam);
     teams.set(member.team_key, {
       teamKey: member.team_key,
       teamName: member.team_name,
-      ownerName: member.user_name || undefined,
+      ownerName,
     });
   }
   for (const link of dynastySnapshot.links) {
@@ -159,6 +171,7 @@ function leagueTeamsFromDynastySnapshot(
       teams.set(link.teamKey, {
         teamKey: link.teamKey,
         teamName: `Team ${link.teamKey}`,
+        ownerName: normalizeDisplayName(link.displayName) ?? undefined,
       });
     }
   }

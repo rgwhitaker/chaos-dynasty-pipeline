@@ -19,6 +19,7 @@ function loadModule(path, dependencies = {}) {
 }
 
 const elo = loadModule("../lib/elo.ts");
+const coachName = loadModule("../lib/dynasty/coachName.ts");
 const ledger = loadModule("./eloLedger.ts", { "@/lib/elo": elo });
 
 const NAMES = { 1: "alpha", 2: "bravo", 3: "charlie", 4: "delta" };
@@ -50,7 +51,7 @@ const members = [1, 2, 3, 4].map((id) =>
 
 function fixture({ seasons, schedules, history = [], links, notes = false }) {
   const store = new (loadModule("./store/eloStore.ts", {
-    "@/lib/elo": elo, "@/lib/supabase/service": {},
+    "@/lib/elo": elo, "@/lib/dynasty/coachName": coachName, "@/lib/supabase/service": {},
   }).InMemoryEloStore)();
   const { InMemoryDynastyAdvanceStore } = loadModule("./store/dynastyAdvanceStore.ts", {
     "@/lib/supabase/service": {},
@@ -66,6 +67,7 @@ function fixture({ seasons, schedules, history = [], links, notes = false }) {
   const logs = [];
   const wrap = (value) => ({ league_id: LEAGUE, data: value });
   const service = loadModule("./elo.ts", {
+    "@/lib/dynasty/coachName": coachName,
     "cfb27-dynasty": { NotFoundError },
     "@/lib/elo": elo,
     "@/bot/eloLedger": ledger,
