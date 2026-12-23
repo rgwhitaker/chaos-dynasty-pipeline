@@ -17,6 +17,7 @@ interface DynastyAdvanceStore {
   releaseNotification(leagueId: number, periodKey: string, key: string): Promise<void>;
   notificationSent(leagueId: number, periodKey: string, key: string): Promise<boolean>;
   getNotificationSentAt?(leagueId: number, periodKey: string, key: string): Promise<string | undefined>;
+  resetDeadlineNotifications?(leagueId: number, periodKey: string, options?: { includeAllReady?: boolean }): Promise<void>;
 }
 
 export class InMemoryDynastyAdvanceStore implements DynastyAdvanceStore {
@@ -74,6 +75,20 @@ export class InMemoryDynastyAdvanceStore implements DynastyAdvanceStore {
   async getNotificationSentAt(leagueId: number, periodKey: string, key: string): Promise<string | undefined> {
     const record = this.notifications.get(this.prefix(leagueId, periodKey) + key);
     return record?.sent ? record.sentAt : undefined;
+  }
+
+  async resetDeadlineNotifications(
+    leagueId: number,
+    periodKey: string,
+    options?: { includeAllReady?: boolean },
+  ): Promise<void> {
+    const keys = ["deadline-warning-12h", "deadline-warning-6h", "deadline-overdue"];
+    if (options?.includeAllReady) {
+      keys.push("all-ready");
+    }
+    for (const key of keys) {
+      this.notifications.delete(this.prefix(leagueId, periodKey) + key);
+    }
   }
 }
 
@@ -145,6 +160,24 @@ export class SupabaseDynastyAdvanceStore implements DynastyAdvanceStore {
       .eq("notification_key", key).maybeSingle<{ sent_at: string | null }>();
     if (error) throw new Error(`Failed to load advance notification: ${error.message}`);
     return data?.sent_at ?? undefined;
+  }
+
+  async resetDeadlineNotifications(
+    leagueId: number,
+    periodKey: string,
+    options?: { includeAllReady?: boolean },
+  ): Promise<void> {
+    const keys = ["deadline-warning-12h", "deadline-warning-6h", "deadline-overdue"];
+    if (options?.includeAllReady) {
+      keys.push("all-ready");
+    }
+    const { error } = await this.client
+      .from("dynasty_advance_notifications")
+      .delete()
+      .eq("league_id", leagueId)
+      .eq("period_key", periodKey)
+      .in("notification_key", keys);
+    if (error) throw new Error(`Failed to reset advance notifications: ${error.message}`);
   }
 }
 

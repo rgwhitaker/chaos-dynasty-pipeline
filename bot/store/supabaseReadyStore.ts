@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertGameScheduleSnapshot, assignGame, buildGameAwareSummary, type GameSchedule, type GameScheduleSnapshot } from "@/bot/gameSchedule";
 import type {
   ApiWeekSyncResult,
+  CommissionerOverrideInput,
+  CommissionerOverrideResult,
   CreateTeamInput,
   ReadyStore,
   UpdateTeamInput,
@@ -53,6 +55,11 @@ interface TeamRow {
 }
 
 /** Row shape for the `dynasty_state` table (one row per dynasty). */
+const DYNASTY_STATE_COLUMNS =
+  "dynasty_id, current_week, deadline, week_started_at, game_schedule, game_schedule_updated_at, api_period_key, " +
+  "override_api_period_key, override_week_set, override_deadline_set, override_paused, override_by_discord_id, " +
+  "override_at, override_reason, override_prev_week, override_prev_deadline, override_prev_started_at";
+
 interface DynastyStateRow {
   dynasty_id: string;
   current_week: number;
@@ -61,6 +68,22 @@ interface DynastyStateRow {
   game_schedule: GameSchedule;
   game_schedule_updated_at: string | null;
   api_period_key?: string | null;
+  override_api_period_key?: string | null;
+  override_week_set?: boolean | null;
+  override_deadline_set?: boolean | null;
+  override_paused?: boolean | null;
+  override_by_discord_id?: string | null;
+  override_at?: string | null;
+  override_reason?: string | null;
+  override_prev_week?: number | null;
+  override_prev_deadline?: string | null;
+  override_prev_started_at?: string | null;
+}
+
+interface OverrideRpcRow {
+  audit_id: number | string;
+  before_state: DynastyStateRow;
+  after_state: DynastyStateRow;
 }
 
 interface ApiPeriodSyncRow extends DynastyStateRow {
@@ -141,7 +164,7 @@ export class SupabaseReadyStore implements ReadyStore {
   async getWeekState(): Promise<WeekState> {
     const { data, error } = await this.client
       .from(TABLES.dynastyState)
-      .select("dynasty_id, current_week, deadline, week_started_at, game_schedule, game_schedule_updated_at, api_period_key")
+      .select(DYNASTY_STATE_COLUMNS)
       .eq("dynasty_id", this.config.dynastyId)
       .maybeSingle<DynastyStateRow>();
 
@@ -670,7 +693,7 @@ export class SupabaseReadyStore implements ReadyStore {
     const { data, error } = await this.client
       .from(TABLES.dynastyState)
       .upsert(row, { onConflict: "dynasty_id" })
-      .select("dynasty_id, current_week, deadline, week_started_at, game_schedule, game_schedule_updated_at, api_period_key")
+      .select(DYNASTY_STATE_COLUMNS)
       .single<DynastyStateRow>();
 
     if (error) {
@@ -680,8 +703,94 @@ export class SupabaseReadyStore implements ReadyStore {
     return this.mapWeekState(data);
   }
 
+  async applyCommissionerOverride(input: CommissionerOverrideInput): Promise<CommissionerOverrideResult> {
+    if (input.weekIndex !== undefined && !isValidWeekIndex(input.weekIndex)) {
+      throw new Error(`Invalid week: ${input.weekIndex}`);
+    }
+    const now = input.now ?? new Date();
+    let action: "apply" | "pause" | "reset" = "apply";
+    let deadlineIso: string | null = input.deadline ?? null;
+    let startedAtIso: string | null = null;
+    if (input.pause) {
+      action = "pause";
+    } else if (input.resetClock) {
+      action = "reset";
+      startedAtIso = now.toISOString();
+      if (input.resetClock.deadline) {
+        deadlineIso = input.resetClock.deadline;
+      } else {
+        const current = await this.getWeekState();
+        const effectiveWeekIndex = input.weekIndex ?? current.weekNumber;
+        const effectiveWeek = getWeekByIndex(effectiveWeekIndex);
+        if (!effectiveWeek) {
+          throw new Error(`Invalid week: ${effectiveWeekIndex}`);
+        }
+        deadlineIso = calculateDeadline(effectiveWeek, input.resetClock.hours, now);
+      }
+    }
+
+    const { data, error } = await this.client.rpc("apply_commissioner_override", {
+      p_dynasty_id: this.config.dynastyId,
+      p_actor_discord_id: input.actorDiscordId,
+      p_action: action,
+      p_week: input.weekIndex ?? null,
+      p_deadline: deadlineIso,
+      p_started_at: startedAtIso,
+      p_set_week: input.weekIndex !== undefined,
+      p_set_deadline: input.deadline !== undefined && !input.pause && !input.resetClock,
+      p_pause: Boolean(input.pause),
+      p_reset_clock: Boolean(input.resetClock),
+      p_reason: input.reason ?? null,
+      p_now: now.toISOString(),
+    });
+    if (error) {
+      throw new Error(`Failed to apply commissioner override: ${error.message}`);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as OverrideRpcRow | undefined;
+    if (!row || !row.before_state || !row.after_state) {
+      throw new Error("Commissioner override returned no state.");
+    }
+    return {
+      auditId: Number(row.audit_id),
+      before: this.mapWeekState(row.before_state),
+      after: this.mapWeekState(row.after_state),
+    };
+  }
+
+  async clearCommissionerOverride(actorDiscordId: string): Promise<WeekState> {
+    const { data, error } = await this.client.rpc("clear_commissioner_override", {
+      p_dynasty_id: this.config.dynastyId,
+      p_actor_discord_id: actorDiscordId,
+    });
+    if (error) {
+      throw new Error(`Failed to clear commissioner override: ${error.message}`);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as OverrideRpcRow | undefined;
+    if (!row || !row.after_state) {
+      throw new Error("Clearing commissioner override returned no state.");
+    }
+    return this.mapWeekState(row.after_state);
+  }
+
+  async undoCommissionerOverride(auditId: number, actorDiscordId: string): Promise<WeekState> {
+    const { data, error } = await this.client.rpc("undo_commissioner_override", {
+      p_dynasty_id: this.config.dynastyId,
+      p_audit_id: auditId,
+      p_actor_discord_id: actorDiscordId,
+    });
+    if (error) {
+      throw new Error(`Failed to undo commissioner override: ${error.message}`);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as OverrideRpcRow | undefined;
+    if (!row || !row.after_state) {
+      throw new Error("Undoing commissioner override returned no state.");
+    }
+    return this.mapWeekState(row.after_state);
+  }
+
   private mapWeekState(row: DynastyStateRow): WeekState {
     const week = getWeekByIndex(row.current_week);
+    const overrideActive = Boolean(row.override_api_period_key);
     return {
       id: `${row.dynasty_id}:week`,
       dynastyId: row.dynasty_id,
@@ -693,6 +802,17 @@ export class SupabaseReadyStore implements ReadyStore {
       advancedAt: row.week_started_at ?? undefined,
       gameScheduleUpdatedAt: row.game_schedule_updated_at ?? undefined,
       phase: "READY_CHECK",
+      overrideActive,
+      overrideApiPeriodKey: row.override_api_period_key ?? undefined,
+      overridePaused: Boolean(row.override_paused),
+      overrideDeadlineSet: Boolean(row.override_deadline_set),
+      overrideWeekSet: Boolean(row.override_week_set),
+      overrideByDiscordId: row.override_by_discord_id ?? undefined,
+      overrideAt: row.override_at ?? undefined,
+      overrideReason: row.override_reason ?? undefined,
+      overridePrevWeek: row.override_prev_week ?? undefined,
+      overridePrevDeadline: row.override_prev_deadline ?? undefined,
+      overridePrevStartedAt: row.override_prev_started_at ?? undefined,
     };
   }
 }

@@ -70,6 +70,34 @@ export interface ApiWeekSyncResult {
   weekState: WeekState;
 }
 
+export interface CommissionerOverrideInput {
+  actorDiscordId: string;
+  weekIndex?: number;
+  deadline?: string;
+  pause?: boolean;
+  resetClock?: { hours?: number; deadline?: string };
+  reason?: string;
+  now?: Date;
+}
+
+export interface CommissionerOverrideResult {
+  before: WeekState;
+  after: WeekState;
+  auditId: number;
+}
+
+export interface CommissionerOverrideAuditRecord {
+  id: number;
+  dynastyId: string;
+  action: "apply" | "pause" | "reset" | "clear" | "undo" | "expire_sync" | "rebind_sync";
+  actorDiscordId?: string;
+  apiPeriodKey?: string;
+  beforeState: WeekState;
+  afterState: WeekState;
+  reason?: string;
+  createdAt: string;
+}
+
 /**
  * Storage contract for the season calendar and legacy team records.
  *
@@ -148,6 +176,12 @@ export interface ReadyStore {
   /** Aggregated readiness snapshot for the current week. */
   getReadySummary(): Promise<ReadySummary>;
 
+  /** Apply a commissioner week, deadline, pause, or fresh-reset override. */
+  applyCommissionerOverride(input: CommissionerOverrideInput): Promise<CommissionerOverrideResult>;
+  /** Clear the active commissioner override and restore pre-override values. */
+  clearCommissionerOverride(actorDiscordId: string): Promise<WeekState>;
+  /** Undo a recent commissioner override by audit ID (within 15 minutes). */
+  undoCommissionerOverride(auditId: number, actorDiscordId: string, now?: Date): Promise<WeekState>;
 }
 
 /** Seed teams used while everything is in memory (pre-Supabase). */
@@ -225,6 +259,18 @@ export class InMemoryReadyStore implements ReadyStore {
   private gameSchedule: GameSchedule = {};
   private gameScheduleUpdatedAt?: string;
   private lastApiPeriodKey?: string;
+  private overrideApiPeriodKey?: string;
+  private overrideWeekSet = false;
+  private overrideDeadlineSet = false;
+  private overridePaused = false;
+  private overrideByDiscordId?: string;
+  private overrideAt?: string;
+  private overrideReason?: string;
+  private overridePrevWeek?: number;
+  private overridePrevDeadline?: string;
+  private overridePrevStartedAt?: string;
+  private nextAuditId = 1;
+  readonly overrideAuditLog: CommissionerOverrideAuditRecord[] = [];
   /** Keyed by `${weekNumber}:${teamId}`. */
   private readonly readyStates = new Map<string, TeamReadyState>();
 
@@ -241,6 +287,7 @@ export class InMemoryReadyStore implements ReadyStore {
   /** Build a full {@link WeekState} from the current index + deadline. */
   private buildWeekState(): WeekState {
     const week = getWeekByIndex(this.currentWeekIndex);
+    const overrideActive = Boolean(this.overrideApiPeriodKey);
     return {
       id: `${this.config.dynastyId}:week`,
       dynastyId: this.config.dynastyId,
@@ -252,7 +299,54 @@ export class InMemoryReadyStore implements ReadyStore {
       advancedAt: this.startedAt,
       gameScheduleUpdatedAt: this.gameScheduleUpdatedAt,
       phase: "READY_CHECK",
+      overrideActive,
+      overrideApiPeriodKey: this.overrideApiPeriodKey,
+      overridePaused: this.overridePaused,
+      overrideDeadlineSet: this.overrideDeadlineSet,
+      overrideWeekSet: this.overrideWeekSet,
+      overrideByDiscordId: this.overrideByDiscordId,
+      overrideAt: this.overrideAt,
+      overrideReason: this.overrideReason,
+      overridePrevWeek: this.overridePrevWeek,
+      overridePrevDeadline: this.overridePrevDeadline,
+      overridePrevStartedAt: this.overridePrevStartedAt,
     };
+  }
+
+  private clearOverrideFields(): void {
+    this.overrideApiPeriodKey = undefined;
+    this.overrideWeekSet = false;
+    this.overrideDeadlineSet = false;
+    this.overridePaused = false;
+    this.overrideByDiscordId = undefined;
+    this.overrideAt = undefined;
+    this.overrideReason = undefined;
+    this.overridePrevWeek = undefined;
+    this.overridePrevDeadline = undefined;
+    this.overridePrevStartedAt = undefined;
+  }
+
+  private recordAudit(
+    action: CommissionerOverrideAuditRecord["action"],
+    beforeState: WeekState,
+    afterState: WeekState,
+    actorDiscordId?: string,
+    reason?: string,
+    now: Date = new Date(),
+  ): number {
+    const id = this.nextAuditId++;
+    this.overrideAuditLog.push({
+      id,
+      dynastyId: this.config.dynastyId,
+      action,
+      actorDiscordId,
+      apiPeriodKey: afterState.apiPeriodKey,
+      beforeState,
+      afterState,
+      reason,
+      createdAt: now.toISOString(),
+    });
+    return id;
   }
 
   async getWeekState(): Promise<WeekState> {
@@ -268,7 +362,18 @@ export class InMemoryReadyStore implements ReadyStore {
     }
 
     const previousWeekNumber = this.currentWeekIndex;
+    const overrideActive = Boolean(this.overrideApiPeriodKey);
+
+    // Case 1: Same API period.
     if (this.lastApiPeriodKey === periodKey) {
+      if (overrideActive && this.overrideApiPeriodKey === periodKey) {
+        return {
+          initialized: false,
+          changed: false,
+          previousWeekNumber,
+          weekState: this.buildWeekState(),
+        };
+      }
       if (previousWeekNumber !== weekNumber) {
         return {
           initialized: false,
@@ -286,9 +391,33 @@ export class InMemoryReadyStore implements ReadyStore {
     }
 
     const initialized = this.lastApiPeriodKey === undefined;
+
+    // Case 2: New genuine API period, catch-up (p_week === effective current_week).
+    if (!initialized && weekNumber === this.currentWeekIndex) {
+      const before = this.buildWeekState();
+      this.lastApiPeriodKey = periodKey;
+      if (overrideActive) {
+        this.overrideApiPeriodKey = periodKey;
+        const after = this.buildWeekState();
+        this.recordAudit("rebind_sync", before, after, undefined, "API period caught up to overridden week");
+      }
+      return {
+        initialized: false,
+        changed: false,
+        previousWeekNumber,
+        weekState: this.buildWeekState(),
+      };
+    }
+
+    // Case 3: First initialization OR new genuine API period with different week.
+    const before = this.buildWeekState();
+    this.clearOverrideFields();
     await this.setCurrentWeek(weekNumber);
     this.lastApiPeriodKey = periodKey;
     if (!initialized) {
+      if (overrideActive) {
+        this.recordAudit("expire_sync", before, this.buildWeekState(), undefined, "API period advanced to a new week");
+      }
       await getWeekAnnouncementStore().enqueue({
         dynastyId: this.config.dynastyId, periodKey, previousWeek: previousWeekNumber,
         currentWeek: weekNumber, deadline: this.deadline,
@@ -300,6 +429,115 @@ export class InMemoryReadyStore implements ReadyStore {
       previousWeekNumber,
       weekState: this.buildWeekState(),
     };
+  }
+
+  async applyCommissionerOverride(input: CommissionerOverrideInput): Promise<CommissionerOverrideResult> {
+    if (!this.lastApiPeriodKey) {
+      throw new Error("The calendar hasn't synced with the Dynasty API yet.");
+    }
+    if (input.weekIndex !== undefined && !isValidWeekIndex(input.weekIndex)) {
+      throw new Error(`Invalid week: ${input.weekIndex}`);
+    }
+    const now = input.now ?? new Date();
+    const before = this.buildWeekState();
+
+    if (!this.overrideApiPeriodKey) {
+      this.overridePrevWeek = this.currentWeekIndex;
+      this.overridePrevDeadline = this.deadline;
+      this.overridePrevStartedAt = this.startedAt;
+    }
+    this.overrideApiPeriodKey = this.lastApiPeriodKey;
+
+    if (input.weekIndex !== undefined) {
+      this.currentWeekIndex = input.weekIndex;
+      this.overrideWeekSet = true;
+    }
+
+    let action: CommissionerOverrideAuditRecord["action"] = "apply";
+    if (input.pause) {
+      this.overridePaused = true;
+      action = "pause";
+    } else if (input.resetClock) {
+      const effectiveWeek = getWeekByIndex(this.currentWeekIndex);
+      this.overridePaused = false;
+      this.overrideDeadlineSet = true;
+      this.startedAt = now.toISOString();
+      if (input.resetClock.deadline) {
+        this.deadline = input.resetClock.deadline;
+      } else if (effectiveWeek) {
+        this.deadline = calculateDeadline(effectiveWeek, input.resetClock.hours, now);
+      }
+      action = "reset";
+    } else if (input.deadline !== undefined) {
+      this.deadline = input.deadline;
+      this.overrideDeadlineSet = true;
+      this.overridePaused = false;
+    }
+
+    this.overrideByDiscordId = input.actorDiscordId;
+    this.overrideAt = now.toISOString();
+    this.overrideReason = input.reason;
+
+    const after = this.buildWeekState();
+    const auditId = this.recordAudit(action, before, after, input.actorDiscordId, input.reason, now);
+    return { before, after, auditId };
+  }
+
+  async clearCommissionerOverride(actorDiscordId: string): Promise<WeekState> {
+    if (!this.overrideApiPeriodKey) {
+      throw new Error("No active commissioner override to clear.");
+    }
+    const before = this.buildWeekState();
+    if (this.overrideWeekSet && this.overridePrevWeek !== undefined) {
+      this.currentWeekIndex = this.overridePrevWeek;
+    }
+    if (this.overrideDeadlineSet || this.overridePaused) {
+      this.deadline = this.overridePrevDeadline;
+      if (this.overridePrevStartedAt) {
+        this.startedAt = this.overridePrevStartedAt;
+      }
+    }
+    this.clearOverrideFields();
+    const after = this.buildWeekState();
+    this.recordAudit("clear", before, after, actorDiscordId);
+    return after;
+  }
+
+  async undoCommissionerOverride(auditId: number, actorDiscordId: string, now: Date = new Date()): Promise<WeekState> {
+    const target = this.overrideAuditLog.find((entry) => entry.id === auditId);
+    if (!target) {
+      throw new Error("Override audit record not found.");
+    }
+    const latest = this.overrideAuditLog[this.overrideAuditLog.length - 1];
+    if (!latest || latest.id !== auditId) {
+      throw new Error("Cannot undo: a newer override or sync change occurred.");
+    }
+    if (target.apiPeriodKey !== this.lastApiPeriodKey) {
+      throw new Error("Cannot undo: the API period has changed since this override.");
+    }
+    if (now.getTime() - Date.parse(target.createdAt) > 15 * 60 * 1000) {
+      throw new Error("Undo window (15 minutes) has expired. Use clear override instead.");
+    }
+
+    const before = this.buildWeekState();
+    const restore = target.beforeState;
+    this.currentWeekIndex = restore.weekNumber;
+    this.deadline = restore.deadline;
+    this.startedAt = restore.advancedAt ?? this.startedAt;
+    this.overrideApiPeriodKey = restore.overrideApiPeriodKey;
+    this.overrideWeekSet = Boolean(restore.overrideWeekSet);
+    this.overrideDeadlineSet = Boolean(restore.overrideDeadlineSet);
+    this.overridePaused = Boolean(restore.overridePaused);
+    this.overrideByDiscordId = restore.overrideByDiscordId;
+    this.overrideAt = restore.overrideAt;
+    this.overrideReason = restore.overrideReason;
+    this.overridePrevWeek = restore.overridePrevWeek;
+    this.overridePrevDeadline = restore.overridePrevDeadline;
+    this.overridePrevStartedAt = restore.overridePrevStartedAt;
+
+    const after = this.buildWeekState();
+    this.recordAudit("undo", before, after, actorDiscordId, `Undid audit #${auditId}`, now);
+    return after;
   }
 
   async setCurrentWeek(
