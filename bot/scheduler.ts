@@ -29,6 +29,7 @@ const globalForScheduler = globalThis as typeof globalThis & {
   apiStatusPollRunning?: boolean;
   weekAnnouncementTimer?: ReturnType<typeof setInterval>;
   weekAnnouncementRunning?: boolean;
+  weekAnnouncementPromise?: Promise<void>;
   matchupPreviewRunning?: boolean;
   newsletterRunning?: boolean;
   recordBookRunning?: boolean;
@@ -51,15 +52,21 @@ async function runScheduledMatchups(client: Client): Promise<void> {
   }
 }
 
-async function runEloThenRecordBook(
-  client: Client,
-  snapshot: DynastyStatusSnapshot,
-): Promise<void> {
+async function runStep(label: string, step: () => Promise<unknown>): Promise<void> {
   try {
-    await syncEloRankings(client, snapshot);
+    await step();
   } catch (error) {
-    logError("Failed to update Elo rankings from Dynasty API data", error);
+    logError(label, error);
   }
+}
+
+async function runEloSync(client: Client, snapshot: DynastyStatusSnapshot): Promise<void> {
+  await runStep("Failed to update Elo rankings from Dynasty API data", () =>
+    syncEloRankings(client, snapshot),
+  );
+}
+
+async function runRecordBook(client: Client, snapshot: DynastyStatusSnapshot): Promise<void> {
   if (globalForScheduler.recordBookRunning) return;
   globalForScheduler.recordBookRunning = true;
   try {
@@ -68,11 +75,6 @@ async function runEloThenRecordBook(
     logError("Failed to process the League Record Book", error);
   } finally {
     globalForScheduler.recordBookRunning = false;
-  }
-  try {
-    await processBlitzXposts(client, snapshot);
-  } catch (error) {
-    logError("Failed to process Chaos Blitz Room mid-week X-posts", error);
   }
 }
 
@@ -101,15 +103,31 @@ async function runBlitzRoomWorker(client: Client): Promise<void> {
   }
 }
 
-async function runWeekAnnouncements(client: Client): Promise<void> {
-  if (globalForScheduler.weekAnnouncementRunning) return;
-  globalForScheduler.weekAnnouncementRunning = true;
-  try {
-    await processWeekAnnouncements(client);
-  } finally {
-    globalForScheduler.weekAnnouncementRunning = false;
+async function runWeekAnnouncements(client: Client, waitForRunning = false): Promise<void> {
+  if (globalForScheduler.weekAnnouncementPromise) {
+    // The 5 second retry timer skips when a delivery is already running (no overlap).
+    if (!waitForRunning) return;
+    // The poll waits, so later phases never start while an advance card is still being posted.
+    while (globalForScheduler.weekAnnouncementPromise) {
+      await globalForScheduler.weekAnnouncementPromise.catch(() => undefined);
+    }
   }
-  void runBlitzRoomWorker(client);
+  const run = (async () => {
+    globalForScheduler.weekAnnouncementRunning = true;
+    try {
+      await processWeekAnnouncements(client);
+    } finally {
+      globalForScheduler.weekAnnouncementRunning = false;
+    }
+  })();
+  globalForScheduler.weekAnnouncementPromise = run;
+  try {
+    await run;
+  } finally {
+    if (globalForScheduler.weekAnnouncementPromise === run) {
+      globalForScheduler.weekAnnouncementPromise = undefined;
+    }
+  }
 }
 
 async function pollDynastyApi(client: Client): Promise<void> {
@@ -119,48 +137,45 @@ async function pollDynastyApi(client: Client): Promise<void> {
   } catch (error) {
     logError("Failed to poll Dynasty API for week changes", error);
     await updateStatusDashboard(client);
+    // No advance cycle ran, so pending Chaos Blitz Room episodes can still drain.
+    await runBlitzRoomWorker(client);
     return;
   }
 
-  try {
-    await syncDynastyWeekFromSnapshot(client, snapshot);
-    await runWeekAnnouncements(client);
-    void runScheduledMatchups(client).catch((error) =>
-      logError("Failed to process scheduled matchup previews", error),
-    );
-  } catch (error) {
-    logError("Failed to synchronize the calendar from Dynasty API data", error);
-  }
-
-  try {
-    await processDynastyEarlyAdvance(client, snapshot);
-  } catch (error) {
-    logError("Failed to process the Dynasty early-advance deadline", error);
-  }
-
-  try {
-    await processDynastyAdvanceNotifications(client, snapshot);
-  } catch (error) {
-    logError("Failed to process Dynasty advance notifications", error);
-  }
-
-  await updateStatusDashboard(client, snapshot);
-  // Not awaited: a first-time backfill must not hold up week detection.
-  void runEloThenRecordBook(client, snapshot);
-
-  void runScheduledNewsletter(client, snapshot).catch((error) =>
-    logError("Failed to process the weekly Daily Drive edition", error),
+  // Phase 1: silent data syncs first, so the advance cards show fresh Elo and the new deadline.
+  await runStep("Failed to synchronize the calendar from Dynasty API data", () =>
+    syncDynastyWeekFromSnapshot(client, snapshot),
+  );
+  await runEloSync(client, snapshot);
+  await runStep("Failed to process the Dynasty early-advance deadline", () =>
+    processDynastyEarlyAdvance(client, snapshot),
+  );
+  await runStep("Failed to process Dynasty advance notifications", () =>
+    processDynastyAdvanceNotifications(client, snapshot),
   );
 
-  try {
-    await processRosterAnalysis(client, snapshot);
-  } catch (error) {
-    logError("Failed to post the preseason roster analysis", error);
-  }
-
-  void processRecruitingNews(client, snapshot).catch((error) =>
-    logError("Failed to process recruiting news", error),
+  // Phase 2: primary advance notification and persistent status card, the first Discord outputs.
+  await runStep("Week announcement processing failed", () => runWeekAnnouncements(client, true));
+  await runStep("Failed to refresh the persistent week advances status card", () =>
+    updateStatusDashboard(client, snapshot),
   );
+
+  // Phase 3: secondary league updates. Each step is isolated so one failure never blocks the rest.
+  await runRecordBook(client, snapshot);
+  await runStep("Failed to post the preseason roster analysis", () =>
+    processRosterAnalysis(client, snapshot),
+  );
+  await runScheduledMatchups(client);
+  await runStep("Failed to process recruiting news", () => processRecruitingNews(client, snapshot));
+  await runStep("Failed to process the weekly Daily Drive edition", () =>
+    runScheduledNewsletter(client, snapshot),
+  );
+  await runStep("Failed to process Chaos Blitz Room mid-week X-posts", () =>
+    processBlitzXposts(client, snapshot),
+  );
+
+  // Phase 4: the Chaos Blitz Room podcast runs last, after every other step finished.
+  await runBlitzRoomWorker(client);
 }
 
 async function runDynastyApiPoll(client: Client): Promise<void> {
@@ -192,9 +207,14 @@ export function startScheduler(client: Client): void {
   pruneTimer.unref?.();
   globalForScheduler.memoryPruneTimer = pruneTimer;
 
+  // Startup drain: only post pending announcements here. The podcast worker runs at the end of the API poll.
   void runWeekAnnouncements(client).catch((error) => logError("Week announcement processing failed", error));
   const announcementTimer = setInterval(() => {
     void runWeekAnnouncements(client).catch((error) => logError("Week announcement processing failed", error));
+    // Without Dynasty API polling there is no end-of-poll worker, so drain episodes here instead.
+    if (!getDynastyApiKey() && !globalForScheduler.apiStatusPollRunning) {
+      void runBlitzRoomWorker(client);
+    }
   }, WEEK_ANNOUNCEMENT_CHECK_MS);
   announcementTimer.unref?.();
   globalForScheduler.weekAnnouncementTimer = announcementTimer;
@@ -209,6 +229,7 @@ export function startScheduler(client: Client): void {
     logBot(`Checking Dynasty API for week changes every ${API_STATUS_REFRESH_MS / MS_PER_MINUTE} minutes.`);
   } else {
     void updateStatusDashboard(client);
+    void runBlitzRoomWorker(client);
   }
 }
 

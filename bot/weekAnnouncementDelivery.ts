@@ -127,12 +127,17 @@ export async function processWeekAnnouncements(client: Client): Promise<void> {
       if (announcement.status === "pending") {
         await postAnnouncement(client, announcement);
         success = true;
-        void enqueueBlitzEpisode({
-          dynastyId,
-          periodKey: announcement.periodKey,
-          previousWeek: announcement.previousWeek,
-          currentWeek: announcement.currentWeek,
-        }).catch((error) => logError("Blitz Room enqueue failed", error));
+        // Awaited so the episode is queued before the poll reaches the podcast worker at the end.
+        try {
+          await enqueueBlitzEpisode({
+            dynastyId,
+            periodKey: announcement.periodKey,
+            previousWeek: announcement.previousWeek,
+            currentWeek: announcement.currentWeek,
+          });
+        } catch (error) {
+          logError("Blitz Room enqueue failed", error);
+        }
       } else {
         success = await escalate(client, announcement);
       }

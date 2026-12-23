@@ -5,6 +5,7 @@ import { getAnnounceChannelId } from "@/bot/config";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { logBot, logError } from "@/bot/logger";
 import { getBlitzRoomStore, type BlitzRoomStore } from "@/bot/store/blitzRoomStore";
+import { getReadyStore } from "@/bot/store/readyStore";
 import {
   buildCommentaryCardFallbackText,
   renderCommentaryCardPng,
@@ -14,7 +15,10 @@ import { formatBlitzWeekLabel, isOffseasonWeek, stageIndexForWeek } from "@/lib/
 import {
   buildFallbackBlitzXpostCopy,
   detectBlitzEvents,
+  computeStaggeredBlitzXpostTimes,
   getRemainingSharedXpostSlots,
+  getSharedWeeklyXpostCap,
+  isStaggeredBlitzXpostDue,
   isWithinCooldownOrQuietWindow,
   routePersonalityForBlitzEvent,
   type DetectedBlitzEvent,
@@ -44,6 +48,26 @@ export interface ProcessBlitzXpostsOptions {
   lastAdvanceOrEpisodeAtMs?: number | null;
   store?: BlitzRoomStore;
   nowMs?: number;
+  /** Epoch ms when the current week started. Loaded from the calendar when omitted. */
+  weekStartedAtMs?: number | null;
+  /** Epoch ms of the current week's advance deadline, if set. Loaded from the calendar when omitted. */
+  deadlineMs?: number | null;
+  periodKey?: string;
+}
+
+async function loadWeekWindow(): Promise<{ weekStartedAtMs: number | null; deadlineMs: number | null }> {
+  try {
+    const week = await getReadyStore().getWeekState();
+    const started = week.advancedAt ? Date.parse(week.advancedAt) : Number.NaN;
+    const deadline = week.deadline ? Date.parse(week.deadline) : Number.NaN;
+    return {
+      weekStartedAtMs: Number.isFinite(started) ? started : null,
+      deadlineMs: Number.isFinite(deadline) ? deadline : null,
+    };
+  } catch (error) {
+    logError("Failed to load the week window for Chaos Blitz Room X-post staggering", error);
+    return { weekStartedAtMs: null, deadlineMs: null };
+  }
 }
 
 export async function deliverBlitzXposts(
@@ -107,6 +131,36 @@ export async function deliverBlitzXposts(
     lastAdvanceOrEpisodeAtMs: options.lastAdvanceOrEpisodeAtMs,
   });
   if (cooldownCheck.blocked) {
+    return { posted: 0, suppressedCap: 0, suppressedCooldown: pending.length };
+  }
+
+  /* Mid-week stagger: silent for the first 6 hours after the week starts, then at most one
+     post per poll at seeded random times spread across the week, at least 12 hours apart. */
+  let weekStartedAtMs = options.weekStartedAtMs;
+  let deadlineMs = options.deadlineMs;
+  if (weekStartedAtMs === undefined || deadlineMs === undefined) {
+    const loaded = await loadWeekWindow();
+    if (weekStartedAtMs === undefined) weekStartedAtMs = loaded.weekStartedAtMs;
+    if (deadlineMs === undefined) deadlineMs = loaded.deadlineMs;
+  }
+  const scheduledTimesMs = weekStartedAtMs == null
+    ? []
+    : computeStaggeredBlitzXpostTimes({
+        leagueId: options.leagueId,
+        seasonYear: options.seasonYear,
+        periodKey: options.periodKey ?? String(options.seasonYear) + ":" + String(options.weekIndex),
+        slotCount: getSharedWeeklyXpostCap(options.weekIndex),
+        weekStartedAtMs,
+        deadlineMs: deadlineMs ?? null,
+      });
+  const staggerCheck = isStaggeredBlitzXpostDue({
+    nowMs,
+    weekStartedAtMs,
+    scheduledTimesMs,
+    postedBlitzThisWeekCount: blitzPosted,
+    lastBlitzXpostAtMs: lastPostedAt ? Date.parse(lastPostedAt) : null,
+  });
+  if (!staggerCheck.due) {
     return { posted: 0, suppressedCap: 0, suppressedCooldown: pending.length };
   }
 
@@ -234,7 +288,7 @@ export async function processBlitzXposts(
     games: [],
   });
 
-  if (events.length === 0) return;
+  // Pending candidates from earlier polls still get their staggered delivery check.
   await deliverBlitzXposts(client, {
     leagueId,
     seasonYear: period.season,

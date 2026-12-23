@@ -318,3 +318,101 @@ export function detectBlitzEvents(input: DetectBlitzEventsInput): DetectedBlitzE
 
   return sortDetectedBlitzEvents(detected);
 }
+
+/*
+ * Mid-week stagger: Chaos Blitz Room X-posts never fire on advance day and never burst.
+ * Each week gets deterministic, seeded fire times spread across the active week window.
+ */
+export const XPOST_WEEK_START_QUIET_MS = 6 * 60 * 60 * 1000;
+export const XPOST_PRE_DEADLINE_BUFFER_MS = 4 * 60 * 60 * 1000;
+export const XPOST_NO_DEADLINE_WINDOW_END_MS = 42 * 60 * 60 * 1000;
+export const XPOST_MIN_STAGGER_GAP_MS = 12 * 60 * 60 * 1000;
+
+/** Deterministic hash of a seed string to a fraction in [0, 1). */
+export function seededUnitFraction(seed: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash ^= seed.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  // Final avalanche so nearby seeds (slot 0 vs slot 1) spread apart.
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 2246822507);
+  hash ^= hash >>> 13;
+  hash = Math.imul(hash, 3266489909);
+  hash ^= hash >>> 16;
+  return (hash >>> 0) / 4294967296;
+}
+
+/**
+ * Returns the sorted fire times (epoch ms) for this week's Blitz Room X-post slots.
+ * Window: [weekStartedAt + 6h, deadline minus 4h], or [weekStartedAt + 6h, weekStartedAt + 42h]
+ * when no deadline is set. Slots are random within the window but always at least 12h apart.
+ * If the window is too short for every slot, later slots are dropped.
+ */
+export function computeStaggeredBlitzXpostTimes(options: {
+  leagueId: number;
+  seasonYear: number;
+  periodKey: string;
+  slotCount: number;
+  weekStartedAtMs: number;
+  deadlineMs?: number | null;
+}): number[] {
+  const windowStart = options.weekStartedAtMs + XPOST_WEEK_START_QUIET_MS;
+  const hasDeadline = options.deadlineMs != null && Number.isFinite(options.deadlineMs);
+  const windowEnd = hasDeadline
+    ? (options.deadlineMs as number) - XPOST_PRE_DEADLINE_BUFFER_MS
+    : options.weekStartedAtMs + XPOST_NO_DEADLINE_WINDOW_END_MS;
+  const windowLength = windowEnd - windowStart;
+  if (!(windowLength > 0) || options.slotCount <= 0) return [];
+
+  let slotCount = Math.floor(options.slotCount);
+  while (slotCount > 1 && windowLength < (slotCount - 1) * XPOST_MIN_STAGGER_GAP_MS) {
+    slotCount -= 1;
+  }
+  if (slotCount > 1 && windowLength < (slotCount - 1) * XPOST_MIN_STAGGER_GAP_MS) return [];
+
+  // Place sorted random offsets in the slack, then add index * 12h so gaps are guaranteed.
+  const slack = windowLength - (slotCount - 1) * XPOST_MIN_STAGGER_GAP_MS;
+  const offsets: number[] = [];
+  for (let slotIndex = 0; slotIndex < slotCount; slotIndex += 1) {
+    const seed = [options.leagueId, options.seasonYear, options.periodKey, slotIndex].join(":");
+    offsets.push(seededUnitFraction(seed) * slack);
+  }
+  offsets.sort((a, b) => a - b);
+  return offsets.map((offset, index) =>
+    Math.round(windowStart + offset + index * XPOST_MIN_STAGGER_GAP_MS),
+  );
+}
+
+/** True when the next unposted slot's fire time has arrived and the 12h gap is respected. */
+export function isStaggeredBlitzXpostDue(options: {
+  nowMs: number;
+  weekStartedAtMs: number | null | undefined;
+  scheduledTimesMs: readonly number[];
+  postedBlitzThisWeekCount: number;
+  lastBlitzXpostAtMs?: number | null;
+}): { due: boolean; reason?: string } {
+  const weekStartedAtMs = options.weekStartedAtMs;
+  if (weekStartedAtMs == null || !Number.isFinite(weekStartedAtMs)) {
+    return { due: false, reason: "week start unknown" };
+  }
+  if (options.nowMs < weekStartedAtMs + XPOST_WEEK_START_QUIET_MS) {
+    return { due: false, reason: "quiet during the first 6 hours after the week started" };
+  }
+  const nextSlot = options.scheduledTimesMs[Math.max(0, options.postedBlitzThisWeekCount)];
+  if (nextSlot == null) {
+    return { due: false, reason: "no remaining staggered slot this week" };
+  }
+  if (options.nowMs < nextSlot) {
+    return { due: false, reason: "next staggered slot has not arrived" };
+  }
+  if (
+    options.lastBlitzXpostAtMs != null &&
+    options.lastBlitzXpostAtMs >= weekStartedAtMs &&
+    options.nowMs - options.lastBlitzXpostAtMs < XPOST_MIN_STAGGER_GAP_MS
+  ) {
+    return { due: false, reason: "12 hour minimum gap between Blitz Room X-posts" };
+  }
+  return { due: true };
+}
