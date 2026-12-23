@@ -178,7 +178,7 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
     "9. The hosts are fictional characters. Never write lines that claim a host is a real broadcaster, and never imitate or name real media personalities as speakers.",
     "10. Do not write the AI disclosure line yourself; the pipeline appends the fixed disclosure turn.",
     "11. Stay strictly in character per the character bible below for each host, including cadence, worldview, blind spots, banter dynamics, mannerisms, and never says lists.",
-    "12. Never use any phrase from the anti-slop blacklist below, or close variants.",
+    "12. Never use any phrase from the anti-slop blacklist below, or close variants. Never use the word folks anywhere, in any host's lines, show notes, title, or summary. This applies especially to Moe's opener: do not open with Listen up, folks or similar crowd greetings.",
     "13. Use the memory block for callbacks to prior episodes, running jokes, grudges, host takes, and Vinny's ledger. Callbacks must match memory exactly; never invent past events or quotes.",
     "14. Write natural banter: hosts interrupt, react, and push back. Avoid polite turn-taking monologues.",
     "15. Follow the segment plan below turn for turn so the episode lands in its word target, and always return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
@@ -248,6 +248,44 @@ export function measurePreviousDraft(script: BlitzScript): PreviousDraftStats {
   };
 }
 
+const STRUCTURAL_FAILURE_CODES = new Set([
+  "word_budget",
+  "turn_budget",
+  "duration_bounds",
+  "show_notes_count",
+  "char_cap",
+  "speaker_turn_floor",
+  "speaker_word_cap",
+  "missing_disclosure",
+  "script_parse_failed",
+]);
+
+/** True when length, turns, runtime, show notes, and balance passed and only localized checks failed. */
+export function isSurgicalRevision(priorFailures: readonly QualityGateFailure[]): boolean {
+  return priorFailures.length > 0 && priorFailures.every((f) => !STRUCTURAL_FAILURE_CODES.has(f.code));
+}
+
+function previousDraftJsonLines(previousScript: BlitzScript): string[] {
+  const turns = previousScript.turns
+    .filter((t) => !isDisclosureTurn(t))
+    .map((t) => {
+      const out: Record<string, unknown> = { speaker: t.speaker, text: t.text };
+      if (t.pause_after_ms !== undefined) out.pause_after_ms = t.pause_after_ms;
+      if (t.segment !== undefined) out.segment = t.segment;
+      return out;
+    });
+  return [
+    "",
+    "Previous draft JSON (spoken turns and show notes only; the appended AI disclosure turn is removed, so do not add one). Turn indices in the failures above refer to this turns array:",
+    JSON.stringify({
+      title: previousScript.title,
+      summary: previousScript.summary,
+      showNotes: previousScript.showNotes,
+      turns,
+    }),
+  ];
+}
+
 function buildRevisionGuidance(
   packet: BlitzEpisodePacket,
   priorFailures: readonly QualityGateFailure[],
@@ -266,10 +304,30 @@ function buildRevisionGuidance(
   ];
 
   const stats = previousScript ? measurePreviousDraft(previousScript) : null;
+  if (previousScript) {
+    lines.push(...previousDraftJsonLines(previousScript));
+  }
+  const surgical = Boolean(previousScript) && isSurgicalRevision(priorFailures);
+  if (surgical && previousScript) {
+    const offending = priorFailures
+      .filter((f) => f.turnIndex !== undefined)
+      .map((f) => "turn " + f.turnIndex + (f.speaker ? " (" + f.speaker + ")" : "") + " [" + f.code + "]: " + f.detail);
+    lines.push(
+      "",
+      "SURGICAL EDIT MODE: the previous draft already passed word count, turn count, runtime, and show notes. Only the isolated issues listed above failed.",
+      "Keep every passing turn intact, verbatim, in the same order, with the same speaker. Do not rewrite, reorder, merge, split, add, or remove turns. Keep the title, summary, and show notes unchanged unless one of them is named in the failures.",
+      offending.length > 0
+        ? "Only rewrite these offending turns: " + offending.join(" | ")
+        : "Only rewrite the specific text named in the failures above.",
+      "In each offending turn, replace only the banned or offending wording with an in character alternative of similar length, so word count, turn count, and runtime stay locked in range. Never use folks or any anti-slop phrase in the replacement. Return the full JSON script.",
+    );
+    return lines;
+  }
   const avgTurn = Math.round((target.avgWordsPerTurnMin + target.avgWordsPerTurnMax) / 2);
 
   if (stats) {
     lines.push(
+      "Edit the previous draft JSON in place. Do not rewrite the episode from scratch, and do not shrink it.",
       "Previous draft measured " + stats.words + " spoken words across " + stats.turns + " turns, estimated runtime " + stats.estimatedDurationSec + "s, and " + stats.showNotes + " show notes.",
     );
     lines.push(
