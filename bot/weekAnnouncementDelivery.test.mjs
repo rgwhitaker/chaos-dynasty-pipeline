@@ -7,6 +7,7 @@ import ts from "typescript";
 import * as discord from "discord.js";
 
 function setup({
+  leagueRoleId = "league",
   getWeekName = (index) => `Week ${index}`,
   renderCard = async () => Buffer.from("fake-png-bytes"),
   buildCardInput = async (announcement) => ({
@@ -46,6 +47,7 @@ function setup({
   const advanceStore = new InMemoryDynastyAdvanceStore();
   const sent = [];
   const errors = [];
+  const warnings = [];
   let postFailures = 0;
   const members = new Map([
     ["a", { id: "a", user: { bot: false }, send: async (message) => sent.push(["dm-a", message]) }],
@@ -58,11 +60,11 @@ function setup({
     }) },
   };
   const config = {
-    getLeagueConfig: () => ({ dynastyId: "test", leagueRoleId: "league", commissionerRoleId: "commish" }),
+    getLeagueConfig: () => ({ dynastyId: "test", leagueRoleId, commissionerRoleId: "commish" }),
     getAnnounceChannelId: () => "channel",
     getGuildId: () => "guild",
   };
-  const logger = { logBot: () => {}, logError: (...args) => errors.push(args) };
+  const logger = { logBot: () => {}, logError: (...args) => errors.push(args), logWarn: (...args) => warnings.push(args) };
   const helper = load("./commissionerNotifications.ts", {
     "@/bot/config": config, "@/bot/logger": logger,
     "@/bot/store/dynastyAdvanceStore": { getDynastyAdvanceStore: () => advanceStore },
@@ -102,7 +104,7 @@ function setup({
     "@/lib/weekSchedule": { getWeekName },
   });
   return {
-    store, client, sent, errors, members,
+    store, client, sent, errors, warnings, members,
     process: () => delivery.processWeekAnnouncements(client),
     failPosts: (count) => { postFailures = count; },
     advance: (milliseconds) => { now += milliseconds; },
@@ -253,4 +255,27 @@ test("normal 0 -> 1 row still posts Preseason -> Week 0 with card and buttons", 
   assert.match(x.sent[0][1].content, /Preseason → Week 0/);
   assert.equal(x.sent[0][1].files.length, 1);
   assert.equal(x.sent[0][1].components.length, 1);
+});
+
+test("when leagueRoleId is unset, posts silently without @everyone and logs a warning", async () => {
+  const x = setup({ leagueRoleId: "" });
+  await x.enqueue();
+  await x.process();
+  assert.equal(x.sent.length, 1);
+  const msg = x.sent[0][1];
+  assert.doesNotMatch(msg.content, /@everyone|<@&/);
+  assert.equal(msg.content, "📢 **Week 3 → Week 4**");
+  assert.deepEqual(JSON.parse(JSON.stringify(msg.allowedMentions)), { parse: [] });
+  assert.ok(x.warnings.some((args) => /DISCORD_LEAGUE_ROLE_ID/i.test(String(args[0]))));
+
+  // Text fallback path also posts silently without @everyone
+  const y = setup({
+    leagueRoleId: "",
+    renderCard: async () => { throw new Error("render boom"); },
+  });
+  await y.enqueue();
+  await y.process();
+  const fallbackMsg = y.sent[0][1];
+  assert.doesNotMatch(fallbackMsg.content, /@everyone|<@&/);
+  assert.deepEqual(JSON.parse(JSON.stringify(fallbackMsg.allowedMentions)), { parse: [] });
 });

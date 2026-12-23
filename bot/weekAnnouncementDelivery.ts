@@ -3,7 +3,7 @@ import { AttachmentBuilder, type Client, type MessageCreateOptions } from "disco
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { notifyCommissioners } from "@/bot/commissionerNotifications";
 import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
-import { logBot, logError } from "@/bot/logger";
+import { logBot, logError, logWarn } from "@/bot/logger";
 import { getWeekAnnouncementStore, type ClaimedWeekAnnouncement } from "@/bot/store/weekAnnouncementStore";
 import {
   formatEasternDeadline,
@@ -47,10 +47,13 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
   const channel = await fetchSendableTextChannel(client, channelId);
   if (!channel) throw new Error(`Announcement channel ${channelId} is unavailable.`);
   const { leagueRoleId } = getLeagueConfig();
-  const mention = leagueRoleId ? `<@&${leagueRoleId}>` : "@everyone";
+  if (!leagueRoleId) {
+    logWarn("DISCORD_LEAGUE_ROLE_ID is not configured; posting week announcement silently without a role mention.");
+  }
+  const mention = leagueRoleId ? `<@&${leagueRoleId}>` : "";
   const allowedMentions: NonNullable<MessageCreateOptions["allowedMentions"]> = leagueRoleId
     ? { roles: [leagueRoleId] }
-    : { parse: ["everyone"] };
+    : { parse: [] };
   const prevName = getWeekName(announcement.previousWeek);
   const currName = getWeekName(announcement.currentWeek);
   const components = [buildWeekAdvanceButtons(announcement.periodKey)];
@@ -73,7 +76,7 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
       description: buildCardAltText(announcement),
     });
     await channel.send({
-      content: `${mention}  📢 **${prevName} → ${currName}**`,
+      content: mention ? `${mention}  📢 **${prevName} → ${currName}**` : `📢 **${prevName} → ${currName}**`,
       files: [attachment],
       components,
       allowedMentions,
@@ -84,7 +87,9 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
   const deadlineText = formatDeadline(announcement.deadline);
   const deadlineLine = deadlineText ? `\n🗓️ Deadline: ${deadlineText}` : "";
   await channel.send({
-    content: `${mention}\n📢 Dynasty API detected a new week: **${prevName} → ${currName}**.${deadlineLine}`,
+    content: mention
+      ? `${mention}\n📢 Dynasty API detected a new week: **${prevName} → ${currName}**.${deadlineLine}`
+      : `📢 Dynasty API detected a new week: **${prevName} → ${currName}**.${deadlineLine}`,
     components,
     allowedMentions,
   });
