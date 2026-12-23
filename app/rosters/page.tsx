@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { RostersClient } from "@/components/RostersClient";
 import { SiteNav } from "@/components/SiteNav";
 import { TeamMedallion } from "@/components/TeamMedallion";
@@ -28,10 +29,11 @@ export default async function RostersPage() {
         {/* 7-Program OVR / OFF / DEF Comparison Cards */}
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
           {sortedByOvr.map((coach) => (
-            <article
+            <Link
               key={coach.memberUserId}
+              href={`/teams/${coach.teamSlug}`}
               style={{ borderTop: `3px solid ${coach.accentColor}` }}
-              className="cd-card flex flex-col gap-3 p-4"
+              className="cd-card flex flex-col gap-3 p-4 transition hover:border-[var(--accent-stroke)]"
             >
               <div className="flex items-center gap-2.5">
                 <TeamMedallion slug={coach.logoSlug} teamName={coach.teamName} size={36} />
@@ -64,7 +66,7 @@ export default async function RostersPage() {
                   </div>
                 </div>
               </div>
-            </article>
+            </Link>
           ))}
         </section>
 

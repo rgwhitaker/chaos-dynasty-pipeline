@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import type { CoachPowerRow } from "@/lib/website/dashboardHelpers";
 import { TeamMedallion } from "./TeamMedallion";
@@ -87,17 +88,20 @@ export function StandingsClient({ coaches, conferences }: StandingsClientProps) 
                       {coach.rank}
                     </td>
                     <td className="px-3 py-3">
-                      <div className="flex items-center gap-3">
+                      <Link
+                        href={`/teams/${coach.teamSlug}`}
+                        className="group flex items-center gap-3"
+                      >
                         <TeamMedallion slug={coach.logoSlug} teamName={coach.teamName} size={36} />
                         <div>
-                          <div className="text-[15px] font-bold leading-tight text-[var(--text-primary)]">
+                          <div className="text-[15px] font-bold leading-tight text-[var(--text-primary)] group-hover:text-[var(--accent-primary)]">
                             {coach.coachName}
                           </div>
                           <div className="mt-0.5 text-xs text-[var(--text-muted)]">
                             {coach.teamName}
                           </div>
                         </div>
-                      </div>
+                      </Link>
                     </td>
                     <td className="px-3 py-3 text-center text-xs font-semibold text-[var(--text-secondary)]">
                       {coach.conference}
