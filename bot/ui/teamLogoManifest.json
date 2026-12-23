@@ -1,0 +1,830 @@
+[
+  {
+    "slug": "air-force",
+    "name": "Air Force",
+    "mascot": "Falcons",
+    "file": "air-force-100.webp"
+  },
+  {
+    "slug": "akron",
+    "name": "Akron",
+    "mascot": "Zips",
+    "file": "akron-100.webp"
+  },
+  {
+    "slug": "alabama",
+    "name": "Alabama",
+    "mascot": "Crimson Tide",
+    "file": "alabama-100.webp"
+  },
+  {
+    "slug": "appalachian-state",
+    "name": "Appalachian State",
+    "mascot": "Mountaineers",
+    "file": "appalachian-state-100.webp"
+  },
+  {
+    "slug": "arizona",
+    "name": "Arizona",
+    "mascot": "Wildcats",
+    "file": "arizona-100.webp"
+  },
+  {
+    "slug": "arizona-state",
+    "name": "Arizona State",
+    "mascot": "Sun Devils",
+    "file": "arizona-state-100.webp"
+  },
+  {
+    "slug": "arkansas",
+    "name": "Arkansas",
+    "mascot": "Razorbacks",
+    "file": "arkansas-100.webp"
+  },
+  {
+    "slug": "arkansas-state",
+    "name": "Arkansas State",
+    "mascot": "Red Wolves",
+    "file": "arkansas-state-100.webp"
+  },
+  {
+    "slug": "army",
+    "name": "Army",
+    "mascot": "Black Knights",
+    "file": "army-100.webp"
+  },
+  {
+    "slug": "auburn",
+    "name": "Auburn",
+    "mascot": "Tigers",
+    "file": "auburn-100.webp"
+  },
+  {
+    "slug": "ball-state",
+    "name": "Ball State",
+    "mascot": "Cardinals",
+    "file": "ball-state-100.webp"
+  },
+  {
+    "slug": "baylor",
+    "name": "Baylor",
+    "mascot": "Bears",
+    "file": "baylor-100.webp"
+  },
+  {
+    "slug": "boise-state",
+    "name": "Boise State",
+    "mascot": "Broncos",
+    "file": "boise-state-100.webp"
+  },
+  {
+    "slug": "boston-college",
+    "name": "Boston College",
+    "mascot": "Eagles",
+    "file": "boston-college-100.webp"
+  },
+  {
+    "slug": "bowling-green",
+    "name": "Bowling Green",
+    "mascot": "Falcons",
+    "file": "bowling-green-100.webp"
+  },
+  {
+    "slug": "buffalo",
+    "name": "Buffalo",
+    "mascot": "Bulls",
+    "file": "buffalo-100.webp"
+  },
+  {
+    "slug": "byu",
+    "name": "BYU",
+    "mascot": "Cougars",
+    "file": "byu-100.webp"
+  },
+  {
+    "slug": "california",
+    "name": "California",
+    "mascot": "Golden Bears",
+    "file": "california-100.webp"
+  },
+  {
+    "slug": "central-michigan",
+    "name": "Central Michigan",
+    "mascot": "Chippewas",
+    "file": "central-michigan-100.webp"
+  },
+  {
+    "slug": "charlotte",
+    "name": "Charlotte",
+    "mascot": "49ers",
+    "file": "charlotte-100.webp"
+  },
+  {
+    "slug": "cincinnati",
+    "name": "Cincinnati",
+    "mascot": "Bearcats",
+    "file": "cincinnati-100.webp"
+  },
+  {
+    "slug": "clemson",
+    "name": "Clemson",
+    "mascot": "Tigers",
+    "file": "clemson-100.webp"
+  },
+  {
+    "slug": "coastal-carolina",
+    "name": "Coastal Carolina",
+    "mascot": "Chanticleers",
+    "file": "coastal-carolina-100.webp"
+  },
+  {
+    "slug": "colorado",
+    "name": "Colorado",
+    "mascot": "Buffaloes",
+    "file": "colorado-100.webp"
+  },
+  {
+    "slug": "colorado-state",
+    "name": "Colorado State",
+    "mascot": "Rams",
+    "file": "colorado-state-100.webp"
+  },
+  {
+    "slug": "delaware",
+    "name": "Delaware",
+    "mascot": "Fightin' Blue Hens",
+    "file": "delaware-100.webp"
+  },
+  {
+    "slug": "duke",
+    "name": "Duke",
+    "mascot": "Blue Devils",
+    "file": "duke-100.webp"
+  },
+  {
+    "slug": "east-carolina",
+    "name": "East Carolina",
+    "mascot": "Pirates",
+    "file": "east-carolina-100.webp"
+  },
+  {
+    "slug": "eastern-michigan",
+    "name": "Eastern Michigan",
+    "mascot": "Eagles",
+    "file": "eastern-michigan-100.webp"
+  },
+  {
+    "slug": "fiu",
+    "name": "FIU",
+    "mascot": "Panthers",
+    "file": "fiu-100.webp"
+  },
+  {
+    "slug": "florida",
+    "name": "Florida",
+    "mascot": "Gators",
+    "file": "florida-100.webp"
+  },
+  {
+    "slug": "florida-atlantic",
+    "name": "Florida Atlantic",
+    "mascot": "Owls",
+    "file": "florida-atlantic-100.webp"
+  },
+  {
+    "slug": "florida-state",
+    "name": "Florida State",
+    "mascot": "Seminoles",
+    "file": "florida-state-100.webp"
+  },
+  {
+    "slug": "fresno-state",
+    "name": "Fresno State",
+    "mascot": "Bulldogs",
+    "file": "fresno-state-100.webp"
+  },
+  {
+    "slug": "georgia",
+    "name": "Georgia",
+    "mascot": "Bulldogs",
+    "file": "georgia-100.webp"
+  },
+  {
+    "slug": "georgia-southern",
+    "name": "Georgia Southern",
+    "mascot": "Eagles",
+    "file": "georgia-southern-100.webp"
+  },
+  {
+    "slug": "georgia-state",
+    "name": "Georgia State",
+    "mascot": "Panthers",
+    "file": "georgia-state-100.webp"
+  },
+  {
+    "slug": "georgia-tech",
+    "name": "Georgia Tech",
+    "mascot": "Yellow Jackets",
+    "file": "georgia-tech-100.webp"
+  },
+  {
+    "slug": "hawaii",
+    "name": "Hawaii",
+    "mascot": "Rainbow Warriors",
+    "file": "hawaii-100.webp"
+  },
+  {
+    "slug": "houston",
+    "name": "Houston",
+    "mascot": "Cougars",
+    "file": "houston-100.webp"
+  },
+  {
+    "slug": "illinois",
+    "name": "Illinois",
+    "mascot": "Fighting Illini",
+    "file": "illinois-100.webp"
+  },
+  {
+    "slug": "indiana",
+    "name": "Indiana",
+    "mascot": "Hoosiers",
+    "file": "indiana-100.webp"
+  },
+  {
+    "slug": "iowa",
+    "name": "Iowa",
+    "mascot": "Hawkeyes",
+    "file": "iowa-100.webp"
+  },
+  {
+    "slug": "iowa-state",
+    "name": "Iowa State",
+    "mascot": "Cyclones",
+    "file": "iowa-state-100.webp"
+  },
+  {
+    "slug": "jacksonville-state",
+    "name": "Jacksonville State",
+    "mascot": "Gamecocks",
+    "file": "jacksonville-state-100.webp"
+  },
+  {
+    "slug": "james-madison",
+    "name": "James Madison",
+    "mascot": "Dukes",
+    "file": "james-madison-100.webp"
+  },
+  {
+    "slug": "kansas",
+    "name": "Kansas",
+    "mascot": "Jayhawks",
+    "file": "kansas-100.webp"
+  },
+  {
+    "slug": "kansas-state",
+    "name": "Kansas State",
+    "mascot": "Wildcats",
+    "file": "kansas-state-100.webp"
+  },
+  {
+    "slug": "kennesaw-state",
+    "name": "Kennesaw State",
+    "mascot": "Owls",
+    "file": "kennesaw-state-100.webp"
+  },
+  {
+    "slug": "kent-state",
+    "name": "Kent State",
+    "mascot": "Golden Flashes",
+    "file": "kent-state-100.webp"
+  },
+  {
+    "slug": "kentucky",
+    "name": "Kentucky",
+    "mascot": "Wildcats",
+    "file": "kentucky-100.webp"
+  },
+  {
+    "slug": "liberty",
+    "name": "Liberty",
+    "mascot": "Flames",
+    "file": "liberty-100.webp"
+  },
+  {
+    "slug": "louisiana",
+    "name": "Louisiana",
+    "mascot": "Ragin' Cajuns",
+    "file": "louisiana-100.webp"
+  },
+  {
+    "slug": "louisiana-tech",
+    "name": "Louisiana Tech",
+    "mascot": "Bulldogs",
+    "file": "louisiana-tech-100.webp"
+  },
+  {
+    "slug": "louisville",
+    "name": "Louisville",
+    "mascot": "Cardinals",
+    "file": "louisville-100.webp"
+  },
+  {
+    "slug": "lsu",
+    "name": "LSU",
+    "mascot": "Tigers",
+    "file": "lsu-100.webp"
+  },
+  {
+    "slug": "marshall",
+    "name": "Marshall",
+    "mascot": "Thundering Herd",
+    "file": "marshall-100.webp"
+  },
+  {
+    "slug": "maryland",
+    "name": "Maryland",
+    "mascot": "Terrapins",
+    "file": "maryland-100.webp"
+  },
+  {
+    "slug": "memphis",
+    "name": "Memphis",
+    "mascot": "Tigers",
+    "file": "memphis-100.webp"
+  },
+  {
+    "slug": "miami-fl",
+    "name": "Miami (FL)",
+    "mascot": "Hurricanes",
+    "file": "miami-fl-100.webp"
+  },
+  {
+    "slug": "miami-oh",
+    "name": "Miami (OH)",
+    "mascot": "RedHawks",
+    "file": "miami-oh-100.webp"
+  },
+  {
+    "slug": "michigan",
+    "name": "Michigan",
+    "mascot": "Wolverines",
+    "file": "michigan-100.webp"
+  },
+  {
+    "slug": "michigan-state",
+    "name": "Michigan State",
+    "mascot": "Spartans",
+    "file": "michigan-state-100.webp"
+  },
+  {
+    "slug": "middle-tennessee",
+    "name": "Middle Tennessee",
+    "mascot": "Blue Raiders",
+    "file": "middle-tennessee-100.webp"
+  },
+  {
+    "slug": "minnesota",
+    "name": "Minnesota",
+    "mascot": "Golden Gophers",
+    "file": "minnesota-100.webp"
+  },
+  {
+    "slug": "mississippi-state",
+    "name": "Mississippi State",
+    "mascot": "Bulldogs",
+    "file": "mississippi-state-100.webp"
+  },
+  {
+    "slug": "missouri",
+    "name": "Missouri",
+    "mascot": "Tigers",
+    "file": "missouri-100.webp"
+  },
+  {
+    "slug": "missouri-state",
+    "name": "Missouri State",
+    "mascot": "Bears",
+    "file": "missouri-state-100.webp"
+  },
+  {
+    "slug": "navy",
+    "name": "Navy",
+    "mascot": "Midshipmen",
+    "file": "navy-100.webp"
+  },
+  {
+    "slug": "nc-state",
+    "name": "NC State",
+    "mascot": "Wolfpack",
+    "file": "nc-state-100.webp"
+  },
+  {
+    "slug": "nebraska",
+    "name": "Nebraska",
+    "mascot": "Cornhuskers",
+    "file": "nebraska-100.webp"
+  },
+  {
+    "slug": "nevada",
+    "name": "Nevada",
+    "mascot": "Wolf Pack",
+    "file": "nevada-100.webp"
+  },
+  {
+    "slug": "new-mexico",
+    "name": "New Mexico",
+    "mascot": "Lobos",
+    "file": "new-mexico-100.webp"
+  },
+  {
+    "slug": "new-mexico-state",
+    "name": "New Mexico State",
+    "mascot": "Aggies",
+    "file": "new-mexico-state-100.webp"
+  },
+  {
+    "slug": "north-carolina",
+    "name": "North Carolina",
+    "mascot": "Tar Heels",
+    "file": "north-carolina-100.webp"
+  },
+  {
+    "slug": "north-dakota-state",
+    "name": "North Dakota State",
+    "mascot": "Bison",
+    "file": "north-dakota-state-100.webp"
+  },
+  {
+    "slug": "north-texas",
+    "name": "North Texas",
+    "mascot": "Mean Green",
+    "file": "north-texas-100.webp"
+  },
+  {
+    "slug": "northern-illinois",
+    "name": "Northern Illinois",
+    "mascot": "Huskies",
+    "file": "northern-illinois-100.webp"
+  },
+  {
+    "slug": "northwestern",
+    "name": "Northwestern",
+    "mascot": "Wildcats",
+    "file": "northwestern-100.webp"
+  },
+  {
+    "slug": "notre-dame",
+    "name": "Notre Dame",
+    "mascot": "Fighting Irish",
+    "file": "notre-dame-100.webp"
+  },
+  {
+    "slug": "ohio",
+    "name": "Ohio",
+    "mascot": "Bobcats",
+    "file": "ohio-100.webp"
+  },
+  {
+    "slug": "ohio-state",
+    "name": "Ohio State",
+    "mascot": "Buckeyes",
+    "file": "ohio-state-100.webp"
+  },
+  {
+    "slug": "oklahoma",
+    "name": "Oklahoma",
+    "mascot": "Sooners",
+    "file": "oklahoma-100.webp"
+  },
+  {
+    "slug": "oklahoma-state",
+    "name": "Oklahoma State",
+    "mascot": "Cowboys",
+    "file": "oklahoma-state-100.webp"
+  },
+  {
+    "slug": "old-dominion",
+    "name": "Old Dominion",
+    "mascot": "Monarchs",
+    "file": "old-dominion-100.webp"
+  },
+  {
+    "slug": "ole-miss",
+    "name": "Ole Miss",
+    "mascot": "Rebels",
+    "file": "ole-miss-100.webp"
+  },
+  {
+    "slug": "oregon",
+    "name": "Oregon",
+    "mascot": "Ducks",
+    "file": "oregon-100.webp"
+  },
+  {
+    "slug": "oregon-state",
+    "name": "Oregon State",
+    "mascot": "Beavers",
+    "file": "oregon-state-100.webp"
+  },
+  {
+    "slug": "penn-state",
+    "name": "Penn State",
+    "mascot": "Nittany Lions",
+    "file": "penn-state-100.webp"
+  },
+  {
+    "slug": "pittsburgh",
+    "name": "Pittsburgh",
+    "mascot": "Panthers",
+    "file": "pittsburgh-100.webp"
+  },
+  {
+    "slug": "purdue",
+    "name": "Purdue",
+    "mascot": "Boilermakers",
+    "file": "purdue-100.webp"
+  },
+  {
+    "slug": "rice",
+    "name": "Rice",
+    "mascot": "Owls",
+    "file": "rice-100.webp"
+  },
+  {
+    "slug": "rutgers",
+    "name": "Rutgers",
+    "mascot": "Scarlet Knights",
+    "file": "rutgers-100.webp"
+  },
+  {
+    "slug": "sacramento-state",
+    "name": "Sacramento State University",
+    "mascot": "Hornets",
+    "file": "sacramento-state-100.webp"
+  },
+  {
+    "slug": "sam-houston",
+    "name": "Sam Houston",
+    "mascot": "Bearkats",
+    "file": "sam-houston-100.webp"
+  },
+  {
+    "slug": "san-diego-state",
+    "name": "San Diego State",
+    "mascot": "Aztecs",
+    "file": "san-diego-state-100.webp"
+  },
+  {
+    "slug": "san-jose-state",
+    "name": "San Jose State",
+    "mascot": "Spartans",
+    "file": "san-jose-state-100.webp"
+  },
+  {
+    "slug": "smu",
+    "name": "SMU",
+    "mascot": "Mustangs",
+    "file": "smu-100.webp"
+  },
+  {
+    "slug": "south-alabama",
+    "name": "South Alabama",
+    "mascot": "Jaguars",
+    "file": "south-alabama-100.webp"
+  },
+  {
+    "slug": "south-carolina",
+    "name": "South Carolina",
+    "mascot": "Gamecocks",
+    "file": "south-carolina-100.webp"
+  },
+  {
+    "slug": "south-florida",
+    "name": "South Florida",
+    "mascot": "Bulls",
+    "file": "south-florida-100.webp"
+  },
+  {
+    "slug": "southern-miss",
+    "name": "Southern Miss",
+    "mascot": "Golden Eagles",
+    "file": "southern-miss-100.webp"
+  },
+  {
+    "slug": "stanford",
+    "name": "Stanford",
+    "mascot": "Cardinal",
+    "file": "stanford-100.webp"
+  },
+  {
+    "slug": "syracuse",
+    "name": "Syracuse",
+    "mascot": "Orange",
+    "file": "syracuse-100.webp"
+  },
+  {
+    "slug": "tcu",
+    "name": "TCU",
+    "mascot": "Horned Frogs",
+    "file": "tcu-100.webp"
+  },
+  {
+    "slug": "temple",
+    "name": "Temple",
+    "mascot": "Owls",
+    "file": "temple-100.webp"
+  },
+  {
+    "slug": "tennessee",
+    "name": "Tennessee",
+    "mascot": "Volunteers",
+    "file": "tennessee-100.webp"
+  },
+  {
+    "slug": "texas",
+    "name": "Texas",
+    "mascot": "Longhorns",
+    "file": "texas-100.webp"
+  },
+  {
+    "slug": "texas-am",
+    "name": "Texas A&M",
+    "mascot": "Aggies",
+    "file": "texas-am-100.webp"
+  },
+  {
+    "slug": "texas-state",
+    "name": "Texas State",
+    "mascot": "Bobcats",
+    "file": "texas-state-100.webp"
+  },
+  {
+    "slug": "texas-tech",
+    "name": "Texas Tech",
+    "mascot": "Red Raiders",
+    "file": "texas-tech-100.webp"
+  },
+  {
+    "slug": "toledo",
+    "name": "Toledo",
+    "mascot": "Rockets",
+    "file": "toledo-100.webp"
+  },
+  {
+    "slug": "troy",
+    "name": "Troy",
+    "mascot": "Trojans",
+    "file": "troy-100.webp"
+  },
+  {
+    "slug": "tulane",
+    "name": "Tulane",
+    "mascot": "Green Wave",
+    "file": "tulane-100.webp"
+  },
+  {
+    "slug": "tulsa",
+    "name": "Tulsa",
+    "mascot": "Golden Hurricane",
+    "file": "tulsa-100.webp"
+  },
+  {
+    "slug": "uab",
+    "name": "UAB",
+    "mascot": "Blazers",
+    "file": "uab-100.webp"
+  },
+  {
+    "slug": "ucf",
+    "name": "UCF",
+    "mascot": "Knights",
+    "file": "ucf-100.webp"
+  },
+  {
+    "slug": "ucla",
+    "name": "UCLA",
+    "mascot": "Bruins",
+    "file": "ucla-100.webp"
+  },
+  {
+    "slug": "uconn",
+    "name": "UConn",
+    "mascot": "Huskies",
+    "file": "uconn-100.webp"
+  },
+  {
+    "slug": "ul-monroe",
+    "name": "UL–Monroe",
+    "mascot": "Warhawks",
+    "file": "ul-monroe-100.webp"
+  },
+  {
+    "slug": "umass",
+    "name": "UMass",
+    "mascot": "Minutemen",
+    "file": "umass-100.webp"
+  },
+  {
+    "slug": "unlv",
+    "name": "UNLV",
+    "mascot": "Rebels",
+    "file": "unlv-100.webp"
+  },
+  {
+    "slug": "usc",
+    "name": "USC",
+    "mascot": "Trojans",
+    "file": "usc-100.webp"
+  },
+  {
+    "slug": "utah",
+    "name": "Utah",
+    "mascot": "Utes",
+    "file": "utah-100.webp"
+  },
+  {
+    "slug": "utah-state",
+    "name": "Utah State",
+    "mascot": "Aggies",
+    "file": "utah-state-100.webp"
+  },
+  {
+    "slug": "utep",
+    "name": "UTEP",
+    "mascot": "Miners",
+    "file": "utep-100.webp"
+  },
+  {
+    "slug": "utsa",
+    "name": "UTSA",
+    "mascot": "Roadrunners",
+    "file": "utsa-100.webp"
+  },
+  {
+    "slug": "vanderbilt",
+    "name": "Vanderbilt",
+    "mascot": "Commodores",
+    "file": "vanderbilt-100.webp"
+  },
+  {
+    "slug": "virginia",
+    "name": "Virginia",
+    "mascot": "Cavaliers",
+    "file": "virginia-100.webp"
+  },
+  {
+    "slug": "virginia-tech",
+    "name": "Virginia Tech",
+    "mascot": "Hokies",
+    "file": "virginia-tech-100.webp"
+  },
+  {
+    "slug": "wake-forest",
+    "name": "Wake Forest",
+    "mascot": "Demon Deacons",
+    "file": "wake-forest-100.webp"
+  },
+  {
+    "slug": "washington",
+    "name": "Washington",
+    "mascot": "Huskies",
+    "file": "washington-100.webp"
+  },
+  {
+    "slug": "washington-state",
+    "name": "Washington State",
+    "mascot": "Cougars",
+    "file": "washington-state-100.webp"
+  },
+  {
+    "slug": "west-virginia",
+    "name": "West Virginia",
+    "mascot": "Mountaineers",
+    "file": "west-virginia-100.webp"
+  },
+  {
+    "slug": "western-kentucky",
+    "name": "Western Kentucky",
+    "mascot": "Hilltoppers",
+    "file": "western-kentucky-100.webp"
+  },
+  {
+    "slug": "western-michigan",
+    "name": "Western Michigan",
+    "mascot": "Broncos",
+    "file": "western-michigan-100.webp"
+  },
+  {
+    "slug": "wisconsin",
+    "name": "Wisconsin",
+    "mascot": "Badgers",
+    "file": "wisconsin-100.webp"
+  },
+  {
+    "slug": "wyoming",
+    "name": "Wyoming",
+    "mascot": "Cowboys",
+    "file": "wyoming-100.webp"
+  }
+]
