@@ -13,6 +13,8 @@ import { processRecruitingNews } from "@/bot/recruiting";
 import { processRosterAnalysis } from "@/bot/rosterAnalysis";
 import { syncEloRankings } from "@/bot/elo";
 import { processLeagueRecordBook } from "@/bot/records";
+import { processBlitzEpisodes } from "@/bot/blitzRoom";
+import { processBlitzXposts } from "@/bot/blitzRoomXposts";
 import { processWeekAnnouncements } from "@/bot/weekAnnouncementDelivery";
 import { MS_PER_MINUTE } from "@/bot/time";
 
@@ -30,6 +32,7 @@ const globalForScheduler = globalThis as typeof globalThis & {
   matchupPreviewRunning?: boolean;
   newsletterRunning?: boolean;
   recordBookRunning?: boolean;
+  blitzRoomRunning?: boolean;
 };
 
 async function runScheduledMatchups(client: Client): Promise<void> {
@@ -66,6 +69,11 @@ async function runEloThenRecordBook(
   } finally {
     globalForScheduler.recordBookRunning = false;
   }
+  try {
+    await processBlitzXposts(client, snapshot);
+  } catch (error) {
+    logError("Failed to process Chaos Blitz Room mid-week X-posts", error);
+  }
 }
 
 async function runScheduledNewsletter(
@@ -81,6 +89,18 @@ async function runScheduledNewsletter(
   }
 }
 
+async function runBlitzRoomWorker(client: Client): Promise<void> {
+  if (globalForScheduler.blitzRoomRunning) return;
+  globalForScheduler.blitzRoomRunning = true;
+  try {
+    await processBlitzEpisodes(client);
+  } catch (error) {
+    logError("Failed to process Chaos Blitz Room episodes", error);
+  } finally {
+    globalForScheduler.blitzRoomRunning = false;
+  }
+}
+
 async function runWeekAnnouncements(client: Client): Promise<void> {
   if (globalForScheduler.weekAnnouncementRunning) return;
   globalForScheduler.weekAnnouncementRunning = true;
@@ -89,6 +109,7 @@ async function runWeekAnnouncements(client: Client): Promise<void> {
   } finally {
     globalForScheduler.weekAnnouncementRunning = false;
   }
+  void runBlitzRoomWorker(client);
 }
 
 async function pollDynastyApi(client: Client): Promise<void> {

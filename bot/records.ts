@@ -19,7 +19,9 @@ import { buildRecordAlertActionRow } from "@/bot/recordBookButtons";
 import { isDynastyNotSyncedError } from "@/bot/rosterTalent";
 import { getDynastyMemberLinkStore, type DynastyMemberLink } from "@/bot/store/dynastyMemberLinks";
 import { getEloStore } from "@/bot/store/eloStore";
+import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
 import { getRecordBookStore, type RecordBookStore } from "@/bot/store/recordBookStore";
+import { getRemainingSharedXpostSlots } from "@/lib/blitzRoom/xposts";
 import {
   buildRecordBreakFallbackText,
   renderRecordBreakCardPng,
@@ -334,10 +336,38 @@ export async function deliverPendingRecordAlerts(
   const byMember = buildCoachDisplayNameMap(options.links);
   const byTeam = buildCoachDisplayNameByTeamKey(options.links);
   const usedPersonaIds = new Set<string>();
+  const blitzStore = getBlitzRoomStore();
   let lastPersonaId = options.lastPersonaId;
+  if (!lastPersonaId) {
+    const recentShared = await blitzStore.getRecentCommentaryPersonalityIds(options.leagueId, 1).catch(() => []);
+    if (recentShared[0]) lastPersonaId = recentShared[0];
+  }
   let posted = 0;
+  const sharedUsedByWeek = new Map<string, number>();
 
   for (const evt of options.pendingEvents) {
+    /* Option A locked shared #lobby cap across Record Book + Blitz Room (2/wk normal, 3 Championship/Draft) */
+    const weekKey = evt.season + ":" + evt.periodId;
+    let remainingSlots: number;
+    if (sharedUsedByWeek.has(weekKey)) {
+      remainingSlots = sharedUsedByWeek.get(weekKey)!;
+    } else {
+      const [rbPosted, blitzPosted] = await Promise.all([
+        blitzStore.countPostedRecordBookAlertsForWeek(options.leagueId, evt.season, evt.weekLabel).catch(() => 0),
+        blitzStore.countPostedBlitzXpostsForWeek(options.leagueId, evt.season, evt.periodId).catch(() => 0),
+      ]);
+      remainingSlots = getRemainingSharedXpostSlots({
+        weekIndex: evt.periodId,
+        recordBookPostedCount: rbPosted,
+        blitzPostedCount: blitzPosted,
+      });
+      sharedUsedByWeek.set(weekKey, remainingSlots);
+    }
+
+    if (remainingSlots <= 0) {
+      await store.markEventRolledToDigest(evt.id, options.leagueId, evt.recordKey, evt.newValue);
+      continue;
+    }
     const claimToken = randomUUID();
     const claimed = await store.claimAlert(evt.id, claimToken);
     if (!claimed) continue;
@@ -455,6 +485,7 @@ export async function deliverPendingRecordAlerts(
       usedPersonaIds.add(persona.id);
       lastPersonaId = persona.id;
       posted += 1;
+      sharedUsedByWeek.set(weekKey, Math.max(0, (sharedUsedByWeek.get(weekKey) ?? 1) - 1));
       logBot("Posted Record Book alert for " + evt.recordKey + " (" + persona.displayName + ").");
 
       if (posted < options.pendingEvents.length && (options.spacingMs ?? 0) > 0) {
