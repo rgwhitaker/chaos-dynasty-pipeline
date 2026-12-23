@@ -304,10 +304,12 @@ export async function notifyOnedriveResult(
       .map(([type, count]) => `${count}× ${type}`)
       .join(", ");
 
-    await channel.send(
-      `📥 Imported **${result.processed}** screenshot(s) from OneDrive` +
+    await channel.send({
+      content:
+        `📥 Imported **${result.processed}** screenshot(s) from OneDrive` +
         (breakdown ? ` (${breakdown}).` : "."),
-    );
+      allowedMentions: { parse: [] },
+    });
   } catch (error) {
     logError("Failed to post OneDrive import summary", error);
   }
