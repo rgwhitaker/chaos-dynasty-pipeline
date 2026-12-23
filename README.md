@@ -514,8 +514,10 @@ adds the durable week-announcement queue; `20261222000007_matchup_previews.sql`
 and `20261222000008_matchup_preview_claims.sql` add matchup previews and claim
 tracking; `20261222000009_elo_rankings.sql` adds coach mappings, rated games,
 and Elo ratings; `20261223000010_bigint_member_user_id.sql` widens EA member
-user IDs to `bigint`; and `20261223000011_recruiting_news.sql` adds
-`recruiting_news_state` for recruiting event deduplication and rank tracking.
+user IDs to `bigint`; `20261223000011_recruiting_news.sql` adds
+`recruiting_news_state` for recruiting event deduplication and rank tracking;
+and `20261223000012_newsletter_editions.sql` adds `newsletter_editions` and
+lease RPCs for The Daily Drive weekly newsletter.
 The baseline intentionally refuses to run on a database with existing
 application objects so it cannot overwrite live functions or silently assume
 its schema matches.
@@ -679,8 +681,9 @@ in Supabase for history.
 
 - Set `XAI_API_KEY` so the bot can call Grok (`XAI_MODEL_TEXT` selects the model,
   default `grok-3-latest`).
-- Set `NEWSPAPER_CHANNEL_ID` to the channel where newspapers should be posted.
-  When unset, the newspaper is still generated and stored, but not posted.
+- Set `NEWSPAPER_CHANNEL_ID` to the channel where The Daily Drive should be posted
+  (falls back to `ANNOUNCE_CHANNEL_ID`). Set `NEWSPAPER_AUTO_POST=false` to disable
+  automatic weekly editions, and optionally `NEWSPAPER_MAX_WAIT_POLLS` (default `6`).
 - Optionally set `NEWSPAPER_IMAGE_URL` (e.g. your dynasty logo) to show a
   thumbnail on the embed.
 

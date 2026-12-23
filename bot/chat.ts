@@ -8,6 +8,7 @@ import { handleCoachHistoryMessage, loadCoachSeasons } from "@/bot/coachHistory"
 import { approvedMemoryChannels, formatSharedMemories, loadSharedMemories, withMemoryLock } from "@/bot/memory";
 import { handlePvpLedgerRequest, summarizePvpScores } from "@/bot/pvpLedger";
 import { handleScoreMessage, loadAllPvpScores } from "@/bot/pvpScores";
+import { handleNewsletterRequest } from "@/bot/newsletterChat";
 import { handleRecruitingRequest } from "@/bot/recruitingChat";
 import { handleRosterTalentRequest, sendRosterTalentVisual } from "@/bot/rosterTalentChat";
 import { getReadyStore } from "@/bot/store/readyStore";
@@ -173,6 +174,9 @@ export async function handleBotMention(message: Message): Promise<void> {
       const recruitingReply = await handleRecruitingRequest(message, prompt, dynastySnapshot?.links ?? []);
       if (recruitingReply) {
         if (channelIds.length) await rememberConversation(message, prompt, recruitingReply.content);
+        return;
+      }
+      if (await handleNewsletterRequest(message, prompt, dynastySnapshot?.response.league_id)) {
         return;
       }
       if (await handleCoachHistoryMessage(message, prompt)) return;
