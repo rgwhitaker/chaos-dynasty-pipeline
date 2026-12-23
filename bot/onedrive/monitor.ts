@@ -16,22 +16,13 @@ import {
   itemRelativePath,
   listChildrenRecursive,
   moveItem,
+  OnedriveHttpError,
   type DriveItem,
 } from "@/lib/onedrive/client";
 import { inferScreenshotMeta, isSupportedImage } from "@/lib/onedrive/pathParser";
 import type { ExtractedDataRecord, ScreenshotDataType } from "@/lib/types";
 
-/**
- * OneDrive screenshot monitor: the orchestration that turns new OneDrive images
- * into structured rows in `extracted_data`.
- *
- * v1 polls the Microsoft Graph Delta API (see `lib/onedrive/client.ts`) on a
- * schedule. For each new `.png/.jpg/.jpeg` under the monitored folder we infer
- * the week + data type from its path (`lib/onedrive/pathParser.ts`), send it to
- * Grok Vision with a type-specific prompt (`lib/grok/screenshot.ts`), and store
- * the result. Processing is best-effort per file: one failure is logged and the
- * batch continues so a single bad screenshot never stalls the pipeline.
- */
+const MAX_ITEM_FAILURE_ATTEMPTS = 3;
 
 /** Outcome of a single sync/import run. */
 export interface OnedriveSyncResult {
@@ -47,17 +38,46 @@ export interface OnedriveSyncResult {
   records: ExtractedDataRecord[];
 }
 
+interface ProcessItemsInternalResult {
+  result: OnedriveSyncResult;
+  failedItemIds: string[];
+}
+
+const globalForMonitor = globalThis as typeof globalThis & {
+  onedriveMonitorStarted?: boolean;
+  onedriveMonitorTimer?: ReturnType<typeof setInterval>;
+  onedriveMonitorRunning?: boolean;
+  onedriveSyncChain?: Promise<void>;
+  onedriveItemFailures?: Map<string, number>;
+};
+
+function itemFailures(): Map<string, number> {
+  if (!globalForMonitor.onedriveItemFailures) {
+    globalForMonitor.onedriveItemFailures = new Map();
+  }
+  return globalForMonitor.onedriveItemFailures;
+}
+
+/**
+ * Serialize all OneDrive sync and import operations through one promise chain
+ * so the background poller, `/sync-onedrive`, and `/import-from-onedrive`
+ * never overlap. A failed run does not break the chain for subsequent callers.
+ */
+function runWithOnedriveLock<T>(task: () => Promise<T>): Promise<T> {
+  const previous = globalForMonitor.onedriveSyncChain ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(task);
+  globalForMonitor.onedriveSyncChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
 /** Whether a drive item is a live (non-deleted) supported image file. */
 function isProcessableImage(item: DriveItem): boolean {
   return Boolean(item.file && !item.deleted && isSupportedImage(item.name));
 }
 
-/**
- * Process a single OneDrive image item: infer its metadata, extract structured
- * data with Grok Vision, and persist it. Returns the stored record, or
- * `undefined` when the file was skipped (already processed). Throws on a genuine
- * failure so the caller can count it.
- */
 async function processImageItem(
   config: OnedriveConfig,
   item: DriveItem,
@@ -90,8 +110,6 @@ async function processImageItem(
     sourceName: item.name,
   });
 
-  // Optionally move the processed file so the monitored folder only holds
-  // pending screenshots. Best-effort: a move failure must not fail the run.
   if (config.processedPath) {
     try {
       await moveItem(config, item, config.processedPath);
@@ -104,14 +122,11 @@ async function processImageItem(
   return record;
 }
 
-/**
- * Process a batch of drive items, counting outcomes and never throwing on a
- * single file's failure. Shared by the delta sync and the full-folder import.
- */
 async function processItems(
   config: OnedriveConfig,
   items: DriveItem[],
-): Promise<OnedriveSyncResult> {
+  options: { trackPoisonFailures?: boolean } = {},
+): Promise<ProcessItemsInternalResult> {
   const result: OnedriveSyncResult = {
     configured: true,
     processed: 0,
@@ -119,6 +134,8 @@ async function processItems(
     failed: 0,
     records: [],
   };
+  const failedItemIds: string[] = [];
+  const failures = itemFailures();
 
   for (const item of items) {
     if (!isProcessableImage(item)) {
@@ -126,6 +143,7 @@ async function processItems(
     }
     try {
       const record = await processImageItem(config, item);
+      failures.delete(item.id);
       if (record) {
         result.processed += 1;
         result.records.push(record);
@@ -133,74 +151,108 @@ async function processItems(
         result.skipped += 1;
       }
     } catch (error) {
-      result.failed += 1;
       logError(`OneDrive: failed to process "${item.name}"`, error);
+      if (options.trackPoisonFailures) {
+        const attempts = (failures.get(item.id) ?? 0) + 1;
+        if (attempts >= MAX_ITEM_FAILURE_ATTEMPTS) {
+          failures.delete(item.id);
+          logError(
+            `OneDrive: giving up on "${item.name}" after ${MAX_ITEM_FAILURE_ATTEMPTS} attempts; re-run /sync-onedrive full:true to retry.`,
+            error,
+          );
+          continue;
+        }
+        failures.set(item.id, attempts);
+      }
+      result.failed += 1;
+      failedItemIds.push(item.id);
     }
   }
 
-  return result;
+  return { result, failedItemIds };
 }
 
 /**
- * Poll OneDrive for new screenshots via the Delta API and process them. The
- * delta link is loaded from and saved back to `bot_state` so each run only
- * fetches changes since the last one. Pass `{ full: true }` to ignore the stored
- * delta link and re-enumerate the whole monitored folder.
+ * Poll OneDrive for new screenshots via the Delta API and process them.
+ * Serialized with `importFromOnedrivePath` via `onedriveSyncChain`.
  */
-export async function syncOnedrive(
+export function syncOnedrive(
   options: { full?: boolean } = {},
 ): Promise<OnedriveSyncResult> {
-  const config = getOnedriveConfig();
-  if (!isOnedriveConfigured(config)) {
-    logWarn(
-      "OneDrive is not configured (need ONEDRIVE_CLIENT_ID/SECRET/TENANT_ID + ONEDRIVE_MONITORED_PATH); skipping sync.",
+  return runWithOnedriveLock(async () => {
+    const config = getOnedriveConfig();
+    if (!isOnedriveConfigured(config)) {
+      logWarn(
+        "OneDrive is not configured (need ONEDRIVE_CLIENT_ID/SECRET/TENANT_ID + ONEDRIVE_MONITORED_PATH); skipping sync.",
+      );
+      return { configured: false, processed: 0, skipped: 0, failed: 0, records: [] };
+    }
+
+    const stateStore = getBotStateStore();
+    const storedDeltaLink = options.full
+      ? undefined
+      : await stateStore.getOnedriveDeltaLink();
+
+    let delta;
+    try {
+      delta = await fetchDelta(config, storedDeltaLink);
+    } catch (error) {
+      if (
+        storedDeltaLink &&
+        error instanceof OnedriveHttpError &&
+        error.status === 410
+      ) {
+        await stateStore.setOnedriveDeltaLink(null);
+        logBot("OneDrive delta token expired; starting a fresh delta scan.");
+        delta = await fetchDelta(config, undefined);
+      } else {
+        throw error;
+      }
+    }
+
+    const { result, failedItemIds } = await processItems(config, delta.items, {
+      trackPoisonFailures: true,
+    });
+
+    if (result.failed === 0 && failedItemIds.length === 0) {
+      await stateStore.setOnedriveDeltaLink(delta.deltaLink);
+      itemFailures().clear();
+    } else {
+      logWarn(
+        `OneDrive: holding delta link because ${result.failed} item(s) failed and will be retried on the next sync.`,
+      );
+    }
+
+    logBot(
+      `OneDrive sync complete: ${result.processed} processed, ` +
+        `${result.skipped} skipped, ${result.failed} failed.`,
     );
-    return { configured: false, processed: 0, skipped: 0, failed: 0, records: [] };
-  }
-
-  const stateStore = getBotStateStore();
-  const deltaLink = options.full ? undefined : await stateStore.getOnedriveDeltaLink();
-
-  const { items, deltaLink: nextDeltaLink } = await fetchDelta(config, deltaLink);
-  const result = await processItems(config, items);
-
-  // Persist the new delta link so the next poll resumes from here.
-  await stateStore.setOnedriveDeltaLink(nextDeltaLink);
-
-  logBot(
-    `OneDrive sync complete: ${result.processed} processed, ` +
-      `${result.skipped} skipped, ${result.failed} failed.`,
-  );
-  return result;
+    return result;
+  });
 }
 
 /**
  * Re-scan a specific folder (relative to the drive root) and process every image
- * under it, ignoring the delta token. Backs the manual `/import-from-onedrive`
- * command. Already-processed files are skipped via the store's dedup check.
+ * under it, ignoring the delta token. Serialized with `syncOnedrive`.
  */
-export async function importFromOnedrivePath(
+export function importFromOnedrivePath(
   folderPath: string,
 ): Promise<OnedriveSyncResult> {
-  const config = getOnedriveConfig();
-  if (!isOnedriveConfigured(config)) {
-    logWarn("OneDrive is not configured; skipping import.");
-    return { configured: false, processed: 0, skipped: 0, failed: 0, records: [] };
-  }
+  return runWithOnedriveLock(async () => {
+    const config = getOnedriveConfig();
+    if (!isOnedriveConfigured(config)) {
+      logWarn("OneDrive is not configured; skipping import.");
+      return { configured: false, processed: 0, skipped: 0, failed: 0, records: [] };
+    }
 
-  // monitoredPath is guaranteed present by isOnedriveConfigured() above; fall
-  // back to it when no explicit path is supplied.
-  const target = folderPath.trim().replace(/^\/+|\/+$/g, "") || config.monitoredPath!;
-  logBot(`OneDrive: importing all screenshots under "${target}"...`);
-  const items = await listChildrenRecursive(config, target);
-  return processItems(config, items);
+    const target = folderPath.trim().replace(/^\/+|\/+$/g, "") || config.monitoredPath!;
+    logBot(`OneDrive: importing all screenshots under "${target}"...`);
+    const items = await listChildrenRecursive(config, target);
+    const { result } = await processItems(config, items);
+    return result;
+  });
 }
 
-/**
- * Process a single screenshot supplied directly (e.g. a Discord attachment for
- * the manual `/process-screenshot` command). `imageUrl` may be a public URL or a
- * base64 `data:` URL. Week/type are inferred from `sourcePath` when not given.
- */
 export async function processScreenshotFromUrl(input: {
   imageUrl: string;
   sourcePath: string;
@@ -224,12 +276,6 @@ export async function processScreenshotFromUrl(input: {
   });
 }
 
-/**
- * Post a short summary of a processing run to the configured notify channel so
- * the league can see new data land without watching the logs. Best-effort: any
- * failure is logged and swallowed. Silent when nothing was processed or no
- * channel is configured.
- */
 export async function notifyOnedriveResult(
   client: Client,
   result: OnedriveSyncResult,
@@ -267,16 +313,6 @@ export async function notifyOnedriveResult(
   }
 }
 
-const globalForMonitor = globalThis as typeof globalThis & {
-  onedriveMonitorStarted?: boolean;
-  onedriveMonitorTimer?: ReturnType<typeof setInterval>;
-  onedriveMonitorRunning?: boolean;
-};
-
-/**
- * Run one poll tick, guarding against overlapping runs (a slow Grok Vision batch
- * must not overlap the next tick) and posting a summary when files were processed.
- */
 async function runMonitorTick(client: Client): Promise<void> {
   if (globalForMonitor.onedriveMonitorRunning) {
     logBot("OneDrive: previous poll still running; skipping this tick.");
@@ -291,12 +327,6 @@ async function runMonitorTick(client: Client): Promise<void> {
   }
 }
 
-/**
- * Start the background OneDrive poller. Idempotent (guarded by a global flag so
- * hot reloads don't stack timers) and a no-op when OneDrive isn't configured.
- * Called from the Discord client's `ClientReady` handler alongside the reminder
- * scheduler.
- */
 export function startOnedriveMonitor(client: Client): void {
   if (globalForMonitor.onedriveMonitorStarted) {
     return;
@@ -314,8 +344,6 @@ export function startOnedriveMonitor(client: Client): void {
       `(polling every ${Math.round(config.pollIntervalMs / 1000)}s).`,
   );
 
-  // Run one poll immediately so a freshly-dropped screenshot isn't delayed a
-  // full interval, then on the configured cadence.
   void runMonitorTick(client).catch((error) =>
     logError("Initial OneDrive poll failed", error),
   );
@@ -326,7 +354,14 @@ export function startOnedriveMonitor(client: Client): void {
     );
   }, config.pollIntervalMs);
 
-  // Don't keep the event loop alive solely for this timer.
   timer.unref?.();
   globalForMonitor.onedriveMonitorTimer = timer;
+}
+
+export function stopOnedriveMonitor(): void {
+  if (globalForMonitor.onedriveMonitorTimer) {
+    clearInterval(globalForMonitor.onedriveMonitorTimer);
+    globalForMonitor.onedriveMonitorTimer = undefined;
+  }
+  globalForMonitor.onedriveMonitorStarted = false;
 }

@@ -172,6 +172,7 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
       handleScoreMessage: async () => false,
       loadAllPvpScores: async (_guild, channel) => channel === "30" ? [] : scores,
     },
+    "@/bot/recruitingChat": { handleRecruitingRequest: async () => undefined },
     "@/bot/rosterTalentChat": { handleRosterTalentRequest: async () => undefined },
     "@/bot/store/readyStore": {
       getReadyStore: () => ({ listTeams: async () => [
