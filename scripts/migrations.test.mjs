@@ -458,3 +458,41 @@ test("20261223000017_league_record_book.sql is additive, enables RLS, defines cl
   assert.match(schemaText, /create table if not exists public\.league_record_events/i);
   assert.match(schemaText, /create table if not exists public\.league_record_sync_state/i);
 });
+
+test("20261223000018_chaos_blitz_room.sql is additive, enables RLS, defines RPCs, storage bucket, shared view, and has zero double-hyphen comments or em dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261223000018_chaos_blitz_room.sql", import.meta.url),
+    "utf8",
+  );
+  for (const tbl of [
+    "dynasty_blitz_episodes",
+    "dynasty_blitz_pvp_picks",
+    "dynasty_blitz_xposts",
+    "dynasty_blitz_episode_memory",
+    "dynasty_blitz_narratives",
+    "dynasty_blitz_host_takes",
+  ]) {
+    assert.match(sqlText, new RegExp("create table if not exists public\\." + tbl, "i"));
+    assert.match(sqlText, new RegExp("alter table public\\." + tbl + " enable row level security", "i"));
+  }
+  for (const fn of [
+    "enqueue_blitz_episode",
+    "claim_blitz_episode",
+    "finish_blitz_episode",
+    "claim_blitz_xpost",
+    "complete_blitz_xpost",
+    "release_blitz_xpost",
+  ]) {
+    assert.match(sqlText, new RegExp("create or replace function public\\." + fn, "i"));
+  }
+  assert.match(sqlText, /chaos-blitz-room-episodes/i);
+  assert.match(sqlText, /create or replace view public\.dynasty_commentary_posts/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, /-{2}/);
+  assert.doesNotMatch(sqlText, /\u2014/);
+
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(schemaText, /create table if not exists public\.dynasty_blitz_episodes/i);
+  assert.match(schemaText, /create table if not exists public\.dynasty_blitz_episode_memory/i);
+  assert.match(schemaText, /create or replace view public\.dynasty_commentary_posts/i);
+});
