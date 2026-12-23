@@ -3,7 +3,6 @@ import { AI_DISCLOSURE_TEXT } from "./disclosure";
 import { stripCodeFences } from "./scriptValidate";
 import {
   MAX_SPEECH_TAGS_PER_EPISODE,
-  MIN_SPEECH_TAGS_PER_EPISODE,
   stripAllSpeechTags,
 } from "./speechTags";
 import type { BlitzEpisodePacket, BlitzMode, BlitzScript, QualityGateFailure } from "./types";
@@ -89,7 +88,7 @@ export interface ModeWritingTarget {
 export const MODE_WRITING_TARGETS: Readonly<Record<BlitzMode, ModeWritingTarget>> = Object.freeze({
   preseason_pilot: Object.freeze({
     targetMinWords: 450,
-    targetMaxWords: 550,
+    targetMaxWords: 650,
     segments: Object.freeze([
       Object.freeze({ segment: "intro", label: "the show open: Moe welcomes listeners, introduces himself and Ice, tees up Vinny and Dev, previews the storylines, then hands off to Ice" }),
       Object.freeze({ segment: "rounds", label: "Moe and Ice talk through the outline storylines, staying on each topic for several back and forth turns, with Dev pulled in when one of them asks" }),
@@ -129,28 +128,102 @@ export const MODE_WRITING_TARGETS: Readonly<Record<BlitzMode, ModeWritingTarget>
   }),
 });
 
+export const SPOKEN_RADIO_GUIDANCE: readonly string[] = Object.freeze([
+  "Write for the EAR, not the eye. This is spoken sports radio between friends: contractions, short punchy reactions, rhetorical questions, playful ribbing aimed straight at the real coaches in the league (Rob, Derek, Kevin, Al, Tony, Grice, JPATT, or whoever is in the packet), and real comedic timing. Talk the way people actually talk on a radio show. Nobody announces their own format.",
+  "Never say prompt or rubric labels out loud. Banned from spoken lines, title, summary, and show notes: 'bold take', 'hot take', 'sleeper value', 'favorite I trust', 'preseason pilot', 'relative to', 'interesting spot', 'receipts coming later', 'clean 96 across the board'. Call it the preseason preview or the kickoff show, never 'our preseason pilot'.",
+  "BAD (robotic AI, written for the eye):",
+  "Vinny: \"Derek's Georgia at plus 250 is the favorite I trust most, clean 96 across the board. Bold take, fade Rob's Alabama relative to the 10.5 win total.\"",
+  "GOOD (real spoken sports radio, written for the ear):",
+  "Vinny: \"Look, I hate laying chalk as much as anybody, but Derek's got Georgia sitting at ninety-six across the board. Ninety-six! Who's touching that? ... And Rob, I love ya buddy, I was actually saying this to Bill Murray at a steakhouse last Tuesday, Alabama's not winning eleven games. Give me the under.\"",
+  "Moe: \"[chuckle] Steakhouse with Bill Murray, huh Vinny? Did he pick up the tab too?\"",
+  "The good version has opinions said like a person, a little swagger, a deadpan name drop, and a cohost razzing it right back.",
+]);
+
 export const HUMAN_IDIOSYNCRASY_GUIDANCE =
   "Sound alive: weave in real human conversational habits the way friends on a sports show talk. Use natural spoken laughs and reactions such as 'Ha, come on' or 'Wait, are you serious?', casual hesitations such as 'I mean...' or 'look, honestly...', light self corrections where a host starts a thought and fixes it, and hosts teasing each other's takes. Keep these natural and spread through the conversation, never stacked or forced.";
 
 export const SPEECH_TAG_GUIDANCE =
-  "Speech tags: the voice engine understands a few inline tags. You may use only [laugh], [chuckle], [sigh], and [pause], and only " +
-  MIN_SPEECH_TAGS_PER_EPISODE + " to " + MAX_SPEECH_TAGS_PER_EPISODE + " times in the whole episode, placed where something is genuinely funny or a beat needs to land, for example 'Oh come on, Moe. [laugh]'. Never use any other bracket or angle tag, such as [applause], [music], or whisper tags, because anything else would be read aloud or rejected. Spoken cues like 'Ha' are always fine instead.";
+  "Speech tags: the voice engine understands a few inline tags. Actively place 2 to 3 natural, well placed [chuckle] or [laugh] tags in the episode, especially right around Moe and Ice deadpan razzing Vinny's celebrity name drop, or around roasting whoever lost the Dev stat check. You may use only [laugh], [chuckle], [sigh], and [pause], and never more than " +
+  MAX_SPEECH_TAGS_PER_EPISODE + " tags in the whole episode, placed where something is genuinely funny or a beat needs to land, for example 'Oh come on, Moe. [laugh]'. Never use any other bracket or angle tag, such as [applause], [music], or whisper tags, because anything else would be read aloud or rejected. Spoken cues like 'Ha' are always fine instead.";
 
 export const SHOW_OPEN_GUIDANCE =
   "Show open: start every episode with a real podcast and radio style open, not a cold jump into stat arguments. Big Moe opens by welcoming listeners to The Chaos Blitz Room, introduces himself and his cohost Dana Ice Reyes, and tees up that Vinny will join later for his segment and that Dev is in the booth. Moe briefly previews the 2 or 3 outline storylines they are covering today, for example saying they have a great show today and naming what they are getting into, and then naturally hands off or transitions into the first topic with Ice. A natural welcome like this is expected and allowed.";
 
-export const VINNY_CORNER_GUIDANCE =
-  "Vinny's corner: Vinny never dumps a list of odds or rattles off a string of numbers, and never runs through several teams' futures odds and win totals back to back. Instead Vinny picks just 2 or 3 sharp conversational angles, for example one favorite he trusts or wants to fade, one sleeper value he actually likes, and one bold take, and talks about them like a human bettor while Moe and Ice react or push back. Across the whole segment Vinny uses only a few numbers at most, woven naturally into his opinions, and every number must still match packet.vinny.";
+export const VINNY_SCHTICK_GUIDANCE =
+  "Vinny's schtick: while giving his betting or futures angles, Vinny Castellano cannot help casually name dropping a celebrity, famous coach, or public figure in passing, for example mentioning he was grabbing dinner with, texting with, or golfing with them, totally deadpan and acting like it is no big deal. Keep every name drop playful, benign, and obviously comedic, and never attribute fake quotes, endorsements, or anything defamatory to real people. Big Moe and Ice low key, deadpan razz him about it with subtle teasing, never over explaining the joke, while still reacting to his actual take. Include at least one such name drop and at least one subtle razz in Vinny's corner.";
 
-export const DEV_LOOKUP_GUIDANCE =
-  "Dev is the producer in the booth and does not need equal airtime. Dev lookups: only bring Dev in for deeper, non obvious stats from the league packet that settle a specific claim or disagreement between Moe and Ice, for example passing defense, the roster talent gap, an Elo versus AP disconnect, a recruiting or unit rating disparity, or an efficiency split. The pattern: Moe makes a claim about a team's weakness or mismatch, Ice pushes back, for example saying he does not think it is that bad and asking Dev to pull up the numbers, Dev checks and drops the specific stat, and then one host is proven right or wrong and gets roasted or vindicated. Never ask Dev for obvious surface facts like who is number 1, who is rated highest, or basic standings everyone already knows. Dev sounds like he is actually pulling it up in the booth: he opens with a brief natural lookup cadence such as 'Give me a sec... alright, yeah, got it right here', or Moe and Ice trade a quick beat while Dev checks.";
+export const VINNY_BANTER_GUIDANCE =
+  "Vinny's corner is a genuine multi turn back and forth conversation of at least 3 to 5 turns across Vinny, Moe, and Ice, never a one turn monologue. Vinny gives an angle, Moe or Ice reacts, pushes back, or razzes him, and Vinny answers, and so on.";
+
+export const VINNY_CORNER_GUIDANCE =
+  "Vinny's corner: Vinny never dumps a list of odds or rattles off a string of numbers, and never runs through several teams' futures odds and win totals back to back. Instead Vinny picks just 2 or 3 sharp conversational angles, for example one favorite he trusts or wants to fade, one under the radar team he actually likes, and one pick that goes against the crowd, and talks about them like a human bettor while Moe and Ice react or push back. Across the whole segment Vinny uses only a few numbers at most, woven naturally into his opinions, and every number must still match packet.vinny.";
+
+export const DEV_LOOKUP_ARC_GUIDANCE =
+  "Every Dev lookup must follow this exact 4 beat arc: beat 1, one host makes a specific, debatable claim without reciting the exact stat yet; beat 2, the other host pushes back, for example 'I don't think it's that bad' or 'No way that's true, Dev pull up the numbers'; beat 3, Dev takes a beat in the booth and drops the specific non obvious stat from the league packet; beat 4, in the very next turn one host is explicitly proven right or wrong and gets roasted or vindicated.";
+
+/** Preseason modes start a new dynasty with zero games played, so Elo is meaningless there. */
+export function isPreseasonMode(mode: BlitzMode): boolean {
+  return mode === "preseason_pilot" || mode === "preseason";
+}
+
+export const PRESEASON_NO_ELO_RULE =
+  "Preseason rule: this is a new dynasty and nobody has played a game yet, so never mention Elo anywhere, including turns, title, summary, and show notes. Build storylines, disagreements, and Dev lookups from actual preseason data instead: team ratings such as overall, offense, and defense rating splits, prestige and roster strength, AP rankings, preseason futures, and coaching matchups.";
+
+/**
+ * Packet JSON for prompts. In preseason modes, Elo fields are removed so the model never sees them.
+ */
+export function stripEloForPreseason(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripEloForPreseason);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (/elo/i.test(k)) continue;
+      out[k] = stripEloForPreseason(v);
+    }
+    return out;
+  }
+  if (typeof value === "string" && /\belo\b/i.test(value)) {
+    return value.replace(/\belo\b/gi, "rating");
+  }
+  return value;
+}
+
+export function packetJsonForPrompt(packet: BlitzEpisodePacket): string {
+  if (!isPreseasonMode(packet.mode)) return JSON.stringify(packet);
+  const stripElo = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(stripElo);
+    if (value && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (/elo/i.test(k)) continue;
+        out[k] = stripElo(v);
+      }
+      return out;
+    }
+    if (typeof value === "string" && /\belo\b/i.test(value)) {
+      return value.replace(/\belo\b/gi, "rating");
+    }
+    return value;
+  };
+  return JSON.stringify(stripElo(packet));
+}
+
+export function devLookupCountLabel(mode: BlitzMode): string {
+  return mode === "preseason_pilot" ? "exactly 1 really strong" : "1 to 2 strong";
+}
+
+export const buildDevLookupGuidance: string =
+  "Dev is the producer in the booth and does not need equal airtime. Dev lookups: in preseason_pilot use exactly 1 really strong Dev lookup, and in every other mode use 1 to 2 strong Dev lookups. Only bring Dev in for deeper, non obvious stats from the league packet that settle a specific claim or disagreement between Moe and Ice, for example passing defense, the roster talent gap, offense versus defense rating splits, prestige or roster strength, AP rankings, recruiting or unit rating disparity, or an efficiency split. " + DEV_LOOKUP_ARC_GUIDANCE + " Never ask Dev to confirm a number or rank that a host already stated earlier in the episode, and never ask Dev for obvious surface facts like who is number 1, who is rated highest, or basic standings everyone already knows. Dev sounds like he is actually pulling it up in the booth: he opens with a brief natural lookup cadence such as 'Give me a sec... alright, yeah, got it right here', or Moe and Ice trade a quick beat while Dev checks.";
+
 
 export const HOST_ROLES_GUIDANCE: readonly string[] = Object.freeze([
   "Host roles, like a real sports talk show:",
   "Big Moe and Ice are the two main cohosts carrying the show, naturally most of the conversation. They actually talk to each other, stay on a topic for several back and forth turns, react directly to what the other just said, and mention a stat casually only when it supports a point. They do not read ratings like a spreadsheet.",
   "Vinny has his own dedicated segment marked segment vinny. Moe or Ice introduce Vinny's odds and picks corner, riff with him for a few natural exchanges, then wrap his segment. Vinny does not need to appear all through the show.",
   VINNY_CORNER_GUIDANCE,
-  DEV_LOOKUP_GUIDANCE,
+  VINNY_SCHTICK_GUIDANCE,
+  VINNY_BANTER_GUIDANCE,
+  buildDevLookupGuidance,
   "Write it like real people talking: natural turn lengths, real reactions, follow up questions, and disagreement. No rigid rotation where every host speaks in turn, and no forced rapid fire.",
 ]);
 
@@ -183,6 +256,8 @@ export interface BlitzShowOutline {
   devLookupMoments: string[];
   /** How Moe opens the show: welcome, introductions, and storyline preview. */
   showOpen: string;
+  /** 2 to 3 planned natural [chuckle] or [laugh] moments. */
+  laughMoments: string[];
   source: "model" | "fallback";
 }
 
@@ -194,20 +269,31 @@ export function buildBlitzOutlineSystemPrompt(packet: BlitzEpisodePacket): strin
     "Rules:",
     "1. Use ONLY facts, names, ratings, and records present in the packet. Never invent anything.",
     "2. Pick 2 to 3 real storylines worth talking about. Do not list every coach's ratings like a spreadsheet.",
-    "3. Name what Big Moe and Ice would genuinely disagree on, based on their personalities: Moe trusts toughness and gut, Ice trusts Elo and numbers.",
-    "4. Plan Vinny's dedicated segment as 2 or 3 sharp conversational angles from packet.vinny, for example one favorite he trusts or wants to fade, one sleeper value he likes, and one bold take. Never plan a list of odds or a run of several teams' numbers.",
-    "5. Give 1 to 2 specific moments where Moe and Ice disagree on a claim and ask Dev to settle it with a deeper, non obvious stat from the packet, such as passing defense, roster talent gap, Elo versus AP disconnect, recruiting or unit rating disparity, or efficiency split. Never plan a Dev lookup for obvious surface facts like who is number 1 or basic standings.",
+    "3. Name what Big Moe and Ice would genuinely disagree on, based on their personalities: Moe trusts toughness and gut, Ice trusts " + (isPreseasonMode(packet.mode) ? "team ratings, roster strength, and numbers" : "Elo and numbers") + ".",
+    "4. Plan Vinny's dedicated segment as 2 or 3 sharp conversational angles from packet.vinny, for example one favorite he trusts or wants to fade, one under the radar team he likes, and one contrarian pick. Never plan a list of odds or a run of several teams' numbers. Plan it as a multi turn back and forth of at least 3 to 5 turns across Vinny, Moe, and Ice, and include Vinny's signature schtick: one casual, deadpan, playful and benign celebrity or famous coach name drop in passing, plus a subtle deadpan razz from Moe or Ice. Never plan fake quotes, endorsements, or anything defamatory about real people.",
+    "5. Plan " + devLookupCountLabel(packet.mode) + " Dev lookup" + (packet.mode === "preseason_pilot" ? "" : "s") + " where Moe and Ice disagree on a claim and ask Dev to settle it with a deeper, non obvious stat from the packet, such as " + (isPreseasonMode(packet.mode) ? "passing defense, offense versus defense rating splits, prestige or roster strength gaps, AP ranking gaps, preseason futures, or recruiting disparity" : "passing defense, roster talent gap, Elo versus AP disconnect, recruiting or unit rating disparity, or efficiency split") + ". For each lookup, spell out the 4 beat arc: the claim without the stat, the pushback, the deep stat Dev drops, and which host is proven right or wrong and gets roasted or vindicated. Never plan a lookup that confirms a number or rank a host already stated, and never plan a Dev lookup for obvious surface facts like who is number 1 or basic standings.",
+    "5c. Plan 2 to 3 natural [chuckle] or [laugh] moments, especially around razzing Vinny's name drop or roasting the loser of the Dev stat check.",
     "5b. Plan the show open: Moe welcomes listeners to The Chaos Blitz Room, introduces himself and cohost Dana Ice Reyes, tees up Vinny's later segment and Dev in the booth, previews the storylines, and hands off to Ice.",
     "6. Use coach names exactly as given in the packet. Never mention pc-sync-01. Use only in-game week labels.",
     "7. Never use em dashes or double hyphens, and never use folks or anti-slop phrases.",
     "8. If lastWeek.completedGames is 0, do not plan any past scores.",
+    ...(isPreseasonMode(packet.mode) ? ["9. " + PRESEASON_NO_ELO_RULE] : []),
     "",
-    'Return only JSON matching: {"storylines": string[] (2 to 3 items), "moeIceDisagreement": string, "vinnySegment": string, "devLookupMoments": string[] (1 to 2 items), "showOpen": string}',
+    'Return only JSON matching: {"storylines": string[] (2 to 3 items), "moeIceDisagreement": string, "vinnySegment": string, "devLookupMoments": string[] (' + (packet.mode === "preseason_pilot" ? "1 item" : "1 to 2 items") + '), "showOpen": string, "laughMoments": string[] (2 to 3 items)}',
   ].join("\n");
 }
 
 export function buildBlitzOutlineUserPrompt(packet: BlitzEpisodePacket): string {
-  return ["League packet JSON:", JSON.stringify(packet)].join("\n");
+  return ["League packet JSON:", packetJsonForPrompt(packet)].join("\n");
+}
+
+const DEFAULT_LAUGH_MOMENTS: readonly string[] = Object.freeze([
+  "A [chuckle] from Moe or Ice right after a deadpan razz of Vinny's casual celebrity name drop.",
+  "A [laugh] when the cohost who lost the Dev stat check gets roasted.",
+]);
+
+function defaultLaughMoments(): string[] {
+  return DEFAULT_LAUGH_MOMENTS.slice();
 }
 
 function defaultShowOpen(storylines: readonly string[]): string {
@@ -235,7 +321,16 @@ export function parseBlitzOutlineJson(raw: string | null | undefined): BlitzShow
     const showOpen = typeof parsed.showOpen === "string" && parsed.showOpen.trim()
       ? parsed.showOpen.trim()
       : defaultShowOpen(storylines);
-    return { storylines, moeIceDisagreement, vinnySegment, devLookupMoments, showOpen, source: "model" };
+    const parsedLaughs = cleanOutlineStrings(parsed.laughMoments, 3);
+    return {
+      storylines,
+      moeIceDisagreement,
+      vinnySegment,
+      devLookupMoments,
+      showOpen,
+      laughMoments: parsedLaughs.length > 0 ? parsedLaughs : defaultLaughMoments(),
+      source: "model",
+    };
   } catch {
     return null;
   }
@@ -248,7 +343,11 @@ function coachLabel(c: BlitzEpisodePacket["coaches"][number]): string {
 /** Deterministic outline built only from packet facts, used when the outline call fails or is unavailable. */
 export function buildFallbackBlitzOutline(packet: BlitzEpisodePacket): BlitzShowOutline {
   const coaches = packet.coaches;
-  const byElo = coaches.slice().sort((a, b) => (b.elo ?? 0) - (a.elo ?? 0));
+  const preseason = isPreseasonMode(packet.mode);
+  const byAp = coaches.slice().filter((c) => c.apRank != null).sort((a, b) => (a.apRank ?? 99) - (b.apRank ?? 99));
+  const byElo = preseason
+    ? (byAp.length > 0 ? byAp : coaches.slice().sort((a, b) => (b.ovr ?? 0) - (a.ovr ?? 0)))
+    : coaches.slice().sort((a, b) => (b.elo ?? 0) - (a.elo ?? 0));
   const byOvr = coaches.slice().sort((a, b) => (b.ovr ?? 0) - (a.ovr ?? 0));
   const storylines: string[] = [];
 
@@ -260,7 +359,9 @@ export function buildFallbackBlitzOutline(packet: BlitzEpisodePacket): BlitzShow
     storylines.push("What " + g.awayTeam + " at " + g.homeTeam + " told us about " + (packet.previousWeekLabel ?? "last week") + ".");
   }
 
-  if (byElo[0] && byElo[0].elo != null) {
+  if (preseason && byElo[0]) {
+    storylines.push("Whether " + coachLabel(byElo[0]) + ", " + (byElo[0].apRank != null ? "sitting at AP number " + byElo[0].apRank : "with one of the strongest preseason rosters") + ", is really the team to beat.");
+  } else if (byElo[0] && byElo[0].elo != null) {
     storylines.push("Whether " + coachLabel(byElo[0]) + ", sitting at the top of the Elo table, is really the team to beat.");
   }
   if (byOvr[0] && byOvr[0] !== byElo[0] && byOvr[0].ovr != null) {
@@ -278,12 +379,12 @@ export function buildFallbackBlitzOutline(packet: BlitzEpisodePacket): BlitzShow
 
   const lead = byElo[0] ? coachLabel(byElo[0]) : "the early favorite";
   const moeIceDisagreement =
-    "Moe thinks heart, toughness, and coaching decide who wins, while Ice thinks the Elo and roster numbers around " + lead + " tell the real story.";
+    "Moe thinks heart, toughness, and coaching decide who wins, while Ice thinks the " + (preseason ? "team ratings, AP ranking, and roster strength" : "Elo and roster numbers") + " around " + lead + " tell the real story.";
 
   const firstPvp = packet.vinny.upcomingPvp[0];
   const future = packet.vinny.futures?.[0];
   const spotlight = packet.vinny.cpuSpotlight;
-  const vinnyAngles = " Vinny picks just 2 or 3 sharp angles, such as a favorite he trusts or wants to fade, a sleeper value he likes, and a bold take, uses only a few numbers, and Moe and Ice react.";
+  const vinnyAngles = " Vinny picks just 2 or 3 sharp angles, such as a favorite he trusts or wants to fade, an under the radar team he likes, and a contrarian pick, uses only a few numbers, and Moe and Ice react. It is a multi turn back and forth of at least 3 to 5 turns across Vinny, Moe, and Ice, and Vinny casually, deadpan, drops a playful benign celebrity name drop in passing, which Moe or Ice subtly razz.";
   const vinnySegment = (firstPvp
     ? "Vinny lays out his board for " + firstPvp.awayTeamName + " at " + firstPvp.homeTeamName + " with " + firstPvp.spokenSpread + "."
     : future
@@ -304,15 +405,18 @@ export function buildFallbackBlitzOutline(packet: BlitzEpisodePacket): BlitzShow
     devLookupMoments.push("Moe claims a weakness in " + coachLabel(rated) + ", Ice says it is not that bad and asks Dev to pull up the roster talent gap against " + coachLabel(coaches[1]) + " to settle it.");
   }
   if (devLookupMoments.length === 0) {
-    devLookupMoments.push("Moe and Ice disagree on a team's hidden weakness, and Dev pulls up the deeper roster and Elo numbers to settle which cohost is right.");
+    devLookupMoments.push("Moe and Ice disagree on a team's hidden weakness, and Dev pulls up the deeper roster and " + (preseason ? "team rating" : "Elo") + " numbers to settle which cohost is right.");
   }
 
   return {
     storylines: storylines.slice(0, 3),
     moeIceDisagreement,
     vinnySegment,
-    devLookupMoments: devLookupMoments.slice(0, 2),
+    devLookupMoments: devLookupMoments
+      .slice(0, packet.mode === "preseason_pilot" ? 1 : 2)
+      .map((m) => m + " Arc: the claim without the stat, the pushback asking Dev to pull up the numbers, Dev drops the deep stat, then the very next turn roasts or vindicates the host proven wrong or right."),
     showOpen: defaultShowOpen(storylines.slice(0, 3)),
+    laughMoments: defaultLaughMoments(),
     source: "fallback",
   };
 }
@@ -328,6 +432,8 @@ export function formatOutlineForPrompt(outline: BlitzShowOutline): string[] {
     "Dev lookup moments:",
     ...outline.devLookupMoments.map((s, i) => (i + 1) + ". " + s),
     "Show open: " + outline.showOpen,
+    "Laugh moments (place 2 to 3 natural [chuckle] or [laugh] tags):",
+    ...outline.laughMoments.map((s, i) => (i + 1) + ". " + s),
   ];
 }
 
@@ -337,7 +443,9 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
   return [
     'You are the head writer for "The Chaos Blitz Room", a weekly college football dynasty audio show with four hosts:',
     '- moe: Marcus "Big Moe" Tolliver, loud former coach who thinks every close loss is a robbery. Main cohost.',
-    '- ice: Dana "Ice" Reyes, cool-headed numbers host who answers rants with Elo and stats. Main cohost.',
+    isPreseasonMode(packet.mode)
+      ? '- ice: Dana "Ice" Reyes, cool-headed numbers host who answers rants with team ratings and stats. Main cohost.'
+      : '- ice: Dana "Ice" Reyes, cool-headed numbers host who answers rants with Elo and stats. Main cohost.',
     "- vinny: Vinny Castellano (no nickname), sharp former Vegas trader who grades his own picks and sets lines. Hosts his own dedicated segment.",
     '- dev: Devon "Dev" Brooks, deadpan booth producer who pulls exact receipts when a cohost asks.',
     "",
@@ -357,6 +465,9 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
     "13. Use the memory block for callbacks to prior episodes, running jokes, grudges, host takes, and Vinny's ledger. Callbacks must match memory exactly; never invent past events or quotes.",
     "14. Moe and Ice must both speak, Vinny must speak in his segment marked vinny, and Dev must speak at least once when Moe or Ice ask him to look something up.",
     "15. Follow the show outline and the show flow below, and always return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
+    ...(isPreseasonMode(packet.mode) ? ["16. " + PRESEASON_NO_ELO_RULE] : []),
+    "",
+    ...SPOKEN_RADIO_GUIDANCE,
     "",
     HUMAN_IDIOSYNCRASY_GUIDANCE,
     "",
@@ -370,13 +481,15 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
     ...formatSegmentPlan(packet.mode),
     "",
     "[CHARACTER BIBLE]",
-    formatCharacterBibleForPrompt(),
+    isPreseasonMode(packet.mode)
+      ? formatCharacterBibleForPrompt().replace(/\bElo\b/g, "team rating").replace(/\belo\b/g, "team rating")
+      : formatCharacterBibleForPrompt(),
     "",
     "[ANTI-SLOP BLACKLIST]",
     ANTI_SLOP_PHRASES.join(", "),
     "",
     "[MEMORY]",
-    JSON.stringify(packet.memory),
+    isPreseasonMode(packet.mode) ? JSON.stringify(stripEloForPreseason(packet.memory)) : JSON.stringify(packet.memory),
     "",
     'Return only JSON matching: {"title": string, "summary": string, "showNotes": string[] (' + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + ' bullets), "turns": [{"speaker": "moe"|"ice"|"vinny"|"dev", "text": string, "pause_after_ms"?: number, "segment"?: "intro"|"cold_open"|"rounds"|"vinny"|"close"}]}',
   ].join("\n");
@@ -606,7 +719,7 @@ export function buildBlitzScriptUserPrompt(
   if (outline) {
     lines.push("", ...formatOutlineForPrompt(outline));
   }
-  lines.push("", "Packet JSON:", JSON.stringify(packet));
+  lines.push("", "Packet JSON:", packetJsonForPrompt(packet));
   if (priorFailures && priorFailures.length > 0) {
     lines.push(...buildRevisionGuidance(packet, priorFailures, previousScript));
   }
