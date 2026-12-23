@@ -2,6 +2,7 @@ import { NotFoundError } from "cfb27-dynasty";
 import { getDynastyApiKey } from "@/bot/config";
 import { getDynastyApiClient, getDynastyMembersResponse } from "@/bot/dynastyStatus";
 import { logError, logWarn } from "@/bot/logger";
+import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
 import { MS_PER_MINUTE } from "@/bot/time";
 import { buildRosterTalentReport, type RosterTalentReport } from "@/lib/roster/talent";
 
@@ -31,6 +32,12 @@ async function fetchReport(apiKey: string): Promise<RosterTalentReport> {
   if (rosters.league_id !== members.league_id) {
     throw new Error("Dynasty API rosters and members are from different leagues.");
   }
+  const links = await getDynastyMemberLinkStore()
+    .listForLeague(rosters.league_id)
+    .catch((error) => {
+      logError("Failed to load Dynasty member links for roster talent; falling back to gamertags", error);
+      return [];
+    });
   const report = buildRosterTalentReport({
     leagueId: rosters.league_id,
     season: rosters.season,
@@ -38,6 +45,7 @@ async function fetchReport(apiKey: string): Promise<RosterTalentReport> {
     members: members.data,
     players: rosters.data,
     careers: careers?.league_id === rosters.league_id ? careers.data : undefined,
+    links,
   });
   if (report.unmappedPositions.length) {
     logWarn(`Rosters contain positions without a known group: ${report.unmappedPositions.join(", ")}.`);

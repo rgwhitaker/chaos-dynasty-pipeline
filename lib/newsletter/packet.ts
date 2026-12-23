@@ -15,7 +15,11 @@ import {
   type EloPeriod,
   type EloRating,
 } from "@/lib/elo";
-import { findLeagueOwner, ownerNameFor } from "@/lib/grok/roasts";
+import {
+  normalizeDisplayName,
+  resolveCoachDisplayName,
+} from "@/lib/dynasty/coachName";
+import { findLeagueOwner } from "@/lib/grok/roasts";
 import type { RosterTalentReport } from "@/lib/roster/talent";
 
 const SYNC_ACCOUNT = "pc-sync-01";
@@ -137,6 +141,7 @@ export interface NewsletterMemberLink {
   leagueId: number;
   memberUserId: number;
   teamKey: number;
+  displayName?: string | null;
 }
 
 /** Structural match for EloRankings (avoids bot/ import in lib/). */
@@ -283,6 +288,12 @@ function computeStreaks(
   elo: NewsletterEloRankingsInput | undefined,
   eloGames: EloGame[] | undefined,
   teamKeyByDiscordId: Map<string, number>,
+  resolveEloCoachName: (entry: {
+    discordUserId?: string;
+    memberUserId?: number;
+    coachName?: string;
+    name?: string;
+  }) => string,
 ): NewsletterStoryline[] {
   if (!elo || elo.rankings.length === 0) return [];
   const storylines: NewsletterStoryline[] = [];
@@ -319,7 +330,7 @@ function computeStreaks(
       }
       if (streakType && streakLen >= 3) {
         const teamKey = teamKeyByDiscordId.get(discordId);
-        const coach = ranking.coachName ?? ranking.name;
+        const coach = resolveEloCoachName(ranking);
         storylines.push({
           kind: "streak",
           text:
@@ -359,7 +370,7 @@ function computeStreaks(
     }
     if (streakType && streakLen >= 3) {
       const teamKey = ranking.discordUserId ? teamKeyByDiscordId.get(ranking.discordUserId) : undefined;
-      const coach = ranking.coachName ?? ranking.name;
+      const coach = resolveEloCoachName(ranking);
       storylines.push({
         kind: "streak",
         text:
@@ -379,16 +390,33 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
 
   // 1. Teams from /members + links (never drop unregistered members; ignore sync account)
   const linksByMemberId = new Map<number, NewsletterMemberLink>();
+  const linksByDiscordId = new Map<string, NewsletterMemberLink>();
   for (const link of input.links) {
     linksByMemberId.set(link.memberUserId, link);
+    linksByDiscordId.set(link.discordUserId, link);
   }
+
+  const resolveEloCoachName = (entry: {
+    discordUserId?: string;
+    memberUserId?: number;
+    coachName?: string;
+    name?: string;
+  }): string => {
+    const link =
+      (entry.discordUserId ? linksByDiscordId.get(entry.discordUserId) : undefined) ??
+      (entry.memberUserId !== undefined ? linksByMemberId.get(entry.memberUserId) : undefined);
+    return normalizeDisplayName(link?.displayName) ?? entry.coachName ?? entry.name ?? "Coach";
+  };
 
   const leagueMembers = input.members.filter(
     (m) => m.user_name?.trim().toLowerCase() !== SYNC_ACCOUNT,
   );
   const teams: NewsletterTeamRef[] = leagueMembers.map((member) => {
     const link = linksByMemberId.get(member.user_id);
-    const ownerName = ownerNameFor({ teamName: member.team_name }) ?? member.user_name;
+    const ownerName = resolveCoachDisplayName({
+      displayName: link?.displayName,
+      userName: member.user_name,
+    });
     return {
       teamKey: member.team_key,
       teamName: member.team_name,
@@ -419,10 +447,18 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
       const byUser = teamByMemberId.get(side.user_id);
       if (byUser) return byUser;
     }
+    const sideLink = side.user_id > 0 ? linksByMemberId.get(side.user_id) : undefined;
+    const sideOwnerName = side.user_name
+      ? resolveCoachDisplayName({
+          displayName: sideLink?.displayName,
+          userName: side.user_name,
+          fallback: side.team,
+        })
+      : normalizeDisplayName(sideLink?.displayName) ?? undefined;
     return {
       teamKey: side.team_key,
       teamName: side.team,
-      ...(side.user_name ? { ownerName: side.user_name } : {}),
+      ...(sideOwnerName ? { ownerName: sideOwnerName } : {}),
       ...(side.user_id > 0 ? { memberUserId: side.user_id } : {}),
       registered: false,
     };
@@ -653,7 +689,7 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
         r.memberUserId !== undefined ? teamByMemberId.get(r.memberUserId) : undefined;
       return {
         rank: r.rank,
-        coachName: r.coachName ?? r.name,
+        coachName: resolveEloCoachName(r),
         ...(team ? { teamName: team.teamName } : {}),
         rating: r.rating,
         record: formatRecord(r),
@@ -856,14 +892,16 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
   const storylines: NewsletterStoryline[] = [];
 
   // 7a. Win or losing streaks of 3+
-  storylines.push(...computeStreaks(input.elo, input.eloGames, teamKeyByDiscordId));
+  storylines.push(
+    ...computeStreaks(input.elo, input.eloGames, teamKeyByDiscordId, resolveEloCoachName),
+  );
 
   // 7b. New #1 in Elo or rank jump >= 3
   if (input.elo && input.elo.rankings.length > 0 && input.editionKind === "weekly") {
     const leader = input.elo.rankings[0];
     if (leader.rankChange > 0) {
       const teamKey = leader.discordUserId ? teamKeyByDiscordId.get(leader.discordUserId) : undefined;
-      const coach = leader.coachName ?? leader.name;
+      const coach = resolveEloCoachName(leader);
       storylines.push({
         kind: "new_leader",
         text: `${coach} took over #1 in the Elo rankings (${Math.round(leader.rating)}).`,
@@ -873,7 +911,7 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
     for (const r of input.elo.rankings) {
       if (Math.abs(r.rankChange) >= 3) {
         const teamKey = r.discordUserId ? teamKeyByDiscordId.get(r.discordUserId) : undefined;
-        const coach = r.coachName ?? r.name;
+        const coach = resolveEloCoachName(r);
         const dir = r.rankChange > 0 ? `climbed ${r.rankChange} spots` : `dropped ${Math.abs(r.rankChange)} spots`;
         storylines.push({
           kind: "rank_jump",

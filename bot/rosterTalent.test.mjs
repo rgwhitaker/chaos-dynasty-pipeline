@@ -56,6 +56,14 @@ function fixture({ players = rosters(), members = MEMBERS, image, channelId = "r
   const load = createLoader({
     // The real accessor keeps one store per process, which would leak between tests.
     "@/bot/store/dynastyAdvanceStore": { getDynastyAdvanceStore: () => advanceStore },
+    "@/bot/store/dynastyMemberLinks": {
+      getDynastyMemberLinkStore: () => ({
+        listForLeague: async () => [
+          { discordUserId: "u1", leagueId: 5, memberUserId: 101, teamKey: 1, displayName: "Rob" },
+          { discordUserId: "u2", leagueId: 5, memberUserId: 102, teamKey: 2, displayName: "Tony" },
+        ],
+      }),
+    },
     "@/lib/supabase/service": { hasSupabaseServiceCredentials: () => false },
     "@/bot/config": {
       getDynastyApiKey: () => "key",
@@ -85,7 +93,9 @@ function fixture({ players = rosters(), members = MEMBERS, image, channelId = "r
 
 const { buildRosterTalentReport } = createLoader({ "@/lib/grok/client": {} })("@/lib/roster/talent");
 const build = (extra) => buildRosterTalentReport({
-  leagueId: 5, season: 2030, dataVersion: 1, members: MEMBERS, players: rosters(), ...extra,
+  leagueId: 5, season: 2030, dataVersion: 1, members: MEMBERS, players: rosters(),
+  links: [{ memberUserId: 101, teamKey: 1, displayName: "Rob" }],
+  ...extra,
 });
 
 test("aggregates traits, averages, and cumulative depth and ranks teams", () => {
