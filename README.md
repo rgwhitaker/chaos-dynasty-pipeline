@@ -119,7 +119,7 @@ The core weekly coordination flow lives in `bot/`:
 | `LEAGUE_DYNASTY_ID` | Dynasty id the bot coordinates | `default` |
 | `DYNASTY_API_KEY` | Read-only Dynasty API key for status, registration, and automatic week detection | required |
 | `DISCORD_COMMISSIONER_ROLE_ID` | Commissioner command role and early-advance/failed-announcement DM recipients; requires Server Members Intent | none (Manage Server permission also permits commands) |
-| `DISCORD_LEAGUE_ROLE_ID` | Role mentioned in public API-detected week announcements | `@everyone` |
+| `DISCORD_LEAGUE_ROLE_ID` | Role mentioned in public API-detected week announcements | Silent (no mention) |
 | `DISCORD_TEAM_LINKS` | Legacy JSON team links used by the in-memory team-store fallback | none |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (web app) | none |
 | `XAI_API_KEY` | xAI Grok API key (required for bot chat and newspapers) | none |
@@ -187,7 +187,7 @@ minutes, the bot checks the Dynasty API period and maps its label to this
 schedule. API labels `Wk 1` through `Wk 16` map to in-game `Week 0` through
 `Week 15`. The first successful sync initializes the calendar silently; later
 period changes update the calendar and announce the new week in
-`ANNOUNCE_CHANNEL_ID`, mentioning `DISCORD_LEAGUE_ROLE_ID` or `@everyone`.
+`ANNOUNCE_CHANNEL_ID`, mentioning `DISCORD_LEAGUE_ROLE_ID` (or posting silently when unset).
 Deadlines use each schedule entry's default duration and render as native
 Discord timestamps.
 

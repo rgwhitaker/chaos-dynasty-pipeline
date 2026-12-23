@@ -80,7 +80,7 @@ export interface LeagueConfig {
   commissionerRoleId?: string;
   /**
    * Optional Discord role id mentioned in API-detected week announcements.
-   * When unset, announcements mention `@everyone`.
+   * When unset, announcements post silently without a role mention.
    */
   leagueRoleId?: string;
 }

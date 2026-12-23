@@ -16,12 +16,13 @@ interface DynastyAdvanceStore {
   completeNotification(leagueId: number, periodKey: string, key: string): Promise<void>;
   releaseNotification(leagueId: number, periodKey: string, key: string): Promise<void>;
   notificationSent(leagueId: number, periodKey: string, key: string): Promise<boolean>;
+  getNotificationSentAt?(leagueId: number, periodKey: string, key: string): Promise<string | undefined>;
 }
 
 export class InMemoryDynastyAdvanceStore implements DynastyAdvanceStore {
   private readonly declarations = new Map<string, ReadyDeclaration>();
   private readonly deadlines = new Map<string, string>();
-  private readonly notifications = new Map<string, { sent: boolean; leaseUntil: number }>();
+  private readonly notifications = new Map<string, { sent: boolean; sentAt?: string; leaseUntil: number }>();
 
   private prefix(leagueId: number, periodKey: string): string {
     return `${leagueId}:${periodKey}:`;
@@ -59,7 +60,7 @@ export class InMemoryDynastyAdvanceStore implements DynastyAdvanceStore {
   }
 
   async completeNotification(leagueId: number, periodKey: string, key: string): Promise<void> {
-    this.notifications.set(this.prefix(leagueId, periodKey) + key, { sent: true, leaseUntil: 0 });
+    this.notifications.set(this.prefix(leagueId, periodKey) + key, { sent: true, sentAt: new Date().toISOString(), leaseUntil: 0 });
   }
 
   async releaseNotification(leagueId: number, periodKey: string, key: string): Promise<void> {
@@ -68,6 +69,11 @@ export class InMemoryDynastyAdvanceStore implements DynastyAdvanceStore {
 
   async notificationSent(leagueId: number, periodKey: string, key: string): Promise<boolean> {
     return this.notifications.get(this.prefix(leagueId, periodKey) + key)?.sent === true;
+  }
+
+  async getNotificationSentAt(leagueId: number, periodKey: string, key: string): Promise<string | undefined> {
+    const record = this.notifications.get(this.prefix(leagueId, periodKey) + key);
+    return record?.sent ? record.sentAt : undefined;
   }
 }
 
@@ -130,11 +136,15 @@ export class SupabaseDynastyAdvanceStore implements DynastyAdvanceStore {
   }
 
   async notificationSent(leagueId: number, periodKey: string, key: string): Promise<boolean> {
+    return Boolean(await this.getNotificationSentAt(leagueId, periodKey, key));
+  }
+
+  async getNotificationSentAt(leagueId: number, periodKey: string, key: string): Promise<string | undefined> {
     const { data, error } = await this.client.from("dynasty_advance_notifications")
       .select("sent_at").eq("league_id", leagueId).eq("period_key", periodKey)
       .eq("notification_key", key).maybeSingle<{ sent_at: string | null }>();
     if (error) throw new Error(`Failed to load advance notification: ${error.message}`);
-    return Boolean(data?.sent_at);
+    return data?.sent_at ?? undefined;
   }
 }
 
