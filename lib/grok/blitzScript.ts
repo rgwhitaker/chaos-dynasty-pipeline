@@ -59,6 +59,12 @@ export function clearBlitzShowOutlineCache(): void {
   outlineCache.clear();
 }
 
+/**
+ * Vinny's schtick requirements carried by the outline and script prompts:
+ * a celebrity anecdote is required in every episode, it must be wild, weirdly specific, and tied to
+ * his football point rather than a flat one liner, and Moe or Ice tease it in the setup instead of
+ * forcing a comeback afterward.
+ */
 /** Step 2: write the script from the outline. Outline is generated once and reused across revisions. */
 export async function generateBlitzEpisodeScript(
   packet: BlitzEpisodePacket,
