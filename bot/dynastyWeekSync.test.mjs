@@ -199,3 +199,30 @@ test("an unmatched API period warns once per label until a period matches again"
   assert.equal(calls.sync.length, 1);
   assert.match(calls.warnings[0][0], /"2026 Offseason X" does not match/);
 });
+
+test("regular season prefixed labels map to the corresponding game week", () => {
+  const { module } = loadWeekSync();
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 REG Wk 5" }), 5);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 REG Week 5" }), 5);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Regular Season Wk 5" }), 5);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 REG Wk 1" }), 1);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 REG Wk 99" }), undefined);
+});
+
+test("conference championship, national championship, and named bowl week labels map accurately", () => {
+  const { module } = loadWeekSync();
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Conference Championship" }), 17);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 CCG" }), 17);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Conf Champ" }), 17);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 POST CCG" }), 17);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 National Championship" }), 21);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Bowl Week 2" }), 19);
+});
+
+test("bare POST Wk N and unknown labels intentionally return undefined", () => {
+  const { module } = loadWeekSync();
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 POST Wk 1" }), undefined);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Postseason Week 2" }), undefined);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 PREVIEW" }), undefined);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Preseason Bowl" }), undefined);
+});
