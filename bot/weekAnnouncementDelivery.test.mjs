@@ -101,6 +101,7 @@ function setup({
         return m ? { leagueId: Number(m[1]), season: Number(m[2]), periodId: Number(m[3]) } : undefined;
       },
     },
+    "@/bot/blitzRoom": { enqueueBlitzEpisode: async () => false },
     "@/lib/weekSchedule": { getWeekName },
   });
   return {

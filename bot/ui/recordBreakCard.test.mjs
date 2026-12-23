@@ -24,8 +24,10 @@ function loadTs(relPath, deps = {}) {
 const teamLogos = loadTs("./teamLogos.ts", {
   "@/bot/logger": { logWarn: () => {} },
 });
+const commentaryPersonalitiesMod = loadTs("../../lib/commentary/personalities.ts");
 const personasMod = loadTs("../../lib/records/personas.ts", {
   "./types": loadTs("../../lib/records/types.ts"),
+  "@/lib/commentary/personalities": commentaryPersonalitiesMod,
 });
 const cardMod = loadTs("./recordBreakCard.ts", {
   "./teamLogos": teamLogos,

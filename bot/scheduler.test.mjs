@@ -30,6 +30,8 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
     "@/bot/rosterAnalysis": { processRosterAnalysis: async (_client, value) => calls.push(["rosters", value]) },
     "@/bot/recruiting": { processRecruitingNews: async (_client, value) => calls.push(["recruiting", value]) },
     "@/bot/records": { processLeagueRecordBook: async () => ({ skipped: true, candidatesEvaluated: 0, recordsUpserted: 0, eventsRecorded: 0, alertsPosted: 0 }) },
+    "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
+    "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
     "@/bot/elo": { syncEloRankings: async (_client, value) => {
       calls.push(["elo", value]);
@@ -88,6 +90,8 @@ test("announcement retries run independently of failed API polls and do not over
     "@/bot/rosterAnalysis": {},
     "@/bot/recruiting": {},
     "@/bot/records": { processLeagueRecordBook: async () => ({ skipped: true, candidatesEvaluated: 0, recordsUpserted: 0, eventsRecorded: 0, alertsPosted: 0 }) },
+    "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
+    "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": {},
     "@/bot/elo": {},
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {
@@ -141,6 +145,8 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
     "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
     "@/bot/recruiting": { processRecruitingNews: async () => calls.push(["recruiting"]) },
     "@/bot/records": { processLeagueRecordBook: async () => ({ skipped: true, candidatesEvaluated: 0, recordsUpserted: 0, eventsRecorded: 0, alertsPosted: 0 }) },
+    "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
+    "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": { processScheduledNewsletter: async () => calls.push(["newsletter"]) },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
@@ -195,6 +201,8 @@ test("recruiting news hook runs without blocking API poll completion", async () 
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
     "@/bot/recruiting": { processRecruitingNews: async () => { recruitingStarted = true; await blockedRecruiting; } },
     "@/bot/records": { processLeagueRecordBook: async () => ({ skipped: true, candidatesEvaluated: 0, recordsUpserted: 0, eventsRecorded: 0, alertsPosted: 0 }) },
+    "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
+    "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
@@ -246,6 +254,8 @@ test("newsletter hook runs non-blocking, is overlap-guarded, and logs errors wit
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
     "@/bot/recruiting": { processRecruitingNews: async () => {} },
     "@/bot/records": { processLeagueRecordBook: async () => ({ skipped: true, candidatesEvaluated: 0, recordsUpserted: 0, eventsRecorded: 0, alertsPosted: 0 }) },
+    "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
+    "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": {
       processScheduledNewsletter: async () => {
         newsletterCalls += 1;
@@ -321,6 +331,8 @@ test("poll calls processDynastyAdvanceNotifications and logs errors without stop
     "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
     "@/bot/recruiting": { processRecruitingNews: async () => {} },
     "@/bot/records": { processLeagueRecordBook: async () => ({ skipped: true, candidatesEvaluated: 0, recordsUpserted: 0, eventsRecorded: 0, alertsPosted: 0 }) },
+    "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
+    "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },

@@ -22,7 +22,8 @@ function loadTs(relPath, deps = {}) {
 
 const coachNameMod = loadTs("../lib/dynasty/coachName.ts");
 const typesMod = loadTs("../lib/records/types.ts");
-const personasMod = loadTs("../lib/records/personas.ts", { "./types": typesMod });
+const commentaryPersonalitiesMod = loadTs("../lib/commentary/personalities.ts");
+const personasMod = loadTs("../lib/records/personas.ts", { "./types": typesMod, "@/lib/commentary/personalities": commentaryPersonalitiesMod });
 const storeMod = loadTs("./store/recordBookStore.ts", {
   "@/lib/supabase/service": {
     hasSupabaseServiceCredentials: () => false,
@@ -71,7 +72,17 @@ const recordsMod = loadTs("./records.ts", {
   "@/bot/store/eloStore": {
     getEloStore: () => ({ load: async () => undefined }),
   },
-  "@/bot/store/recordBookStore": storeMod,
+  "@/bot/store/blitzRoomStore": {
+      getBlitzRoomStore: () => ({
+        getRecentCommentaryPersonalityIds: async () => [],
+        countPostedRecordBookAlertsForWeek: async () => 0,
+        countPostedBlitzXpostsForWeek: async () => 0,
+      }),
+    },
+    "@/lib/blitzRoom/xposts": {
+      getRemainingSharedXpostSlots: () => 2,
+    },
+    "@/bot/store/recordBookStore": storeMod,
   "@/bot/ui/recordBreakCard": {
     renderRecordBreakCardPng: async () => Buffer.from("PNG_BYTES"),
     buildRecordBreakFallbackText: () => "fallback",
