@@ -15,6 +15,18 @@ import type { OnedriveConfig } from "@/bot/config";
 
 /** Base URL for Graph v1.0. */
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
+const ONEDRIVE_API_TIMEOUT_MS = 20_000;
+const ONEDRIVE_DOWNLOAD_TIMEOUT_MS = 45_000;
+
+export class OnedriveHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "OnedriveHttpError";
+  }
+}
 
 /** A OneDrive item as returned by Graph (only the fields we use). */
 export interface DriveItem {
@@ -106,6 +118,7 @@ async function getAccessToken(config: OnedriveConfig): Promise<string> {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
+      signal: AbortSignal.timeout(ONEDRIVE_API_TIMEOUT_MS),
     },
   );
 
@@ -135,11 +148,13 @@ async function graphGet<T>(config: OnedriveConfig, url: string): Promise<T> {
   const token = await getAccessToken(config);
   const response = await fetch(url, {
     headers: { Authorization: bearer(token) },
+    signal: AbortSignal.timeout(ONEDRIVE_API_TIMEOUT_MS),
   });
 
   if (!response.ok) {
     const errorBody = await response.text();
-    throw new Error(
+    throw new OnedriveHttpError(
+      response.status,
       `OneDrive request failed (${response.status} ${response.statusText}): ${errorBody}`,
     );
   }
@@ -237,12 +252,17 @@ export async function downloadItemAsDataUrl(
   let response: Response;
 
   if (downloadUrl) {
-    response = await fetch(downloadUrl);
+    response = await fetch(downloadUrl, {
+      signal: AbortSignal.timeout(ONEDRIVE_DOWNLOAD_TIMEOUT_MS),
+    });
   } else {
     const token = await getAccessToken(config);
     response = await fetch(
       `${driveBase(config)}/items/${encodeURIComponent(item.id)}/content`,
-      { headers: { Authorization: bearer(token) } },
+      {
+        headers: { Authorization: bearer(token) },
+        signal: AbortSignal.timeout(ONEDRIVE_DOWNLOAD_TIMEOUT_MS),
+      },
     );
   }
 
@@ -279,6 +299,7 @@ export async function moveItem(
       body: JSON.stringify({
         parentReference: { path: `/drive/root:/${encodePath(destFolderPath)}` },
       }),
+      signal: AbortSignal.timeout(ONEDRIVE_API_TIMEOUT_MS),
     },
   );
 
