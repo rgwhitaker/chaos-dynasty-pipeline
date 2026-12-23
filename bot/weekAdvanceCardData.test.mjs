@@ -24,7 +24,10 @@ function loadTs(relPath, deps = {}) {
 }
 
 const weekSchedule = loadTs("../lib/weekSchedule.ts");
-const dynastyMembers = loadTs("./dynastyMembers.ts");
+const coachName = loadTs("../lib/dynasty/coachName.ts");
+const dynastyMembers = loadTs("./dynastyMembers.ts", {
+  "@/lib/dynasty/coachName": coachName,
+});
 const dynastyWeekSync = loadTs("./dynastyWeekSync.ts", {
   "@/bot/logger": { logBot: () => {}, logWarn: () => {} },
   "@/bot/store/readyStore": {},
@@ -282,4 +285,96 @@ test("all optional sources rejecting degrades gracefully without throwing", asyn
   assert.equal(res.previousWeek, 0);
   assert.equal(res.currentWeek, 1);
   assert.ok(res.callouts.length >= 2);
+});
+
+test("preferred display names appear in matchup rows, Elo #1, and PvP recap while Daily Drive uses editorial note variant", async () => {
+  const ann = { periodKey: "5659488:2026:5", previousWeek: 2, currentWeek: 3 };
+  const res = await cardData.buildWeekAdvanceCardInput(ann, emptyDeps({
+    getSnapshot: async () => ({
+      response: {
+        league_id: 5659488,
+        data_version: 20,
+        period: { id: 5, season: 2026, season_text: "2026 REG Wk 2", first_seen_at: "", last_seen_at: "" },
+        data: [
+          { user_id: 246579300, user_name: "Buckeye3333", team_key: 20, team_name: "Ohio State", role: "Member", ready_to_advance: false },
+          { user_id: 169580312, user_name: "Alonius38", team_key: 10, team_name: "Oregon", role: "Owner", ready_to_advance: false },
+          { user_id: 999, user_name: "pc-sync-01", team_key: 99, team_name: "Akron", role: "Member", ready_to_advance: false },
+        ],
+      },
+      links: [
+        { discordUserId: "d-kevin", leagueId: 5659488, memberUserId: 246579300, teamKey: 20, displayName: "Kevin" },
+        { discordUserId: "d-al", leagueId: 5659488, memberUserId: 169580312, teamKey: 10, displayName: "Al" },
+      ],
+      pulledAt: "2026-12-23T00:00:00Z",
+      periodDisplayName: "2026 REG Wk 2",
+    }),
+    listSchedule: async () => ({
+      league_id: 5659488,
+      season: 2026,
+      data: [
+        {
+          key: 501,
+          played: true,
+          displayed_week: "Week 1",
+          home: { team_key: 20, team: "Ohio State", score: 31, user_id: 246579300, user_name: "Buckeye3333", rank_at_game: 3 },
+          away: { team_key: 10, team: "Oregon", score: 24, user_id: 169580312, user_name: "Alonius38", rank_at_game: 5 },
+        },
+        {
+          key: 502,
+          played: true,
+          displayed_week: "Week 1",
+          home: { team_key: 20, team: "Ohio State", score: 28, user_id: 246579300, user_name: "Buckeye3333", rank_at_game: 0 },
+          away: { team_key: 10, team: "Oregon", score: 17, user_id: 169580312, user_name: "Alonius38", rank_at_game: 0 },
+        },
+        {
+          key: 601,
+          played: false,
+          displayed_week: "Week 2",
+          home: { team_key: 20, team: "Ohio State", score: 0, user_id: 246579300, user_name: "Buckeye3333", rank_at_game: 2 },
+          away: { team_key: 55, team: "Michigan", score: 0, user_id: 0, rank_at_game: 8 },
+        },
+      ],
+    }),
+    getEloRankings: async () => ({
+      leagueId: 5659488,
+      kFactor: 32,
+      rankings: [
+        {
+          discordUserId: "d-kevin",
+          memberUserId: 246579300,
+          userName: "Buckeye3333",
+          coachName: "Buckeye3333",
+          name: "Buckeye3333",
+          rating: 1550,
+          rank: 1,
+          rankChange: 1,
+          ratingChange: 25,
+          wins: 2,
+          losses: 0,
+          ties: 0,
+          games: 2,
+        },
+      ],
+      unregistered: [],
+      recentChanges: [],
+    }),
+  }));
+
+  // PvP recap uses preferred display names
+  const lastWeek = res.pulseTiles.find((t) => t.key === "LAST WEEK");
+  assert.ok(lastWeek);
+  assert.match(lastWeek.value, /2 PvP games · Kevin took down Al/);
+
+  // Matchup rows use preferred display names and exclude pc-sync-01
+  assert.equal(res.matchups.length, 2);
+  assert.equal(res.matchups.find((m) => m.teamName === "Ohio State")?.coachName, "Kevin");
+  assert.equal(res.matchups.find((m) => m.teamName === "Oregon")?.coachName, "Al");
+
+  // Elo #1 uses preferred display name
+  const eloCallout = res.callouts.find((c) => c.key === "ELO #1");
+  assert.match(eloCallout.body, /^Kevin tops the Elo table/);
+
+  // Daily Drive callout uses non-interactive editorial note variant
+  const dailyDrive = res.callouts.find((c) => c.key === "DAILY DRIVE");
+  assert.equal(dailyDrive?.variant, "note");
 });

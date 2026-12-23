@@ -14,6 +14,11 @@ import {
   isNewsletterAutoPostEnabled,
 } from "@/bot/config";
 import { loadCoachSeasons } from "@/bot/coachHistory";
+import {
+  buildCoachDisplayNameByTeamKey,
+  buildCoachDisplayNameMap,
+  coachDisplayNameForMember,
+} from "@/bot/dynastyMembers";
 import { getDynastyApiClient, getDynastyStatusSnapshot, type DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { getApiPeriodDisplayName } from "@/bot/dynastyWeekSync";
 import { getEloRankings } from "@/bot/elo";
@@ -409,9 +414,13 @@ export async function loadNewsletterInputs(options: {
   const firstTalent = talent?.teams.find((t) => t.lineupAverage !== null);
   if (firstTalent && firstTalent.lineupAverage !== null) {
     const matchedMember = members.find((m) => m.team_key === firstTalent.teamKey);
+    const byMember = buildCoachDisplayNameMap(snapshot.links);
+    const byTeam = buildCoachDisplayNameByTeamKey(snapshot.links);
     topTalentTeam = {
       teamName: firstTalent.teamName,
-      ownerName: matchedMember?.user_name,
+      ownerName: matchedMember
+        ? coachDisplayNameForMember(matchedMember, byMember, byTeam)
+        : byTeam.get(firstTalent.teamKey) ?? firstTalent.ownerName,
       lineupAverage: firstTalent.lineupAverage,
     };
   }

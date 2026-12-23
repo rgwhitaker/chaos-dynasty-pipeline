@@ -54,9 +54,14 @@ function buildHarness(overrides = {}) {
   const { InMemoryNewsletterEditionStore } = makeStore();
   const store = overrides.store ?? new InMemoryNewsletterEditionStore();
   const eloLib = loadTs("../lib/elo.ts");
+  const coachNameLib = loadTs("../lib/dynasty/coachName.ts");
+  const dynastyMembersLib = loadTs("./dynastyMembers.ts", {
+    "@/lib/dynasty/coachName": coachNameLib,
+  });
   const roastsLib = loadTs("../lib/grok/roasts.ts", { "@/lib/grok/client": {} });
   const packetLib = loadTs("../lib/newsletter/packet.ts", {
     "@/lib/elo": eloLib,
+    "@/lib/dynasty/coachName": coachNameLib,
     "@/lib/grok/roasts": roastsLib,
   });
   const renderLib = loadTs("../lib/newsletter/render.ts");
@@ -112,6 +117,7 @@ function buildHarness(overrides = {}) {
       getNewsletterMaxWaitPolls: () => overrides.maxWaitPolls ?? 2,
       isNewsletterAutoPostEnabled: () => overrides.autoPostEnabled ?? true,
     },
+    "@/bot/dynastyMembers": dynastyMembersLib,
     "@/bot/coachHistory": { loadCoachSeasons: async () => { coachCalled = true; return []; } },
     "@/bot/dynastyStatus": {
       getDynastyApiClient: () => api,

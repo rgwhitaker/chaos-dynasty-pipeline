@@ -10,7 +10,14 @@ import type {
   Standing,
   StandingsResponse,
 } from "cfb27-dynasty";
-import { listActiveHumanCoaches, isDynastySyncAccount } from "@/bot/dynastyMembers";
+import {
+  buildCoachDisplayNameByTeamKey,
+  buildCoachDisplayNameMap,
+  coachDisplayNameForMember,
+  isDynastySyncAccount,
+  listActiveHumanCoaches,
+  resolveCoachDisplayName,
+} from "@/bot/dynastyMembers";
 import {
   getDynastyApiClient,
   getDynastyStatusSnapshot,
@@ -124,14 +131,21 @@ function resolveCoachName(
   side: { user_id: number; user_name?: string; team_key: number; team: string },
   membersByUserId: ReadonlyMap<number, Member>,
   membersByTeamKey: ReadonlyMap<number, Member>,
+  displayNameByMember: ReadonlyMap<number, string>,
+  displayNameByTeam: ReadonlyMap<number, string>,
 ): string {
-  const direct = side.user_name?.trim();
-  if (direct) return direct;
-  const byUser = membersByUserId.get(side.user_id)?.user_name?.trim();
-  if (byUser) return byUser;
-  const byTeam = membersByTeamKey.get(side.team_key)?.user_name?.trim();
-  if (byTeam) return byTeam;
-  return side.team;
+  const member =
+    (side.user_id > 0 ? membersByUserId.get(side.user_id) : undefined) ??
+    membersByTeamKey.get(side.team_key);
+  const preferred =
+    (side.user_id > 0 ? displayNameByMember.get(side.user_id) : undefined) ??
+    (member ? displayNameByMember.get(member.user_id) : undefined) ??
+    displayNameByTeam.get(side.team_key);
+  return resolveCoachDisplayName({
+    displayName: preferred,
+    userName: side.user_name ?? member?.user_name,
+    fallback: side.team,
+  });
 }
 
 function buildKickoffSlot1(params: {
@@ -141,8 +155,19 @@ function buildKickoffSlot1(params: {
   heismanWatch?: HeismanWatchResponse["data"];
   rosters?: readonly RosterPlayer[];
   recruiting?: WeeklyRecruitingHighlights;
+  displayNameByMember: ReadonlyMap<number, string>;
+  displayNameByTeam: ReadonlyMap<number, string>;
 }): WeekAdvancePulseTile | undefined {
-  const { activeCoaches, standings, allAmericans, heismanWatch, rosters, recruiting } = params;
+  const {
+    activeCoaches,
+    standings,
+    allAmericans,
+    heismanWatch,
+    rosters,
+    recruiting,
+    displayNameByMember,
+    displayNameByTeam,
+  } = params;
   const coachByTeamKey = new Map(activeCoaches.map((m) => [m.team_key, m]));
 
   // 1. Preseason Top 25 member ranks
@@ -235,7 +260,7 @@ function buildKickoffSlot1(params: {
       const coach = coachByTeamKey.get(nilSorted[0][0])!;
       return {
         key: "NIL LEADER",
-        value: `${coach.team_name} · ${coach.user_name}`,
+        value: `${coach.team_name} · ${coachDisplayNameForMember(coach, displayNameByMember, displayNameByTeam)}`,
         oneLine: true,
       };
     }
@@ -247,7 +272,7 @@ function buildKickoffSlot1(params: {
       const coach = coachByTeamKey.get(ovrSorted[0][0])!;
       return {
         key: "TOP ROSTER",
-        value: `${coach.team_name} · ${coach.user_name}`,
+        value: `${coach.team_name} · ${coachDisplayNameForMember(coach, displayNameByMember, displayNameByTeam)}`,
         oneLine: true,
       };
     }
@@ -276,8 +301,18 @@ function buildPriorWeekPvpSlot1(params: {
   previousWeek: number;
   members: readonly Member[];
   syncUserIds: ReadonlySet<number>;
+  displayNameByMember: ReadonlyMap<number, string>;
+  displayNameByTeam: ReadonlyMap<number, string>;
 }): WeekAdvancePulseTile | undefined {
-  const { schedule, season, previousWeek, members, syncUserIds } = params;
+  const {
+    schedule,
+    season,
+    previousWeek,
+    members,
+    syncUserIds,
+    displayNameByMember,
+    displayNameByTeam,
+  } = params;
   const pvpGames = schedule.filter((game) => {
     if (!game.played) return false;
     if (!isHumanPvpGame(game, syncUserIds)) return false;
@@ -296,8 +331,20 @@ function buildPriorWeekPvpSlot1(params: {
   const featured = sorted[0];
   const membersByUserId = new Map(members.map((m) => [m.user_id, m]));
   const membersByTeamKey = new Map(members.map((m) => [m.team_key, m]));
-  const homeCoach = resolveCoachName(featured.home, membersByUserId, membersByTeamKey);
-  const awayCoach = resolveCoachName(featured.away, membersByUserId, membersByTeamKey);
+  const homeCoach = resolveCoachName(
+    featured.home,
+    membersByUserId,
+    membersByTeamKey,
+    displayNameByMember,
+    displayNameByTeam,
+  );
+  const awayCoach = resolveCoachName(
+    featured.away,
+    membersByUserId,
+    membersByTeamKey,
+    displayNameByMember,
+    displayNameByTeam,
+  );
 
   const countLabel = pvpGames.length === 1 ? "1 PvP game" : `${pvpGames.length} PvP games`;
   let headline: string;
@@ -476,6 +523,9 @@ export async function buildWeekAdvanceCardInput(
   const rosters = rostersRes.status === "fulfilled" ? rostersRes.value : undefined;
 
   const allMembers = snapshot?.response.data ?? [];
+  const links = snapshot?.links ?? [];
+  const displayNameByMember = buildCoachDisplayNameMap(links);
+  const displayNameByTeam = buildCoachDisplayNameByTeamKey(links);
   const activeCoaches = listActiveHumanCoaches(allMembers);
   const syncUserIds = new Set(
     allMembers.filter((m) => isDynastySyncAccount(m)).map((m) => m.user_id),
@@ -503,6 +553,8 @@ export async function buildWeekAdvanceCardInput(
       heismanWatch: heismanWatch?.data,
       rosters: rosters?.data,
       recruiting,
+      displayNameByMember,
+      displayNameByTeam,
     });
   } else {
     const resolvedSeason = season ?? schedule?.season ?? snapshot?.response.period.season ?? 0;
@@ -513,6 +565,8 @@ export async function buildWeekAdvanceCardInput(
         previousWeek: announcement.previousWeek,
         members: allMembers,
         syncUserIds,
+        displayNameByMember,
+        displayNameByTeam,
       });
     }
     if (!slot1) {
@@ -530,12 +584,21 @@ export async function buildWeekAdvanceCardInput(
   // Tile 2: ELO LEADER
   const eloLeader = eloRankings?.rankings[0];
   let eloLeaderTeamName: string | undefined;
+  let eloLeaderDisplayName: string | undefined;
   if (eloLeader) {
     const member = activeCoaches.find((m) => m.user_id === eloLeader.memberUserId);
     eloLeaderTeamName = member?.team_name;
+    eloLeaderDisplayName =
+      displayNameByMember.get(eloLeader.memberUserId) ??
+      (member ? displayNameByTeam.get(member.team_key) : undefined) ??
+      resolveCoachDisplayName({
+        displayName: eloLeader.coachName,
+        userName: eloLeader.userName,
+      });
+    const resolvedLeaderName = eloLeaderDisplayName ?? eloLeader.coachName;
     const label = eloLeaderTeamName
-      ? `${eloLeaderTeamName} · ${eloLeader.userName}`
-      : eloLeader.coachName;
+      ? `${eloLeaderTeamName} · ${resolvedLeaderName}`
+      : resolvedLeaderName;
     pulseTiles.push({
       key: "ELO LEADER",
       value: label,
@@ -577,8 +640,13 @@ export async function buildWeekAdvanceCardInput(
         const game = currentWeekGames.find(
           (g) => g.home.team_key === coach.team_key || g.away.team_key === coach.team_key,
         );
+        const coachName = coachDisplayNameForMember(
+          coach,
+          displayNameByMember,
+          displayNameByTeam,
+        );
         if (!game) {
-          return { teamName: coach.team_name, coachName: coach.user_name, site: "BYE" };
+          return { teamName: coach.team_name, coachName, site: "BYE" };
         }
         const isHome = game.home.team_key === coach.team_key;
         const oppSide = isHome ? game.away : game.home;
@@ -586,7 +654,7 @@ export async function buildWeekAdvanceCardInput(
         const oppRank = (oppStanding?.rank && oppStanding.rank > 0 ? oppStanding.rank : oppSide.rank_at_game) || undefined;
         return {
           teamName: coach.team_name,
-          coachName: coach.user_name,
+          coachName,
           site: isHome ? "HOME" : "AWAY",
           opponentName: oppSide.team,
           opponentRank: oppRank && oppRank > 0 ? oppRank : undefined,
@@ -594,19 +662,24 @@ export async function buildWeekAdvanceCardInput(
         };
       }
 
+      const coachName = coachDisplayNameForMember(
+        coach,
+        displayNameByMember,
+        displayNameByTeam,
+      );
       // Schedule unavailable fallback: Member.opponent
       const oppText = coach.opponent?.trim() ?? "";
       if (oppText.toLowerCase() === "bye") {
-        return { teamName: coach.team_name, coachName: coach.user_name, site: "BYE" };
+        return { teamName: coach.team_name, coachName, site: "BYE" };
       }
       if (oppText) {
         return {
           teamName: coach.team_name,
-          coachName: coach.user_name,
+          coachName,
           fallbackOpponentText: `vs ${oppText}`,
         };
       }
-      return { teamName: coach.team_name, coachName: coach.user_name };
+      return { teamName: coach.team_name, coachName };
     });
   } else {
     const recruitingByTeam = new Map(
@@ -619,7 +692,7 @@ export async function buildWeekAdvanceCardInput(
         : undefined;
       return {
         teamName: coach.team_name,
-        coachName: coach.user_name,
+        coachName: coachDisplayNameForMember(coach, displayNameByMember, displayNameByTeam),
         recruitingSummary,
       };
     });
@@ -630,11 +703,12 @@ export async function buildWeekAdvanceCardInput(
 
   // 1. ELO #1
   if (eloLeader) {
-    const teamLabel = eloLeaderTeamName ?? eloLeader.coachName;
+    const leaderName = eloLeaderDisplayName ?? eloLeader.coachName;
+    const teamLabel = eloLeaderTeamName ?? leaderName;
     callouts.push({
       key: "ELO #1",
       title: `${teamLabel} leads`,
-      body: `${eloLeader.userName} tops the Elo table heading into ${currentWeekName}.`,
+      body: `${leaderName} tops the Elo table heading into ${currentWeekName}.`,
       accent: "gold",
       logoTeamName: eloLeaderTeamName,
     });
@@ -725,6 +799,7 @@ export async function buildWeekAdvanceCardInput(
         ? `Recaps, upsets and Elo movers from ${editionWeek}.`
         : "Recaps, upsets and Elo movers from last week.",
       accent: "blue",
+      variant: "note",
     });
   } else {
     callouts.push({
@@ -732,6 +807,7 @@ export async function buildWeekAdvanceCardInput(
       title: "Daily Drive",
       body: "Recaps, upsets and Elo movers after games.",
       accent: "blue",
+      variant: "note",
     });
   }
 
