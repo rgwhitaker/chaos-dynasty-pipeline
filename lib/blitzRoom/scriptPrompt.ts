@@ -55,11 +55,11 @@ export const MODE_BUDGETS: Readonly<Record<BlitzMode, ModeBudget>> = Object.free
     minTurns: 16,
     maxTurns: 48,
     minWords: 350,
-    maxWords: 720,
+    maxWords: 850,
     minTurnsPerSpeaker: 3,
     minDurationSec: 120,
-    maxDurationSec: 310,
-    maxSpokenChars: 6_000,
+    maxDurationSec: 360,
+    maxSpokenChars: 7_000,
   }),
 });
 
@@ -87,12 +87,12 @@ export interface ModeWritingTarget {
 
 export const MODE_WRITING_TARGETS: Readonly<Record<BlitzMode, ModeWritingTarget>> = Object.freeze({
   preseason_pilot: Object.freeze({
-    targetMinWords: 450,
-    targetMaxWords: 650,
+    targetMinWords: 520,
+    targetMaxWords: 720,
     segments: Object.freeze([
       Object.freeze({ segment: "intro", label: "the show open: Moe welcomes listeners, introduces himself and Ice, tees up Vinny and Dev, previews the storylines, then hands off to Ice" }),
       Object.freeze({ segment: "rounds", label: "Moe and Ice talk through the outline storylines, staying on each topic for several back and forth turns, with Dev pulled in when one of them asks" }),
-      Object.freeze({ segment: "vinny", label: "Vinny's dedicated corner: Moe or Ice introduce Vinny's odds and picks, riff with him for a few natural exchanges, then wrap his segment" }),
+      Object.freeze({ segment: "vinny", label: "Vinny's dedicated corner: Moe or Ice welcome Vinny with a setup tease that he surely has a story today, riff with him for a few natural exchanges, then wrap his segment" }),
       Object.freeze({ segment: "close", label: "Moe and Ice wrap the conversation naturally" }),
     ] as const),
   }),
@@ -134,26 +134,28 @@ export const SPOKEN_RADIO_GUIDANCE: readonly string[] = Object.freeze([
   "BAD (robotic AI, written for the eye):",
   "Vinny: \"Derek's Georgia at plus 250 is the favorite I trust most, clean 96 across the board. Bold take, fade Rob's Alabama relative to the 10.5 win total.\"",
   "GOOD (real spoken sports radio, written for the ear):",
-  "Vinny: \"Look, I hate laying chalk as much as anybody, but Derek's got Georgia sitting at ninety-six across the board. Ninety-six! Who's touching that? ... And Rob, I love ya buddy, I was actually saying this to Bill Murray at a steakhouse last Tuesday, Alabama's not winning eleven games. Give me the under.\"",
-  "Moe: \"[chuckle] Steakhouse with Bill Murray, huh Vinny? Did he pick up the tab too?\"",
-  "The good version has opinions said like a person, a little swagger, a deadpan name drop, and a cohost razzing it right back.",
+  "Moe: \"Alright, Vinny's here, and I'm sure he's got a doozy of a story for us today... Vinny, what are you seeing on Alabama?\"",
+  "Vinny: \"Look, I hate laying chalk as much as anybody, but Derek's got Georgia sitting at ninety-six across the board. Ninety-six! Who's touching that? ... And Rob, I love ya buddy, but Alabama being the favorite? Come on. It reminds me of the time I bumped into Bill Murray at the dog park, and I'm not kidding, his dog had the exact same little sweater as mine. You see a thing like that and you think, yeah, anything can happen. Alabama's not winning eleven games. Give me the under.\"",
+  "Ice: \"[chuckle] Sure, Vinny. Anyway, I actually like Alabama's defense here.\"",
+  "The good version has a natural setup tease, opinions said like a person, a little swagger, and a wild, weirdly specific, deadpan celebrity anecdote tied straight to the football point, with only a brief natural nod afterward.",
 ]);
 
 export const HUMAN_IDIOSYNCRASY_GUIDANCE =
   "Sound alive: weave in real human conversational habits the way friends on a sports show talk. Use natural spoken laughs and reactions such as 'Ha, come on' or 'Wait, are you serious?', casual hesitations such as 'I mean...' or 'look, honestly...', light self corrections where a host starts a thought and fixes it, and hosts teasing each other's takes. Keep these natural and spread through the conversation, never stacked or forced.";
 
 export const SPEECH_TAG_GUIDANCE =
-  "Speech tags: the voice engine understands a few inline tags. Actively place 2 to 3 natural, well placed [chuckle] or [laugh] tags in the episode, especially right around Moe and Ice deadpan razzing Vinny's celebrity name drop, or around roasting whoever lost the Dev stat check. You may use only [laugh], [chuckle], [sigh], and [pause], and never more than " +
+  "Speech tags: the voice engine understands a few inline tags. Actively place 2 to 3 natural, well placed [chuckle] or [laugh] tags in the episode, especially right around Moe and Ice the setup tease before Vinny's corner or Vinny's off the wall celebrity anecdote, or around roasting whoever lost the Dev stat check. You may use only [laugh], [chuckle], [sigh], and [pause], and never more than " +
   MAX_SPEECH_TAGS_PER_EPISODE + " tags in the whole episode, placed where something is genuinely funny or a beat needs to land, for example 'Oh come on, Moe. [laugh]'. Never use any other bracket or angle tag, such as [applause], [music], or whisper tags, because anything else would be read aloud or rejected. Spoken cues like 'Ha' are always fine instead.";
 
 export const SHOW_OPEN_GUIDANCE =
   "Show open: start every episode with a real podcast and radio style open, not a cold jump into stat arguments. Big Moe opens by welcoming listeners to The Chaos Blitz Room, introduces himself and his cohost Dana Ice Reyes, and tees up that Vinny will join later for his segment and that Dev is in the booth. Moe briefly previews the 2 or 3 outline storylines they are covering today, for example saying they have a great show today and naming what they are getting into, and then naturally hands off or transitions into the first topic with Ice. A natural welcome like this is expected and allowed.";
 
 export const VINNY_SCHTICK_GUIDANCE =
-  "Vinny's schtick: while giving his betting or futures angles, Vinny Castellano cannot help casually name dropping a celebrity, famous coach, or public figure in passing, for example mentioning he was grabbing dinner with, texting with, or golfing with them, totally deadpan and acting like it is no big deal. Keep every name drop playful, benign, and obviously comedic, and never attribute fake quotes, endorsements, or anything defamatory to real people. Big Moe and Ice low key, deadpan razz him about it with subtle teasing, never over explaining the joke, while still reacting to his actual take. Include at least one such name drop and at least one subtle razz in Vinny's corner.";
+  "Vinny's schtick, required in every single episode: while giving his betting or futures angles, Vinny Castellano tells one wild, off the wall, weirdly specific, totally deadpan celebrity anecdote tied to his football point, for example a team reminding him of bumping into a famous actor at the dog park, both walking the same breed of dog, or running into a celebrity at a car wash, airport gate, or grocery aisle. Never use a flat lazy one liner like 'I was on the phone with Nick Saban last week' or 'I had dinner with X'. Keep every anecdote playful, benign, and clearly comedic, and never attribute fake quotes, endorsements, or anything defamatory to real people. Setup: when Moe or Ice welcome Vinny into his corner, one of them teases that a story is coming, for example 'Alright, Vinny's here, and I'm sure he's got a doozy of a story for us today...'. After Vinny tells his story, Moe and Ice may give a brief deadpan nod or chuckle only if it lands naturally. Never force an awkward or nonsensical comeback after the anecdote.";
+
 
 export const VINNY_BANTER_GUIDANCE =
-  "Vinny's corner is a genuine multi turn back and forth conversation of at least 3 to 5 turns across Vinny, Moe, and Ice, never a one turn monologue. Vinny gives an angle, Moe or Ice reacts, pushes back, or razzes him, and Vinny answers, and so on.";
+  "Vinny's corner is a genuine multi turn back and forth conversation of at least 3 to 5 turns across Vinny, Moe, and Ice, never a one turn monologue. Vinny gives an angle, Moe or Ice reacts or pushes back, and Vinny answers, and so on.";
 
 export const VINNY_CORNER_GUIDANCE =
   "Vinny's corner: Vinny never dumps a list of odds or rattles off a string of numbers, and never runs through several teams' futures odds and win totals back to back. Instead Vinny picks just 2 or 3 sharp conversational angles, for example one favorite he trusts or wants to fade, one under the radar team he actually likes, and one pick that goes against the crowd, and talks about them like a human bettor while Moe and Ice react or push back. Across the whole segment Vinny uses only a few numbers at most, woven naturally into his opinions, and every number must still match packet.vinny.";
@@ -270,14 +272,16 @@ export function buildBlitzOutlineSystemPrompt(packet: BlitzEpisodePacket): strin
     "1. Use ONLY facts, names, ratings, and records present in the packet. Never invent anything.",
     "2. Pick 2 to 3 real storylines worth talking about. Do not list every coach's ratings like a spreadsheet.",
     "3. Name what Big Moe and Ice would genuinely disagree on, based on their personalities: Moe trusts toughness and gut, Ice trusts " + (isPreseasonMode(packet.mode) ? "team ratings, roster strength, and numbers" : "Elo and numbers") + ".",
-    "4. Plan Vinny's dedicated segment as 2 or 3 sharp conversational angles from packet.vinny, for example one favorite he trusts or wants to fade, one under the radar team he likes, and one contrarian pick. Never plan a list of odds or a run of several teams' numbers. Plan it as a multi turn back and forth of at least 3 to 5 turns across Vinny, Moe, and Ice, and include Vinny's signature schtick: one casual, deadpan, playful and benign celebrity or famous coach name drop in passing, plus a subtle deadpan razz from Moe or Ice. Never plan fake quotes, endorsements, or anything defamatory about real people.",
+    "4. Plan Vinny's dedicated segment as 2 or 3 sharp conversational angles from packet.vinny, for example one favorite he trusts or wants to fade, one under the radar team he likes, and one contrarian pick. Never plan a list of odds or a run of several teams' numbers. Plan it as a multi turn back and forth of at least 3 to 5 turns across Vinny, Moe, and Ice, and include Vinny's signature schtick, required every episode: one wild, off the wall, weirdly specific, deadpan, playful and benign celebrity anecdote tied to his football point, never a flat one liner like 'I had dinner with X' or 'I was on the phone with X'. Plan Moe or Ice teasing in the setup when welcoming Vinny, for example saying he surely has a doozy of a story today, and do not plan a forced comeback afterward. Never plan fake quotes, endorsements, or anything defamatory about real people.",
     "5. Plan " + devLookupCountLabel(packet.mode) + " Dev lookup" + (packet.mode === "preseason_pilot" ? "" : "s") + " where Moe and Ice disagree on a claim and ask Dev to settle it with a deeper, non obvious stat from the packet, such as " + (isPreseasonMode(packet.mode) ? "passing defense, offense versus defense rating splits, prestige or roster strength gaps, AP ranking gaps, preseason futures, or recruiting disparity" : "passing defense, roster talent gap, Elo versus AP disconnect, recruiting or unit rating disparity, or efficiency split") + ". For each lookup, spell out the 4 beat arc: the claim without the stat, the pushback, the deep stat Dev drops, and which host is proven right or wrong and gets roasted or vindicated. Never plan a lookup that confirms a number or rank a host already stated, and never plan a Dev lookup for obvious surface facts like who is number 1 or basic standings.",
-    "5c. Plan 2 to 3 natural [chuckle] or [laugh] moments, especially around razzing Vinny's name drop or roasting the loser of the Dev stat check.",
+    "5c. Plan 2 to 3 natural [chuckle] or [laugh] moments, especially around the setup tease before Vinny's corner or Vinny's celebrity anecdote, or around roasting the loser of the Dev stat check.",
+    ...(packet.mode === "preseason_pilot" ? ["5d. " + PILOT_CREW_INTRO_GUIDANCE] : []),
     "5b. Plan the show open: Moe welcomes listeners to The Chaos Blitz Room, introduces himself and cohost Dana Ice Reyes, tees up Vinny's later segment and Dev in the booth, previews the storylines, and hands off to Ice.",
     "6. Use coach names exactly as given in the packet. Never mention pc-sync-01. Use only in-game week labels.",
     "7. Never use em dashes or double hyphens, and never use folks or anti-slop phrases.",
     "8. If lastWeek.completedGames is 0, do not plan any past scores.",
     ...(isPreseasonMode(packet.mode) ? ["9. " + PRESEASON_NO_ELO_RULE] : []),
+    ...(packet.players ? ["10. " + PLAYER_WEAVING_GUIDANCE] : []),
     "",
     'Return only JSON matching: {"storylines": string[] (2 to 3 items), "moeIceDisagreement": string, "vinnySegment": string, "devLookupMoments": string[] (' + (packet.mode === "preseason_pilot" ? "1 item" : "1 to 2 items") + '), "showOpen": string, "laughMoments": string[] (2 to 3 items)}',
   ].join("\n");
@@ -288,7 +292,7 @@ export function buildBlitzOutlineUserPrompt(packet: BlitzEpisodePacket): string 
 }
 
 const DEFAULT_LAUGH_MOMENTS: readonly string[] = Object.freeze([
-  "A [chuckle] from Moe or Ice right after a deadpan razz of Vinny's casual celebrity name drop.",
+  "A [chuckle] from Moe or Ice during the setup tease before Vinny's corner, or a brief natural nod after his celebrity anecdote.",
   "A [laugh] when the cohost who lost the Dev stat check gets roasted.",
 ]);
 
@@ -384,7 +388,7 @@ export function buildFallbackBlitzOutline(packet: BlitzEpisodePacket): BlitzShow
   const firstPvp = packet.vinny.upcomingPvp[0];
   const future = packet.vinny.futures?.[0];
   const spotlight = packet.vinny.cpuSpotlight;
-  const vinnyAngles = " Vinny picks just 2 or 3 sharp angles, such as a favorite he trusts or wants to fade, an under the radar team he likes, and a contrarian pick, uses only a few numbers, and Moe and Ice react. It is a multi turn back and forth of at least 3 to 5 turns across Vinny, Moe, and Ice, and Vinny casually, deadpan, drops a playful benign celebrity name drop in passing, which Moe or Ice subtly razz.";
+  const vinnyAngles = " Vinny picks just 2 or 3 sharp angles, such as a favorite he trusts or wants to fade, an under the radar team he likes, and a contrarian pick, uses only a few numbers, and Moe and Ice react. It is a multi turn back and forth of at least 3 to 5 turns across Vinny, Moe, and Ice, Moe or Ice tease in the setup that Vinny surely has a story today, and Vinny tells one wild, weirdly specific, deadpan, playful benign celebrity anecdote tied to his football point, never a flat one liner.";
   const vinnySegment = (firstPvp
     ? "Vinny lays out his board for " + firstPvp.awayTeamName + " at " + firstPvp.homeTeamName + " with " + firstPvp.spokenSpread + "."
     : future
@@ -437,6 +441,20 @@ export function formatOutlineForPrompt(outline: BlitzShowOutline): string[] {
   ];
 }
 
+
+/** Player level guidance, applied only when the packet actually carries player data. */
+export const PLAYER_WEAVING_GUIDANCE = [
+  "Player takes: Moe and Ice must naturally weave 2 to 4 real player names from packet.players into their football takes, together with the standout trait, speed comparison, unit matchup, or usage stat that makes that player matter. For example, talk about a quarterback's speed making a team dangerous, a fast receiver room testing a slower secondary, or a high rated weapon barely getting touches.",
+  "Never rattle off a roster list or read a wall of player ratings. Talk like real sports radio hosts who actually know the players on these rosters, dropping a name only when it supports a point.",
+  "Dev may pull up a specific player rating, player speed comparison, or player usage stat from packet.players to settle a genuine disagreement between Moe and Ice, including in Week 0 when player ratings and speed splits exist.",
+  "Never name a player, or cite a player rating, speed, or stat, that is not present in packet.players.",
+].join("\n");
+
+
+/** Episode one crew introduction, preseason_pilot only. */
+export const PILOT_CREW_INTRO_GUIDANCE =
+  "Episode one crew intro (preseason_pilot only): this is the league's first episode, so the show open must let listeners actually meet the crew. Weave in each host's full name with a brief, natural backstory: Marcus \"Big Moe\" Tolliver, the loud former head coach who swears close losses are robberies; Dana \"Ice\" Reyes, the cool headed numbers cohost who answers rants with stats; Vinny Castellano, the smooth former Vegas sportsbook trader running the betting board; and Devon \"Dev\" Brooks, the deadpan producer in the booth pulling up receipts. Keep it conversational and spread across the opening banter, with the hosts ribbing or describing each other, never a stiff HR style bio read. Regular, preseason, and postseason weekly episodes keep the normal tighter show open without full name bios.";
+
 /* Step 2: script                                                                              */
 
 export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string {
@@ -466,6 +484,8 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
     "14. Moe and Ice must both speak, Vinny must speak in his segment marked vinny, and Dev must speak at least once when Moe or Ice ask him to look something up.",
     "15. Follow the show outline and the show flow below, and always return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
     ...(isPreseasonMode(packet.mode) ? ["16. " + PRESEASON_NO_ELO_RULE] : []),
+    ...(packet.players ? ["17. " + PLAYER_WEAVING_GUIDANCE] : []),
+    ...(packet.mode === "preseason_pilot" ? ["18. " + PILOT_CREW_INTRO_GUIDANCE] : []),
     "",
     ...SPOKEN_RADIO_GUIDANCE,
     "",

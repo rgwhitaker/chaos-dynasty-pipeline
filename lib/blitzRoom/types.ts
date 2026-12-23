@@ -1,3 +1,4 @@
+import type { BlitzPlayerInsights } from "./playerInsights";
 export type BlitzSpeaker = "moe" | "ice" | "vinny" | "dev";
 
 export type BlitzMode = "preseason_pilot" | "preseason" | "regular" | "postseason";
@@ -203,6 +204,8 @@ export interface BlitzEpisodePacket {
   }>;
   recruiting: Array<{ fact: string }>;
   memory: BlitzMemory;
+  /** Player spotlights, unit and speed matchups, and regular season usage. Omitted when no player data exists. */
+  players?: BlitzPlayerInsights;
   allowedNumbers: string[];
   allowedNames: string[];
 }
