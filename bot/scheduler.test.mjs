@@ -26,6 +26,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
     } },
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async (_client, value) => calls.push(["sync", value]) },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async (_client, value) => calls.push(["advance", value]) },
+    "@/bot/rosterAnalysis": { processRosterAnalysis: async (_client, value) => calls.push(["rosters", value]) },
     "@/bot/elo": { syncEloRankings: async (_client, value) => {
       calls.push(["elo", value]);
       throw new Error("Elo unavailable");
@@ -52,12 +53,13 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
   assert.equal(fetchCount, 1);
   release(snapshot);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard", "elo", "error"]);
+  assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard", "elo", "rosters", "error"]);
   poll();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(fetchCount, 2);
   assert.deepEqual(calls.map(([name]) => name), [
-    "sync", "advance", "dashboard", "elo", "error", "sync", "advance", "dashboard", "elo", "error",
+    "sync", "advance", "dashboard", "elo", "rosters", "error",
+    "sync", "advance", "dashboard", "elo", "rosters", "error",
   ]);
 });
 
@@ -78,6 +80,7 @@ test("announcement retries run independently of failed API polls and do not over
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { throw new Error("offline"); } },
     "@/bot/dynastyWeekSync": {},
     "@/bot/dynastyEarlyAdvance": {},
+    "@/bot/rosterAnalysis": {},
     "@/bot/elo": {},
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {
       deliveryCalls++;
@@ -125,6 +128,8 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => snapshot },
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => calls.push(["advance"]) },
+    "@/bot/rosterAnalysis": { processRosterAnalysis: async () => calls.push(["rosters"]) },
+    "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/matchups": { generateAndPostMatchups: async () => {
       calls.push(["matchups"]);
@@ -151,5 +156,6 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
   assert.ok(completedCalls.includes("matchups"));
   assert.ok(completedCalls.includes("advance"));
   assert.ok(completedCalls.includes("dashboard"));
+  assert.ok(completedCalls.includes("rosters"));
   releasePreview();
 });

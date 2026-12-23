@@ -18,7 +18,11 @@ type ChatCompletionResponse = {
 
 const GROK_API_URL = process.env.XAI_API_BASE_URL ?? "https://api.x.ai/v1/chat/completions";
 const GROK_IMAGE_API_URL =
-  process.env.XAI_IMAGE_API_URL ?? "https://api.x.ai/v1/images/generations";
+  process.env.XAI_IMAGE_API_URL ??
+  (process.env.XAI_API_BASE_URL
+    ? new URL("../images/generations", GROK_API_URL)
+    : "https://api.x.ai/v1/images/generations");
+const IMAGE_TIMEOUT_MS = 90_000;
 
 export interface GeneratedGrokImage {
   buffer: Buffer;
@@ -40,7 +44,7 @@ async function fetchImageBuffer(url: string): Promise<Buffer> {
  * The API may return a hosted URL or base64 image data depending on the
  * selected model/response format.
  */
-export async function generateImage(prompt: string): Promise<GeneratedGrokImage> {
+export async function generateImage(prompt: string, aspectRatio?: string): Promise<GeneratedGrokImage> {
   const apiKey = process.env.XAI_API_KEY;
   if (!apiKey) throw new Error("Missing XAI_API_KEY");
 
@@ -61,8 +65,10 @@ export async function generateImage(prompt: string): Promise<GeneratedGrokImage>
       model,
       prompt,
       n: 1,
+      ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
       response_format: "b64_json",
     }),
+    signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
   });
 
   if (!response.ok) {
