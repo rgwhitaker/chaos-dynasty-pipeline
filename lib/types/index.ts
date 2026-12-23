@@ -54,6 +54,28 @@ export interface WeekState {
   advanceRequestedAt?: string;
   advancedAt?: string;
   gameScheduleUpdatedAt?: string;
+  /** True when a commissioner override is active for the current API period. */
+  overrideActive?: boolean;
+  /** API period key the active commissioner override is bound to. */
+  overrideApiPeriodKey?: string;
+  /** True when the commissioner has paused the advance clock. */
+  overridePaused?: boolean;
+  /** True when the commissioner has set or reset the deadline. */
+  overrideDeadlineSet?: boolean;
+  /** True when the commissioner has overridden the current week. */
+  overrideWeekSet?: boolean;
+  /** Discord user ID of the commissioner who applied the override. */
+  overrideByDiscordId?: string;
+  /** ISO timestamp of when the override was last applied. */
+  overrideAt?: string;
+  /** Optional reason supplied by the commissioner. */
+  overrideReason?: string;
+  /** Original pre-override week index (for clear/undo). */
+  overridePrevWeek?: number;
+  /** Original pre-override deadline ISO (for clear/undo). */
+  overridePrevDeadline?: string;
+  /** Original pre-override week_started_at ISO (for clear/undo). */
+  overridePrevStartedAt?: string;
 }
 
 export interface TeamReadyState {
