@@ -53,6 +53,9 @@ export const MODE_BUDGETS: Readonly<Record<BlitzMode, ModeBudget>> = Object.free
 
 export const MAX_SPOKEN_CHARS = 4_200;
 
+export const BANTER_STRUCTURE_RULE =
+  "Banter structure: never use a rigid round robin turn order. Do not cycle moe, ice, vinny, dev in a fixed loop, and do not give every host an identical turn cadence. Instead write real two host rapid back and forth exchanges, for example moe, then vinny, then moe again, then ice jumps in. Hosts push back on each other directly and by name, for example Ice answering Moe by name. Sprinkle punchy 2 to 6 word cut ins and pile ons, such as 'Hold on, stop right there.', 'No chance, Moe.', or 'Wait, what?', so the desk sounds like a lively sports talk show where hosts cut each other off.";
+
 export const MIN_SHOW_NOTES = 3;
 export const MAX_SHOW_NOTES = 5;
 
@@ -182,6 +185,7 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
     "13. Use the memory block for callbacks to prior episodes, running jokes, grudges, host takes, and Vinny's ledger. Callbacks must match memory exactly; never invent past events or quotes.",
     "14. Write natural banter: hosts interrupt, react, and push back. Avoid polite turn-taking monologues.",
     "15. Follow the segment plan below turn for turn so the episode lands in its word target, and always return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
+    "16. " + BANTER_STRUCTURE_RULE,
     "",
     "[SEGMENT PLAN]",
     ...formatSegmentPlan(packet.mode),
@@ -307,7 +311,8 @@ function buildRevisionGuidance(
   if (previousScript) {
     lines.push(...previousDraftJsonLines(previousScript));
   }
-  const surgical = Boolean(previousScript) && isSurgicalRevision(priorFailures);
+  const banterFailures = priorFailures.filter((f) => f.code === "critic_banter_quality");
+  const surgical = Boolean(previousScript) && isSurgicalRevision(priorFailures) && banterFailures.length === 0;
   if (surgical && previousScript) {
     const offending = priorFailures
       .filter((f) => f.turnIndex !== undefined)
@@ -322,6 +327,14 @@ function buildRevisionGuidance(
       "In each offending turn, replace only the banned or offending wording with an in character alternative of similar length, so word count, turn count, and runtime stay locked in range. Never use folks or any anti-slop phrase in the replacement. Return the full JSON script.",
     );
     return lines;
+  }
+  if (banterFailures.length > 0) {
+    lines.push(
+      "",
+      "BANTER REVISION: the Stage B critic flagged banter quality. Fix the speaker order and rhythm while keeping word count, turn count, runtime, and show notes inside their passing ranges.",
+      BANTER_STRUCTURE_RULE,
+      "You may change which host speaks a turn, and you may split a long turn into a take plus a short cut in, but keep the same facts and stay within the turn and word budgets. Keep lines that already work as direct pushback.",
+    );
   }
   const avgTurn = Math.round((target.avgWordsPerTurnMin + target.avgWordsPerTurnMax) / 2);
 
