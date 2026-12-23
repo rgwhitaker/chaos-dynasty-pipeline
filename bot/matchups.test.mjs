@@ -39,6 +39,7 @@ function setup(seasonText = "2033 Wk 1", imageFails = false) {
   };
   class EmbedBuilder {
     setTitle() { return this; }
+    setURL() { return this; }
     setDescription() { return this; }
     addFields() { return this; }
     setFooter(footer) { this.footer = footer; return this; }
@@ -51,6 +52,7 @@ function setup(seasonText = "2033 Wk 1", imageFails = false) {
     "@/bot/store/readyStore": {},
   });
   const matchups = load("./matchups.ts", {
+    "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://chaos-dynasty-pipeline-production.up.railway.app" + (p === "/" ? "" : p) },
     "discord.js": { EmbedBuilder, AttachmentBuilder: class {} },
     "@/bot/channels": { fetchSendableTextChannel: async () => ({ send: async (message) => posted.push(message) }) },
     "@/bot/config": { getMatchupChannelId: () => "channel", getLeagueConfig: () => ({ dynastyId: 123 }) },

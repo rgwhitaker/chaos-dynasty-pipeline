@@ -42,6 +42,7 @@ function loadButtonsHarness(view) {
   vm.runInNewContext(`(function(exports, require, module) {${transpile(new URL("./recruitingButtons.ts", import.meta.url))}\n})`, context)(
     mod.exports,
     (name) => {
+      if (name === "@/lib/website/siteLinks") return { siteUrl: (p = "/") => "https://chaos-dynasty-pipeline-production.up.railway.app" + (p === "/" ? "" : p) };
       if (name in deps) return deps[name];
       throw new Error(`Unexpected dependency: ${name}`);
     },
