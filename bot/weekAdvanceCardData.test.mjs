@@ -378,3 +378,95 @@ test("preferred display names appear in matchup rows, Elo #1, and PvP recap whil
   const dailyDrive = res.callouts.find((c) => c.key === "DAILY DRIVE");
   assert.equal(dailyDrive?.variant, "note");
 });
+
+test("Option C: Elo-sorted ordering breaks equal-Elo Preseason ties by AP rank then OVR and supports 7+ coaches without truncation", async () => {
+  const ann = { periodKey: "5659488:2026:1", previousWeek: 0, currentWeek: 0, deadline: "2026-12-24T05:03:00.000Z" };
+  const sevenMembers = [
+    { user_id: 1, user_name: "Alonius38", team_key: 10, team_name: "Oregon", role: "Owner", online: false, ready_to_advance: false, game_result: "", opponent: "" },
+    { user_id: 2, user_name: "RibFalcon", team_key: 20, team_name: "Alabama", role: "Member", online: false, ready_to_advance: false, game_result: "", opponent: "" },
+    { user_id: 3, user_name: "vAutoBoard", team_key: 30, team_name: "Clemson", role: "Member", online: false, ready_to_advance: false, game_result: "", opponent: "" },
+    { user_id: 4, user_name: "Buckeye3333", team_key: 40, team_name: "Ohio State", role: "Member", online: false, ready_to_advance: false, game_result: "", opponent: "" },
+    { user_id: 5, user_name: "Dodgerblue2544", team_key: 50, team_name: "Miami", role: "Member", online: false, ready_to_advance: false, game_result: "", opponent: "" },
+    { user_id: 6, user_name: "HookJamORWeasel", team_key: 60, team_name: "Georgia", role: "Member", online: false, ready_to_advance: false, game_result: "", opponent: "" },
+    { user_id: 7, user_name: "JPatGamertag", team_key: 70, team_name: "Texas", role: "Member", online: false, ready_to_advance: false, game_result: "", opponent: "" },
+    { user_id: 999, user_name: "pc-sync-01", team_key: 99, team_name: "Akron", role: "Member", online: false, ready_to_advance: false, game_result: "", opponent: "" },
+  ];
+  const links = [
+    { discordUserId: "d1", memberUserId: 1, teamKey: 10, displayName: "Al" },
+    { discordUserId: "d2", memberUserId: 2, teamKey: 20, displayName: "Rob" },
+    { discordUserId: "d3", memberUserId: 3, teamKey: 30, displayName: "Tony" },
+    { discordUserId: "d4", memberUserId: 4, teamKey: 40, displayName: "Kevin" },
+    { discordUserId: "d5", memberUserId: 5, teamKey: 50, displayName: "Grice" },
+    { discordUserId: "d6", memberUserId: 6, teamKey: 60, displayName: "Derek" },
+    { discordUserId: "d7", memberUserId: 7, teamKey: 70, displayName: "JPATT" },
+  ];
+  const res = await cardData.buildWeekAdvanceCardInput(ann, emptyDeps({
+    getSnapshot: async () => ({
+      response: {
+        league_id: 5659488,
+        data_version: 10,
+        period: { id: 1, season: 2026, season_text: "2026 PRE Wk 1", first_seen_at: "", last_seen_at: "" },
+        data: sevenMembers,
+      },
+      links,
+      pulledAt: "2026-12-23T00:00:00.000Z",
+      periodDisplayName: "Preseason",
+    }),
+    listStandings: async () => ({
+      data: [
+        { team_key: 40, name: "Ohio State", rank: 1, overall: 94 },
+        { team_key: 10, name: "Oregon", rank: 2, overall: 91 },
+        { team_key: 60, name: "Georgia", rank: 4, overall: 96 },
+        { team_key: 50, name: "Miami", rank: 6, overall: 89 },
+        { team_key: 70, name: "Texas", rank: 7, overall: 92 },
+        { team_key: 20, name: "Alabama", rank: 13, overall: 92 },
+        { team_key: 30, name: "Clemson", rank: 31, overall: 87 },
+      ],
+    }),
+    getEloRankings: async () => ({
+      leagueId: 5659488,
+      kFactor: 32,
+      // Intentionally alphabetical by gamertag (Alonius38 first) at equal 1,500 Elo
+      rankings: sevenMembers.slice(0, 7).map((m, i) => ({
+        discordUserId: `d${m.user_id}`,
+        memberUserId: m.user_id,
+        userName: m.user_name,
+        coachName: m.user_name,
+        name: m.user_name,
+        rating: 1500,
+        rank: i + 1,
+        rankChange: 0,
+        ratingChange: 0,
+        wins: 0,
+        losses: 0,
+        ties: 0,
+        games: 0,
+      })),
+      unregistered: [],
+      recentChanges: [],
+    }),
+  }));
+
+  assert.equal(res.bodyMode, "programs");
+  // All 7 active coaches preserved (no .slice(0, 6) truncation), pc-sync-01 excluded
+  assert.equal(res.programs.length, 7);
+  assert.deepEqual(
+    res.programs.map((p) => p.teamName),
+    ["Ohio State", "Oregon", "Georgia", "Miami", "Texas", "Alabama", "Clemson"],
+  );
+  assert.deepEqual(
+    res.programs.map((p) => p.coachName),
+    ["Kevin", "Al", "Derek", "Grice", "JPATT", "Rob", "Tony"],
+  );
+  assert.equal(res.programs[0].apRank, 1);
+  assert.equal(res.programs[0].overall, 94);
+  assert.equal(res.programs[0].elo, 1500);
+  assert.equal(res.programs[6].apRank, undefined); // rank 31 -> NR
+
+  // ELO LEADER pulse tile and ELO #1 callout stay synced with AP-tie-broken leader (Ohio State / Kevin)
+  const eloPulse = res.pulseTiles.find((t) => t.key === "ELO LEADER");
+  assert.equal(eloPulse?.value, "Ohio State · Kevin");
+  const eloCallout = res.callouts.find((c) => c.key === "ELO #1");
+  assert.equal(eloCallout?.title, "Ohio State leads");
+  assert.match(eloCallout?.body ?? "", /^Kevin tops the Elo table/);
+});

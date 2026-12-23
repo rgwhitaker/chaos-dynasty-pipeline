@@ -446,6 +446,70 @@ function safeInGameEditionWeekLabel(edition: NewsletterEdition): string | undefi
   return undefined;
 }
 
+export interface RankedCoachEntry {
+  member: Member;
+  coachName: string;
+  elo: number;
+  apRank?: number;
+  rankSort: number;
+  overall?: number;
+  eloPosition: number;
+}
+
+/**
+ * Sort active human coaches by Elo rating descending, breaking equal-Elo ties
+ * (e.g. Preseason at 1,500) by AP/standings rank ascending, then team OVR descending,
+ * then team name and coach display name ascending.
+ */
+export function sortCoachesByElo(params: {
+  activeCoaches: readonly Member[];
+  eloRankings?: EloRankings;
+  standingsByTeamKey: ReadonlyMap<number, Standing>;
+  displayNameByMember: ReadonlyMap<number, string>;
+  displayNameByTeam: ReadonlyMap<number, string>;
+}): RankedCoachEntry[] {
+  const {
+    activeCoaches,
+    eloRankings,
+    standingsByTeamKey,
+    displayNameByMember,
+    displayNameByTeam,
+  } = params;
+  const eloByMemberId = new Map(
+    (eloRankings?.rankings ?? []).map((entry) => [entry.memberUserId, Math.round(entry.rating)]),
+  );
+
+  const entries = activeCoaches.map((member) => {
+    const standing = standingsByTeamKey.get(member.team_key);
+    const rawRank = standing?.rank;
+    const apRank = rawRank !== undefined && rawRank >= 1 && rawRank <= 25 ? rawRank : undefined;
+    const rankSort = rawRank !== undefined && rawRank > 0 ? rawRank : 999;
+    const overall = standing?.overall && standing.overall > 0 ? standing.overall : undefined;
+    const elo = eloByMemberId.get(member.user_id) ?? 1500;
+    const coachName = coachDisplayNameForMember(member, displayNameByMember, displayNameByTeam);
+    return {
+      member,
+      coachName,
+      elo,
+      apRank,
+      rankSort,
+      overall,
+      eloPosition: 0,
+    };
+  });
+
+  entries.sort(
+    (a, b) =>
+      b.elo - a.elo ||
+      a.rankSort - b.rankSort ||
+      (b.overall ?? 0) - (a.overall ?? 0) ||
+      a.member.team_name.localeCompare(b.member.team_name) ||
+      a.coachName.localeCompare(b.coachName),
+  );
+
+  return entries.map((entry, idx) => ({ ...entry, eloPosition: idx + 1 }));
+}
+
 export async function buildWeekAdvanceCardInput(
   announcement: WeekAdvanceAnnouncementLike,
   deps: WeekAdvanceCardDataDeps = {},
@@ -581,28 +645,46 @@ export async function buildWeekAdvanceCardInput(
     pulseTiles.push(slot1);
   }
 
-  // Tile 2: ELO LEADER
-  const eloLeader = eloRankings?.rankings[0];
+  const sortedCoaches = sortCoachesByElo({
+    activeCoaches,
+    eloRankings,
+    standingsByTeamKey,
+    displayNameByMember,
+    displayNameByTeam,
+  });
+
+  // Tile 2: ELO LEADER (synced with Elo + AP-rank tie-broken leader)
+  const rawEloLeader = eloRankings?.rankings[0];
   let eloLeaderTeamName: string | undefined;
   let eloLeaderDisplayName: string | undefined;
-  if (eloLeader) {
-    const member = activeCoaches.find((m) => m.user_id === eloLeader.memberUserId);
-    eloLeaderTeamName = member?.team_name;
-    eloLeaderDisplayName =
-      displayNameByMember.get(eloLeader.memberUserId) ??
-      (member ? displayNameByTeam.get(member.team_key) : undefined) ??
-      resolveCoachDisplayName({
-        displayName: eloLeader.coachName,
-        userName: eloLeader.userName,
-      });
-    const resolvedLeaderName = eloLeaderDisplayName ?? eloLeader.coachName;
+  let eloLeaderRating: number | undefined;
+  if (rawEloLeader) {
+    const rawRating = Math.round(rawEloLeader.rating);
+    const topCoach = sortedCoaches[0];
+    if (topCoach && topCoach.elo >= rawRating) {
+      eloLeaderTeamName = topCoach.member.team_name;
+      eloLeaderDisplayName = topCoach.coachName;
+      eloLeaderRating = topCoach.elo;
+    } else {
+      const member = activeCoaches.find((m) => m.user_id === rawEloLeader.memberUserId);
+      eloLeaderTeamName = member?.team_name;
+      eloLeaderDisplayName =
+        displayNameByMember.get(rawEloLeader.memberUserId) ??
+        (member ? displayNameByTeam.get(member.team_key) : undefined) ??
+        resolveCoachDisplayName({
+          displayName: rawEloLeader.coachName,
+          userName: rawEloLeader.userName,
+        });
+      eloLeaderRating = rawRating;
+    }
+    const resolvedLeaderName = eloLeaderDisplayName ?? rawEloLeader.coachName;
     const label = eloLeaderTeamName
       ? `${eloLeaderTeamName} · ${resolvedLeaderName}`
       : resolvedLeaderName;
     pulseTiles.push({
       key: "ELO LEADER",
       value: label,
-      sub: `${Math.round(eloLeader.rating).toLocaleString("en-US")} Elo`,
+      sub: `${(eloLeaderRating ?? rawRating).toLocaleString("en-US")} Elo`,
       teamName: eloLeaderTeamName,
     });
   }
@@ -621,7 +703,7 @@ export async function buildWeekAdvanceCardInput(
     });
   }
 
-  // ---------- Body rows ----------
+  // ---------- Body rows (Option C: Elo-sorted, zero .slice truncation) ----------
   const resolvedSeason = season ?? schedule?.season ?? snapshot?.response.period.season ?? 0;
   const currentWeekGames = (!isStaleLivePeriod && isGameWeek && schedule?.data && resolvedSeason > 0)
     ? schedule.data.filter(
@@ -629,81 +711,97 @@ export async function buildWeekAdvanceCardInput(
       )
     : [];
 
+  const membersByUserId = new Map(allMembers.map((m) => [m.user_id, m]));
+  const membersByTeamKey = new Map(allMembers.map((m) => [m.team_key, m]));
+
   const bodyMode: "matchups" | "programs" = isGameWeek && !isStaleLivePeriod ? "matchups" : "programs";
   let matchups: WeekAdvanceMatchupRow[] | undefined;
   let programs: WeekAdvanceProgramRow[] | undefined;
 
   if (bodyMode === "matchups") {
     const hasCurrentWeekSlate = currentWeekGames.length > 0;
-    matchups = activeCoaches.slice(0, 6).map((coach): WeekAdvanceMatchupRow => {
+    matchups = sortedCoaches.map((entry): WeekAdvanceMatchupRow => {
+      const coach = entry.member;
+      const baseFields = {
+        teamName: coach.team_name,
+        coachName: entry.coachName,
+        elo: entry.elo,
+        apRank: entry.apRank,
+        overall: entry.overall,
+        eloPosition: entry.eloPosition,
+      };
       if (hasCurrentWeekSlate) {
         const game = currentWeekGames.find(
           (g) => g.home.team_key === coach.team_key || g.away.team_key === coach.team_key,
         );
-        const coachName = coachDisplayNameForMember(
-          coach,
-          displayNameByMember,
-          displayNameByTeam,
-        );
         if (!game) {
-          return { teamName: coach.team_name, coachName, site: "BYE" };
+          return { ...baseFields, site: "BYE" };
         }
         const isHome = game.home.team_key === coach.team_key;
         const oppSide = isHome ? game.away : game.home;
         const oppStanding = standingsByTeamKey.get(oppSide.team_key);
         const oppRank = (oppStanding?.rank && oppStanding.rank > 0 ? oppStanding.rank : oppSide.rank_at_game) || undefined;
+        const isPvp = isHumanPvpGame(game, syncUserIds);
+        const opponentCoachName = isPvp
+          ? resolveCoachName(
+              oppSide,
+              membersByUserId,
+              membersByTeamKey,
+              displayNameByMember,
+              displayNameByTeam,
+            )
+          : undefined;
         return {
-          teamName: coach.team_name,
-          coachName,
+          ...baseFields,
           site: isHome ? "HOME" : "AWAY",
           opponentName: oppSide.team,
-          opponentRank: oppRank && oppRank > 0 ? oppRank : undefined,
-          isUserVsUser: isHumanPvpGame(game, syncUserIds),
+          opponentRank: oppRank && oppRank > 0 && oppRank <= 25 ? oppRank : undefined,
+          opponentCoachName,
+          isUserVsUser: isPvp,
         };
       }
 
-      const coachName = coachDisplayNameForMember(
-        coach,
-        displayNameByMember,
-        displayNameByTeam,
-      );
       // Schedule unavailable fallback: Member.opponent
       const oppText = coach.opponent?.trim() ?? "";
       if (oppText.toLowerCase() === "bye") {
-        return { teamName: coach.team_name, coachName, site: "BYE" };
+        return { ...baseFields, site: "BYE" };
       }
       if (oppText) {
         return {
-          teamName: coach.team_name,
-          coachName,
+          ...baseFields,
           fallbackOpponentText: `vs ${oppText}`,
         };
       }
-      return { teamName: coach.team_name, coachName };
+      return baseFields;
     });
   } else {
     const recruitingByTeam = new Map(
       (recruiting?.leagueStandings ?? []).map((entry) => [entry.teamKey, entry]),
     );
-    programs = activeCoaches.slice(0, 6).map((coach): WeekAdvanceProgramRow => {
+    programs = sortedCoaches.map((entry): WeekAdvanceProgramRow => {
+      const coach = entry.member;
       const cls = recruitingByTeam.get(coach.team_key);
       const recruitingSummary = cls
         ? `#${cls.rank} class · ${cls.commits.total} ${cls.commits.total === 1 ? "commit" : "commits"}`
         : undefined;
       return {
         teamName: coach.team_name,
-        coachName: coachDisplayNameForMember(coach, displayNameByMember, displayNameByTeam),
+        coachName: entry.coachName,
+        elo: entry.elo,
+        apRank: entry.apRank,
+        overall: entry.overall,
+        eloPosition: entry.eloPosition,
         recruitingSummary,
       };
     });
   }
 
-  // ---------- Right column callouts ----------
+  // ---------- What's New callouts ----------
   const callouts: WeekAdvanceCallout[] = [];
 
   // 1. ELO #1
-  if (eloLeader) {
-    const leaderName = eloLeaderDisplayName ?? eloLeader.coachName;
+  if (rawEloLeader) {
+    const leaderName = eloLeaderDisplayName ?? rawEloLeader.coachName;
     const teamLabel = eloLeaderTeamName ?? leaderName;
     callouts.push({
       key: "ELO #1",
