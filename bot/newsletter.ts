@@ -1,0 +1,692 @@
+import {
+  ActionRowBuilder,
+  AttachmentBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  type Client,
+} from "discord.js";
+import { NotFoundError, type Award, type Game, type HeismanRank, type Standing } from "cfb27-dynasty";
+import {
+  getGuildId,
+  getNewsletterChannelId,
+  getNewsletterMaxWaitPolls,
+  isNewsletterAutoPostEnabled,
+} from "@/bot/config";
+import { loadCoachSeasons } from "@/bot/coachHistory";
+import { getDynastyApiClient, getDynastyStatusSnapshot, type DynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import { getApiPeriodDisplayName } from "@/bot/dynastyWeekSync";
+import { getEloRankings } from "@/bot/elo";
+import { eloPeriodOfGame, latestCompletedPeriod } from "@/bot/eloLedger";
+import { logBot, logError } from "@/bot/logger";
+import { loadMatchupHeadToHead } from "@/bot/matchups";
+import { approvedMemoryChannels, loadSharedMemories } from "@/bot/memory";
+import { loadAllPvpScores } from "@/bot/pvpScores";
+import { getWeeklyRecruitingHighlights } from "@/bot/recruiting";
+import { getRosterTalentReport, isDynastyNotSyncedError } from "@/bot/rosterTalent";
+import { getEloStore } from "@/bot/store/eloStore";
+import {
+  getNewsletterEditionStore,
+  type NewsletterEdition,
+  type NewsletterEditionKey,
+} from "@/bot/store/newsletterEditionStore";
+import {
+  buildPosterInputFromPacket,
+  renderNewsletterPoster,
+} from "@/bot/ui/newsletterPoster";
+import { compareEloPeriods, type EloPeriod } from "@/lib/elo";
+import { generateNewsletterEditorial } from "@/lib/grok/newspaper";
+import {
+  buildNewsletterPacket,
+  isPreseasonPeriod,
+  type NewsletterPacket,
+  type NewsletterPacketInput,
+  type NewsletterSectionId,
+} from "@/lib/newsletter/packet";
+import {
+  formatFrontPageText,
+  renderNewsletterSections,
+  type NewsletterEditorial,
+} from "@/lib/newsletter/render";
+import { formatRecruitingNewsletterSection } from "@/lib/recruiting/news";
+
+const SYNC_ACCOUNT = "pc-sync-01";
+const DAILY_DRIVE_COLOR = 0xb8293d;
+
+export interface NewsletterPublishResult {
+  outcome: "published" | "updated" | "skipped" | "failed" | "not_eligible";
+  edition?: NewsletterEdition;
+  omitted?: Array<{ section: NewsletterSectionId; reason: string }>;
+  reason?: string;
+}
+
+const globalForNewsletter = globalThis as typeof globalThis & {
+  newsletterLoggedMissingSources?: Set<string>;
+  newsletterLoggedSkippedPeriods?: Set<string>;
+  newsletterWaitPollsByPeriod?: Map<string, number>;
+};
+
+function missingSourcesSet(): Set<string> {
+  if (!globalForNewsletter.newsletterLoggedMissingSources) {
+    globalForNewsletter.newsletterLoggedMissingSources = new Set();
+  }
+  return globalForNewsletter.newsletterLoggedMissingSources;
+}
+
+function skippedPeriodsSet(): Set<string> {
+  if (!globalForNewsletter.newsletterLoggedSkippedPeriods) {
+    globalForNewsletter.newsletterLoggedSkippedPeriods = new Set();
+  }
+  return globalForNewsletter.newsletterLoggedSkippedPeriods;
+}
+
+function waitPollsMap(): Map<string, number> {
+  if (!globalForNewsletter.newsletterWaitPollsByPeriod) {
+    globalForNewsletter.newsletterWaitPollsByPeriod = new Map();
+  }
+  return globalForNewsletter.newsletterWaitPollsByPeriod;
+}
+
+export function resetNewsletterStateForTests(): void {
+  globalForNewsletter.newsletterLoggedMissingSources = new Set();
+  globalForNewsletter.newsletterLoggedSkippedPeriods = new Set();
+  globalForNewsletter.newsletterWaitPollsByPeriod = new Map();
+}
+
+function isOptionalNotSynced(error: unknown): boolean {
+  if (isDynastyNotSyncedError(error)) return true;
+  return error instanceof NotFoundError && error.status === 404;
+}
+
+function logOptionalSourceMissingOnce(source: string, detail: string): void {
+  const seen = missingSourcesSet();
+  if (seen.has(source)) return;
+  seen.add(source);
+  logBot(`Daily Drive: ${source} unavailable (${detail}); omitting section.`);
+}
+
+function logPeriodSkipOnce(periodKey: string, message: string): void {
+  const seen = skippedPeriodsSet();
+  if (seen.has(periodKey)) return;
+  seen.add(periodKey);
+  logBot(message);
+}
+
+async function loadOptionalSource<T>(
+  source: string,
+  loader: () => Promise<T>,
+  omissionHints: Partial<Record<NewsletterSectionId, string>>,
+  section: NewsletterSectionId,
+  notSyncedReason: string,
+): Promise<T | undefined> {
+  try {
+    return await loader();
+  } catch (error) {
+    if (isOptionalNotSynced(error)) {
+      logOptionalSourceMissingOnce(source, notSyncedReason);
+      omissionHints[section] = notSyncedReason;
+      return undefined;
+    }
+    logError(`Daily Drive failed to load optional source "${source}"`, error);
+    omissionHints[section] = `${source} unavailable`;
+    return undefined;
+  }
+}
+
+export function buildNewsletterButtonRows(
+  key: NewsletterEditionKey,
+  sections: Partial<Record<NewsletterSectionId, string>>,
+): ActionRowBuilder<ButtonBuilder>[] {
+  const suffix = `${key.leagueId}:${key.season}:${key.periodId}`;
+  const buttons: ButtonBuilder[] = [];
+
+  if (sections.results || sections.standouts) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId(`newsletter:recap:${suffix}`)
+        .setLabel("Recap & Upsets")
+        .setStyle(ButtonStyle.Primary),
+    );
+  }
+  if (sections.elo) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId(`newsletter:elo:${suffix}`)
+        .setLabel("Elo Movers")
+        .setStyle(ButtonStyle.Secondary),
+    );
+  }
+  if (sections.recruiting) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId(`newsletter:recruiting:${suffix}`)
+        .setLabel("Recruiting")
+        .setStyle(ButtonStyle.Secondary),
+    );
+  }
+  if (sections.slate || sections.storylines) {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId(`newsletter:slate:${suffix}`)
+        .setLabel("Next Week's Slate")
+        .setStyle(ButtonStyle.Secondary),
+    );
+  }
+
+  buttons.push(
+    new ButtonBuilder()
+      .setCustomId(`newsletter:prev:${suffix}`)
+      .setLabel("Previous Edition")
+      .setStyle(ButtonStyle.Secondary),
+  );
+
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
+  for (let i = 0; i < buttons.length; i += 5) {
+    rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(buttons.slice(i, i + 5)));
+  }
+  return rows;
+}
+
+export async function buildNewsletterFrontPagePayload(options: {
+  packet: NewsletterPacket;
+  editorial: NewsletterEditorial;
+  sections: Partial<Record<NewsletterSectionId, string>>;
+  topTalentTeam?: { teamName: string; ownerName?: string; lineupAverage: number };
+}) {
+  const { packet, editorial, sections, topTalentTeam } = options;
+  const periodDisplayName = getApiPeriodDisplayName({
+    id: packet.periodId,
+    season: packet.season,
+    season_text: packet.periodText,
+    first_seen_at: "",
+    last_seen_at: "",
+  });
+
+  const posterInput = buildPosterInputFromPacket(packet, editorial, {
+    periodDisplayName,
+    topTalentTeam,
+  });
+  const posterBuffer = await renderNewsletterPoster(posterInput);
+  const fileName = `daily-drive-${packet.season}-p${packet.periodId}.png`;
+  const attachment = new AttachmentBuilder(posterBuffer, { name: fileName });
+
+  const editionLabel =
+    packet.editionKind === "season_preview"
+      ? `${packet.season} · Season Preview`
+      : `${packet.season} · ${periodDisplayName}`;
+
+  const embed = new EmbedBuilder()
+    .setColor(DAILY_DRIVE_COLOR)
+    .setTitle(editorial.headline)
+    .setDescription(formatFrontPageText(packet, editorial))
+    .setImage(`attachment://${fileName}`)
+    .setFooter({ text: `The Daily Drive · ${editionLabel}` })
+    .setTimestamp(new Date(packet.generatedAt));
+
+  const components = buildNewsletterButtonRows(
+    { leagueId: packet.leagueId, season: packet.season, periodId: packet.periodId },
+    sections,
+  );
+
+  return {
+    embeds: [embed],
+    files: [attachment],
+    components,
+  };
+}
+
+export async function loadNewsletterInputs(options: {
+  snapshot: DynastyStatusSnapshot;
+  guildId?: string;
+  channelId?: string;
+  editionKind?: "weekly" | "season_preview";
+  omitElo?: boolean;
+  preloadedSchedule?: Game[];
+  preloadedRecap?: EloPeriod;
+}): Promise<{
+  input: NewsletterPacketInput;
+  memoryContext: string[];
+  topTalentTeam?: { teamName: string; ownerName?: string; lineupAverage: number };
+}> {
+  const { snapshot } = options;
+  const api = getDynastyApiClient();
+  const leagueId = snapshot.response.league_id;
+  const period = snapshot.response.period;
+  const members = snapshot.response.data;
+  if (!members || members.length === 0) {
+    throw new Error("Dynasty API returned no members.");
+  }
+
+  const omissionHints: Partial<Record<NewsletterSectionId, string>> = {};
+
+  // Required: schedule for current season (failure aborts the edition)
+  const [schedule, heisman, standings] = await Promise.all([
+    options.preloadedSchedule
+      ? Promise.resolve(options.preloadedSchedule)
+      : api.listSchedule({ season: period.season, user_games: true }).then((r) => r.data),
+    loadOptionalSource<HeismanRank[]>(
+      "heisman_watch",
+      async () => (await api.listHeismanWatch({ period: "current" })).data,
+      omissionHints,
+      "standouts",
+      "no Heisman Watch data yet",
+    ),
+    loadOptionalSource<Standing[]>(
+      "standings",
+      async () => (await api.listStandings({ period: "current" })).data,
+      omissionHints,
+      "slate",
+      "standings not synced yet",
+    ),
+  ]);
+
+  const rawRecap = options.preloadedRecap ?? latestCompletedPeriod(schedule);
+  const recapPeriod =
+    rawRecap && rawRecap.season === period.season ? rawRecap : undefined;
+
+  const editionKind: "weekly" | "season_preview" =
+    options.editionKind ??
+    (isPreseasonPeriod(period) || !recapPeriod ? "season_preview" : "weekly");
+
+  const currentSlateLabel = getApiPeriodDisplayName(period);
+
+  // Parallel optional sources: awards (only when weekly & recap exists), Elo, talent, recruiting
+  const [awards, elo, eloState, talent, recruitingHighlights] = await Promise.all([
+    editionKind === "weekly" && recapPeriod
+      ? loadOptionalSource<Award[]>(
+          "awards",
+          async () =>
+            (await api.listAwards({ season: recapPeriod.season, week: recapPeriod.week })).data,
+          omissionHints,
+          "standouts",
+          "no awards for this week",
+        )
+      : Promise.resolve(undefined),
+    editionKind === "weekly" && !options.omitElo
+      ? loadOptionalSource(
+          "elo",
+          async () => getEloRankings(leagueId),
+          omissionHints,
+          "elo",
+          "Elo backfill incomplete",
+        )
+      : Promise.resolve(undefined),
+    editionKind === "weekly" && !options.omitElo
+      ? getEloStore()
+          .load(leagueId)
+          .catch((error) => {
+            logError("Daily Drive failed to load Elo games for streaks", error);
+            return undefined;
+          })
+      : Promise.resolve(undefined),
+    loadOptionalSource(
+      "roster_talent",
+      async () => getRosterTalentReport(),
+      omissionHints,
+      "slate",
+      "roster talent not synced yet",
+    ),
+    loadOptionalSource(
+      "recruiting",
+      async () => getWeeklyRecruitingHighlights({ includeSeenEvents: true }),
+      omissionHints,
+      "recruiting",
+      "no recruiting data yet",
+    ),
+  ]);
+
+  // Recruiting markdown (read-only)
+  const recruitingMarkdown = recruitingHighlights
+    ? formatRecruitingNewsletterSection(recruitingHighlights)
+    : undefined;
+  const recruitingLeaderTeamKey = recruitingHighlights?.leader?.teamKey;
+
+  // Approved memory channel check for PvP scores, coach history, and memories
+  const guildId = options.guildId ?? getGuildId();
+  const channelId = options.channelId;
+  const approvedChannels = channelId ? approvedMemoryChannels(channelId) : [];
+  const allowMemoryContext = Boolean(guildId && channelId && approvedChannels.length > 0);
+
+  const [pvpScores, coachSeasons, memories] = allowMemoryContext
+    ? await Promise.all([
+        loadAllPvpScores(guildId!, channelId!).catch((error) => {
+          logError("Daily Drive failed to load PvP scores", error);
+          return [];
+        }),
+        loadCoachSeasons(guildId!, channelId!).catch((error) => {
+          logError("Daily Drive failed to load coach history", error);
+          return [];
+        }),
+        loadSharedMemories(guildId!, channelId!, period.season_text, []).catch((error) => {
+          logError("Daily Drive failed to load shared memories", error);
+          return [];
+        }),
+      ])
+    : [[], [], []];
+
+  const memoryContext = memories
+    .slice(0, 5)
+    .map((m) => (m.userText ? `${m.userText} — ${m.botText}` : m.botText))
+    .filter((s): s is string => typeof s === "string" && s.trim().length > 0);
+
+  // Load head-to-head for upcoming human-vs-human slate games
+  const slateLabelNorm = currentSlateLabel.trim().toLowerCase();
+  const upcomingHumanGames = schedule.filter(
+    (g) =>
+      !g.played &&
+      g.displayed_week.trim().toLowerCase() === slateLabelNorm &&
+      g.home.user_id > 0 &&
+      g.away.user_id > 0 &&
+      g.home.user_name?.trim().toLowerCase() !== SYNC_ACCOUNT &&
+      g.away.user_name?.trim().toLowerCase() !== SYNC_ACCOUNT,
+  );
+
+  const headToHead: Record<string, { homeWins: number; awayWins: number; ties: number }> = {};
+  if (upcomingHumanGames.length > 0) {
+    const h2hResults = await Promise.all(
+      upcomingHumanGames.slice(0, 8).map(async (game) => {
+        const res = await loadMatchupHeadToHead(
+          api,
+          period.season,
+          game.home.team_key,
+          game.away.team_key,
+        );
+        return { game, res };
+      }),
+    );
+    for (const { game, res } of h2hResults) {
+      if (res) {
+        headToHead[`${game.away.team_key}-${game.home.team_key}`] = {
+          homeWins: res.wins,
+          awayWins: res.losses,
+          ties: res.ties,
+        };
+      }
+    }
+  }
+
+  let topTalentTeam: { teamName: string; ownerName?: string; lineupAverage: number } | undefined;
+  const firstTalent = talent?.teams.find((t) => t.lineupAverage !== null);
+  if (firstTalent && firstTalent.lineupAverage !== null) {
+    const matchedMember = members.find((m) => m.team_key === firstTalent.teamKey);
+    topTalentTeam = {
+      teamName: firstTalent.teamName,
+      ownerName: matchedMember?.user_name,
+      lineupAverage: firstTalent.lineupAverage,
+    };
+  }
+
+  const input: NewsletterPacketInput = {
+    leagueId,
+    period,
+    editionKind,
+    generatedAt: new Date().toISOString(),
+    currentSlateLabel,
+    members,
+    links: snapshot.links,
+    schedule,
+    ...(recapPeriod ? { recapPeriod } : {}),
+    periodOfGame: eloPeriodOfGame,
+    ...(awards ? { awards } : {}),
+    ...(heisman ? { heisman } : {}),
+    ...(elo ? { elo } : {}),
+    ...(eloState?.games ? { eloGames: eloState.games } : {}),
+    ...(recruitingMarkdown ? { recruitingMarkdown } : {}),
+    ...(recruitingLeaderTeamKey !== undefined ? { recruitingLeaderTeamKey } : {}),
+    ...(standings ? { standings } : {}),
+    ...(talent ? { talent } : {}),
+    ...(Object.keys(headToHead).length > 0 ? { headToHead } : {}),
+    ...(pvpScores.length > 0 ? { pvpScores } : {}),
+    ...(coachSeasons.length > 0 ? { coachSeasons } : {}),
+    omissionHints,
+  };
+
+  return { input, memoryContext, topTalentTeam };
+}
+
+export async function buildEdition(
+  input: NewsletterPacketInput,
+  options?: { memoryContext?: string[] },
+): Promise<{
+  packet: NewsletterPacket;
+  editorial: NewsletterEditorial;
+  sections: Partial<Record<NewsletterSectionId, string>>;
+  model: string;
+}> {
+  const packet = buildNewsletterPacket(input);
+  const { editorial, model } = await generateNewsletterEditorial(packet, {
+    memoryContext: options?.memoryContext,
+  });
+  const sections = renderNewsletterSections(packet, editorial);
+  return { packet, editorial, sections, model };
+}
+
+export async function publishNewsletterEdition(
+  client: Client,
+  options: {
+    trigger: "auto" | "admin";
+    force?: boolean;
+    snapshot?: DynastyStatusSnapshot;
+    omitElo?: boolean;
+    preloadedSchedule?: Game[];
+    preloadedRecap?: EloPeriod;
+  },
+): Promise<NewsletterPublishResult> {
+  const channelId = getNewsletterChannelId();
+  if (!channelId) {
+    return {
+      outcome: "not_eligible",
+      reason: "No newsletter or announcement channel is configured.",
+    };
+  }
+
+  let snapshot: DynastyStatusSnapshot;
+  try {
+    snapshot = options.snapshot ?? (await getDynastyStatusSnapshot());
+  } catch (error) {
+    logError("Daily Drive failed to load Dynasty API members snapshot", error);
+    return { outcome: "failed", reason: "Could not load Dynasty API status." };
+  }
+
+  const period = snapshot.response.period;
+  const key: NewsletterEditionKey = {
+    leagueId: snapshot.response.league_id,
+    season: period.season,
+    periodId: period.id,
+  };
+
+  const store = getNewsletterEditionStore();
+  const existing = options.force ? await store.get(key) : undefined;
+
+  const token = await store.claim(
+    key,
+    period.season_text,
+    options.trigger,
+    Boolean(options.force),
+  );
+  if (!token) {
+    return { outcome: "skipped", reason: "Edition already published or currently generating." };
+  }
+
+  try {
+    const channel = await client.channels.fetch(channelId);
+    if (!channel || !channel.isTextBased() || !("send" in channel)) {
+      throw new Error(`Configured newsletter channel ${channelId} is not a sendable text channel.`);
+    }
+
+    const { input, memoryContext, topTalentTeam } = await loadNewsletterInputs({
+      snapshot,
+      guildId: "guildId" in channel && typeof channel.guildId === "string" ? channel.guildId : getGuildId(),
+      channelId,
+      omitElo: options.omitElo,
+      preloadedSchedule: options.preloadedSchedule,
+      preloadedRecap: options.preloadedRecap,
+    });
+
+    const { packet, editorial, sections, model } = await buildEdition(input, { memoryContext });
+    const payload = await buildNewsletterFrontPagePayload({
+      packet,
+      editorial,
+      sections,
+      topTalentTeam,
+    });
+
+    let messageId: string;
+    let updated = false;
+
+    if (
+      options.force &&
+      existing?.messageId &&
+      existing.channelId === channelId &&
+      "messages" in channel
+    ) {
+      try {
+        const existingMessage = await channel.messages.fetch(existing.messageId);
+        await existingMessage.edit({
+          ...payload,
+          attachments: [],
+          allowedMentions: { parse: [] },
+        });
+        messageId = existingMessage.id;
+        updated = true;
+      } catch {
+        const sent = await channel.send({
+          ...payload,
+          allowedMentions: { parse: [] },
+        });
+        messageId = sent.id;
+      }
+    } else {
+      const sent = await channel.send({
+        ...payload,
+        allowedMentions: { parse: [] },
+      });
+      messageId = sent.id;
+    }
+
+    await store.markPublished(key, token, {
+      periodText: period.season_text,
+      editionKind: packet.editionKind,
+      ...(packet.recap
+        ? {
+            recap: {
+              season: packet.recap.season,
+              stage: packet.recap.stage,
+              week: packet.recap.week,
+              label: packet.recap.weekLabel,
+            },
+          }
+        : {}),
+      packet,
+      editorial,
+      sections,
+      model,
+      headline: editorial.headline,
+      channelId,
+      messageId,
+    });
+
+    const saved = await store.get(key);
+    logBot(
+      `Daily Drive ${updated ? "updated" : "published"} for ${period.season_text} (model: ${model}, omitted: ${packet.omitted.map((o) => o.section).join(", ") || "none"}).`,
+    );
+
+    return {
+      outcome: updated ? "updated" : "published",
+      edition: saved,
+      omitted: packet.omitted,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message.slice(0, 300) : "Unknown error";
+    await store.release(key, token, message).catch((releaseError) => {
+      logError("Failed to release Daily Drive edition claim", releaseError);
+    });
+    logError("Failed to publish Daily Drive edition", error);
+    return { outcome: "failed", reason: "Failed to generate or post edition." };
+  }
+}
+
+export async function processScheduledNewsletter(
+  client: Client,
+  snapshot: DynastyStatusSnapshot,
+): Promise<void> {
+  if (!isNewsletterAutoPostEnabled()) return;
+  const channelId = getNewsletterChannelId();
+  if (!channelId) return;
+
+  const leagueId = snapshot.response.league_id;
+  const period = snapshot.response.period;
+  const periodKey = `${leagueId}:${period.season}:${period.id}`;
+
+  // Eligibility 2a: Skip preseason periods on auto-post
+  if (isPreseasonPeriod(period)) {
+    logPeriodSkipOnce(periodKey, `Daily Drive skipped: preseason (${period.season_text}).`);
+    return;
+  }
+
+  // Fast exit if already published
+  const existing = await getNewsletterEditionStore().get({
+    leagueId,
+    season: period.season,
+    periodId: period.id,
+  });
+  if (existing?.status === "published") return;
+
+  let schedule: Game[];
+  try {
+    const api = getDynastyApiClient();
+    schedule = (await api.listSchedule({ season: period.season, user_games: true })).data;
+  } catch (error) {
+    logError("Daily Drive scheduled check failed to load schedule", error);
+    return;
+  }
+
+  // Eligibility 2b: Require a completed recap period R in P's season
+  const recap = latestCompletedPeriod(schedule);
+  if (!recap || recap.season !== period.season) {
+    logPeriodSkipOnce(
+      periodKey,
+      `Daily Drive skipped: no completed games yet for ${period.season_text}.`,
+    );
+    return;
+  }
+
+  const maxWaitPolls = getNewsletterMaxWaitPolls();
+  const polls = waitPollsMap();
+  const seenCount = (polls.get(periodKey) ?? 0) + 1;
+  polls.set(periodKey, seenCount);
+
+  // Eligibility 3: Every user_vs_cpu and user_vs_user game in R must be played (up to maxWaitPolls)
+  const recapGames = schedule.filter((g) => {
+    if (g.kind === "cpu_vs_cpu") return false;
+    const p = eloPeriodOfGame(g);
+    return p.season === recap.season && p.stage === recap.stage && p.week === recap.week;
+  });
+  const hasUnplayed = recapGames.some((g) => !g.played);
+  if (hasUnplayed && seenCount < maxWaitPolls) {
+    return;
+  }
+
+  // Eligibility 4: Elo caught up (latestWeek >= R), up to maxWaitPolls
+  let eloCaughtUp = false;
+  try {
+    const rankings = await getEloRankings(leagueId);
+    eloCaughtUp = Boolean(
+      rankings?.latestWeek && compareEloPeriods(rankings.latestWeek, recap) >= 0,
+    );
+  } catch (error) {
+    logError("Daily Drive scheduled check failed to check Elo rankings", error);
+  }
+
+  if (!eloCaughtUp && seenCount < maxWaitPolls) {
+    return;
+  }
+
+  await publishNewsletterEdition(client, {
+    trigger: "auto",
+    snapshot,
+    omitElo: !eloCaughtUp,
+    preloadedSchedule: schedule,
+    preloadedRecap: recap,
+  });
+}
