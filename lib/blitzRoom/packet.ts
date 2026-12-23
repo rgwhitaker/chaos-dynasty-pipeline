@@ -1,0 +1,570 @@
+import {
+  buildCoachDisplayNameByTeamKey,
+  buildCoachDisplayNameMap,
+  coachDisplayNameForMember,
+  type CoachNameLink,
+} from "@/lib/dynasty/coachName";
+import { getWeekName } from "@/lib/weekSchedule";
+import {
+  buildMatchupLine,
+  buildOpeningFutures,
+  computeSeasonRecord,
+  computeTeamStrength,
+  markBestBet,
+  type OverUnderInput,
+} from "./lines";
+import { emptyBlitzMemory } from "./memory";
+import { selectBlitzMode } from "./mode";
+import type {
+  BlitzBoardKind,
+  BlitzCoachPacket,
+  BlitzCpuSpotlight,
+  BlitzEpisodePacket,
+  BlitzGameResult,
+  BlitzGradedPickSummary,
+  BlitzMemory,
+  BlitzMode,
+  BlitzPvpLine,
+  BlitzSwing,
+} from "./types";
+
+const SYNC_ACCOUNT = "pc-sync-01";
+
+export interface PacketMemberInput {
+  user_id: number;
+  user_name: string;
+  team_key: number;
+  team_name: string;
+}
+
+export interface PacketStandingInput {
+  team_key: number;
+  name: string;
+  overall?: number | null;
+  offense?: number | null;
+  defense?: number | null;
+  rank?: number | null;
+  record?: string | null;
+  wins?: number | null;
+  losses?: number | null;
+  points_for?: number | null;
+  points_against?: number | null;
+  user_controlled?: boolean;
+}
+
+export interface PacketEloInput {
+  teamKey?: number;
+  memberUserId?: number;
+  name: string;
+  rating: number;
+  games: number;
+  rank: number;
+  ratingChange?: number | null;
+}
+
+export interface PacketGameSideInput {
+  team: string;
+  team_key: number;
+  score?: number | null;
+  user_id?: number | null;
+  user_name?: string | null;
+  rank_at_game?: number | null;
+}
+
+export interface PacketGameInput {
+  key: string;
+  season: number;
+  weekIndex: number;
+  bowl_name?: string | null;
+  played: boolean;
+  home: PacketGameSideInput;
+  away: PacketGameSideInput;
+  box_score?: Record<string, unknown> | null;
+}
+
+export interface BuildBlitzPacketInput {
+  seasonYear: number;
+  weekIndex: number;
+  previousWeekIndex: number | null;
+  isPilot?: boolean;
+  members: readonly PacketMemberInput[];
+  links: readonly CoachNameLink[];
+  standings: readonly PacketStandingInput[];
+  eloRankings: readonly PacketEloInput[];
+  completedLastWeekGames: readonly PacketGameInput[];
+  upcomingGames: readonly PacketGameInput[];
+  allCompletedSeasonGames?: readonly PacketGameInput[];
+  gradedPicks?: readonly BlitzGradedPickSummary[];
+  seasonPicksForRecord?: ReadonlyArray<{
+    atsResult: "win" | "loss" | "push" | "pending" | "void";
+    ouResult: "win" | "loss" | "push" | "pending" | "void";
+  }>;
+  h2h?: BlitzEpisodePacket["h2h"];
+  recruitingFacts?: readonly string[];
+  memory?: BlitzMemory;
+}
+
+function isHumanMember(member: PacketMemberInput): boolean {
+  return member.user_name.trim().toLowerCase() !== SYNC_ACCOUNT;
+}
+
+function extractBoxScoreNotes(boxScore: Record<string, unknown> | null | undefined): string[] {
+  if (!boxScore || typeof boxScore !== "object") return [];
+  const notes: string[] = [];
+  const readNum = (keys: string[]): number | null => {
+    for (const k of keys) {
+      const val = boxScore[k];
+      if (typeof val === "number" && Number.isFinite(val)) return val;
+    }
+    return null;
+  };
+  const homeYds = readNum(["home_total_yards", "homeTotalYards"]);
+  const awayYds = readNum(["away_total_yards", "awayTotalYards"]);
+  if (homeYds !== null && awayYds !== null) {
+    notes.push("Total yards: " + homeYds + " to " + awayYds);
+  }
+  const homeTo = readNum(["home_turnovers", "homeTurnovers"]);
+  const awayTo = readNum(["away_turnovers", "awayTurnovers"]);
+  if (homeTo !== null && awayTo !== null) {
+    notes.push("Turnovers: " + homeTo + " to " + awayTo);
+  }
+  return notes;
+}
+
+function collectAllowedNumbers(packet: Omit<BlitzEpisodePacket, "allowedNumbers" | "allowedNames">): string[] {
+  const nums = new Set<string>([
+    String(packet.seasonYear),
+    String(packet.weekIndex),
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+  ]);
+  const addNum = (n: number | null | undefined) => {
+    if (n === null || n === undefined || !Number.isFinite(n)) return;
+    nums.add(String(n));
+    nums.add(String(Math.abs(n)));
+    nums.add(String(Math.round(n)));
+    nums.add(String(Math.abs(Math.round(n))));
+    if (!Number.isInteger(n)) {
+      nums.add(n.toFixed(1));
+      nums.add(Math.abs(n).toFixed(1));
+    }
+  };
+  const extractFromString = (s: string | null | undefined) => {
+    if (!s) return;
+    const matches = s.match(/\d+(?:\.\d+)?/g);
+    if (matches) {
+      for (const m of matches) nums.add(m);
+    }
+  };
+
+  for (const c of packet.coaches) {
+    addNum(c.elo);
+    addNum(c.eloRank);
+    addNum(c.eloChange);
+    addNum(c.apRank);
+    addNum(c.ovr);
+    addNum(c.offense);
+    addNum(c.defense);
+    extractFromString(c.record);
+  }
+  for (const g of packet.lastWeek.results) {
+    addNum(g.homeScore);
+    addNum(g.awayScore);
+    addNum(Math.abs(g.homeScore - g.awayScore));
+    addNum(g.homeScore + g.awayScore);
+    addNum(g.homeRank);
+    addNum(g.awayRank);
+    for (const note of g.boxScoreNotes) extractFromString(note);
+  }
+  extractFromString(packet.vinny.seasonRecord.ats);
+  extractFromString(packet.vinny.seasonRecord.ou);
+  for (const gp of packet.vinny.gradedPicks) {
+    addNum(gp.spreadHome);
+    addNum(gp.overUnder);
+    addNum(gp.blownCoverBy);
+    extractFromString(gp.finalScore);
+  }
+  for (const line of packet.vinny.upcomingPvp) {
+    addNum(line.spreadHome);
+    addNum(line.overUnder);
+    addNum(line.edgePoints);
+  }
+  if (packet.vinny.cpuSpotlight) {
+    addNum(packet.vinny.cpuSpotlight.cpuRank);
+    addNum(packet.vinny.cpuSpotlight.ovrGap);
+    addNum(packet.vinny.cpuSpotlight.line.spreadHome);
+    addNum(packet.vinny.cpuSpotlight.line.overUnder);
+  }
+  if (packet.vinny.futures) {
+    for (const f of packet.vinny.futures) {
+      addNum(f.seasonWinTotal);
+      extractFromString(f.titleOddsLabel);
+    }
+  }
+  for (const r of packet.recruiting) extractFromString(r.fact);
+  for (const h of packet.h2h) {
+    for (const m of h.meetings) {
+      addNum(m.seasonYear);
+      extractFromString(m.score);
+      extractFromString(m.weekLabel);
+    }
+  }
+  extractFromString(packet.weekLabel);
+  extractFromString(packet.previousWeekLabel);
+  for (const ep of packet.memory.recentEpisodes) {
+    extractFromString(ep.weekLabel);
+    for (const b of ep.summaryBullets) extractFromString(b);
+  }
+  for (const bc of packet.memory.vinnyLedger.recentBlownCovers) {
+    addNum(bc.missedBy);
+    extractFromString(bc.line);
+    extractFromString(bc.finalScore);
+  }
+
+  return Array.from(nums).sort();
+}
+
+export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpisodePacket {
+  const humanMembers = input.members.filter(isHumanMember);
+  const byMember = buildCoachDisplayNameMap(input.links);
+  const byTeam = buildCoachDisplayNameByTeamKey(input.links);
+
+  const memberByTeamKey = new Map<number, PacketMemberInput>();
+  const memberByUserId = new Map<number, PacketMemberInput>();
+  for (const m of humanMembers) {
+    memberByTeamKey.set(m.team_key, m);
+    memberByUserId.set(m.user_id, m);
+  }
+
+  const standingByTeamKey = new Map<number, PacketStandingInput>();
+  for (const s of input.standings) {
+    standingByTeamKey.set(s.team_key, s);
+  }
+
+  const eloByMemberId = new Map<number, PacketEloInput>();
+  const eloByTeamKey = new Map<number, PacketEloInput>();
+  for (const e of input.eloRankings) {
+    if (e.memberUserId !== undefined) eloByMemberId.set(e.memberUserId, e);
+    if (e.teamKey !== undefined) eloByTeamKey.set(e.teamKey, e);
+  }
+
+  const coaches: BlitzCoachPacket[] = humanMembers.map((m) => {
+    const name = coachDisplayNameForMember(m, byMember, byTeam);
+    const standing = standingByTeamKey.get(m.team_key);
+    const elo = eloByMemberId.get(m.user_id) ?? eloByTeamKey.get(m.team_key);
+    return {
+      name,
+      team: standing?.name ?? m.team_name,
+      teamId: m.team_key,
+      elo: elo ? Math.round(elo.rating) : null,
+      eloRank: elo?.rank ?? null,
+      eloChange: elo?.ratingChange !== undefined && elo?.ratingChange !== null
+        ? Math.round(elo.ratingChange)
+        : null,
+      apRank: standing?.rank ?? null,
+      ovr: standing?.overall ?? null,
+      offense: standing?.offense ?? null,
+      defense: standing?.defense ?? null,
+      record: standing?.record ?? null,
+    };
+  });
+
+  const userOvrs = coaches.map((c) => c.ovr).filter((v): v is number => v !== null);
+  const leagueMeanUserOvr =
+    userOvrs.length > 0
+      ? userOvrs.reduce((sum, v) => sum + v, 0) / userOvrs.length
+      : 85;
+
+  const resolveCoachForSide = (side: PacketGameSideInput): string | null => {
+    if (side.user_name && side.user_name.trim().toLowerCase() === SYNC_ACCOUNT) {
+      return null;
+    }
+    const member =
+      (side.user_id ? memberByUserId.get(side.user_id) : undefined) ??
+      memberByTeamKey.get(side.team_key);
+    if (!member) return null;
+    return coachDisplayNameForMember(member, byMember, byTeam);
+  };
+
+  const completedGames: BlitzGameResult[] = input.completedLastWeekGames
+    .filter((g) => g.played && g.home.score !== null && g.home.score !== undefined && g.away.score !== null && g.away.score !== undefined)
+    .map((g) => {
+      const homeCoach = resolveCoachForSide(g.home);
+      const awayCoach = resolveCoachForSide(g.away);
+      return {
+        gameKey: g.key,
+        seasonYear: g.season,
+        weekIndex: g.weekIndex,
+        weekLabel: getWeekName(g.weekIndex),
+        isPvp: Boolean(homeCoach && awayCoach),
+        homeTeam: g.home.team,
+        awayTeam: g.away.team,
+        homeCoach,
+        awayCoach,
+        homeScore: g.home.score ?? 0,
+        awayScore: g.away.score ?? 0,
+        homeRank: g.home.rank_at_game ?? null,
+        awayRank: g.away.rank_at_game ?? null,
+        bowlName: g.bowl_name ?? null,
+        boxScoreNotes: extractBoxScoreNotes(g.box_score),
+      };
+    });
+
+  const mode: BlitzMode = selectBlitzMode({
+    weekIndex: input.weekIndex,
+    completedPriorGames: completedGames.length,
+    isPilot: input.isPilot,
+  });
+
+  const weekLabel = getWeekName(input.weekIndex);
+  const previousWeekLabel =
+    input.previousWeekIndex !== null ? getWeekName(input.previousWeekIndex) : null;
+
+  let biggestSwing: BlitzSwing | null = null;
+  const coachesWithChange = coaches
+    .filter((c) => c.eloChange !== null && c.eloChange !== 0)
+    .sort((a, b) => Math.abs(b.eloChange ?? 0) - Math.abs(a.eloChange ?? 0));
+  if (coachesWithChange.length > 0) {
+    const top = coachesWithChange[0];
+    const dir = (top.eloChange ?? 0) > 0 ? "surged +" + top.eloChange : "dropped " + top.eloChange;
+    biggestSwing = {
+      headline: top.name + " (" + top.team + ") " + dir + " Elo",
+      coachName: top.name,
+      teamName: top.team,
+      eloChange: top.eloChange,
+      gameKey: completedGames.find((g) => g.homeCoach === top.name || g.awayCoach === top.name)?.gameKey ?? null,
+    };
+  } else if (completedGames.length > 0) {
+    const topGame = [...completedGames].sort((a, b) => {
+      if (a.isPvp !== b.isPvp) return a.isPvp ? -1 : 1;
+      return Math.abs(a.homeScore - a.awayScore) - Math.abs(b.homeScore - b.awayScore);
+    })[0];
+    biggestSwing = {
+      headline: topGame.homeTeam + " " + topGame.homeScore + ", " + topGame.awayTeam + " " + topGame.awayScore,
+      coachName: topGame.homeCoach ?? topGame.awayCoach ?? topGame.homeTeam,
+      teamName: topGame.homeTeam,
+      eloChange: null,
+      gameKey: topGame.gameKey,
+    };
+  }
+
+  const rounds = [...completedGames]
+    .sort((a, b) => {
+      if (a.isPvp !== b.isPvp) return a.isPvp ? -1 : 1;
+      return Math.abs(a.homeScore - a.awayScore) - Math.abs(b.homeScore - b.awayScore);
+    })
+    .slice(0, 3)
+    .map((game) => ({
+      topic: game.isPvp
+        ? (game.homeCoach ?? game.homeTeam) + " vs " + (game.awayCoach ?? game.awayTeam)
+        : (game.homeCoach ?? game.awayCoach ?? game.homeTeam) + " matchup",
+      game,
+      receipts: [
+        game.homeTeam + " " + game.homeScore + ", " + game.awayTeam + " " + game.awayScore,
+        ...game.boxScoreNotes,
+      ],
+    }));
+
+  const seasonCompleted = input.allCompletedSeasonGames ?? input.completedLastWeekGames;
+  const completedWithScores = seasonCompleted.filter(
+    (g) => g.played && g.home.score !== null && g.home.score !== undefined && g.away.score !== null && g.away.score !== undefined,
+  );
+  const leagueAvgTotalPoints =
+    completedWithScores.length > 0
+      ? completedWithScores.reduce((sum, g) => sum + (g.home.score ?? 0) + (g.away.score ?? 0), 0) /
+        completedWithScores.length
+      : null;
+
+  const buildOuInputForGame = (homeKey: number, awayKey: number): OverUnderInput => {
+    const hs = standingByTeamKey.get(homeKey);
+    const as = standingByTeamKey.get(awayKey);
+    const hGames = (hs?.wins ?? 0) + (hs?.losses ?? 0);
+    const aGames = (as?.wins ?? 0) + (as?.losses ?? 0);
+    return {
+      homeGamesPlayed: hGames,
+      awayGamesPlayed: aGames,
+      homePointsForPerGame: hGames > 0 && hs?.points_for != null ? hs.points_for / hGames : null,
+      homePointsAgainstPerGame: hGames > 0 && hs?.points_against != null ? hs.points_against / hGames : null,
+      awayPointsForPerGame: aGames > 0 && as?.points_for != null ? as.points_for / aGames : null,
+      awayPointsAgainstPerGame: aGames > 0 && as?.points_against != null ? as.points_against / aGames : null,
+      leagueCompletedGames: completedWithScores.length,
+      leagueAvgTotalPoints,
+      offHome: hs?.offense ?? null,
+      offAway: as?.offense ?? null,
+      defHome: hs?.defense ?? null,
+      defAway: as?.defense ?? null,
+    };
+  };
+
+  const strengthForTeam = (teamKey: number): number => {
+    const elo = eloByTeamKey.get(teamKey);
+    const standing = standingByTeamKey.get(teamKey);
+    return computeTeamStrength({
+      elo: elo ? elo.rating : null,
+      ratedGames: elo?.games ?? 0,
+      ovr: standing?.overall ?? null,
+      leagueMeanUserOvr,
+    });
+  };
+
+  const upcomingPvpRaw: BlitzPvpLine[] = [];
+  const upcomingUserVsCpu: Array<{
+    game: PacketGameInput;
+    coachName: string;
+    coachTeamKey: number;
+    coachTeamName: string;
+    cpuTeamKey: number;
+    cpuTeamName: string;
+    cpuRank: number | null;
+    ovrGap: number | null;
+  }> = [];
+
+  for (const g of input.upcomingGames) {
+    if (g.played) continue;
+    const homeCoach = resolveCoachForSide(g.home);
+    const awayCoach = resolveCoachForSide(g.away);
+    if (homeCoach && awayCoach) {
+      upcomingPvpRaw.push(
+        buildMatchupLine({
+          gameId: g.key,
+          homeTeamId: g.home.team_key,
+          awayTeamId: g.away.team_key,
+          homeTeamName: g.home.team,
+          awayTeamName: g.away.team,
+          homeCoachName: homeCoach,
+          awayCoachName: awayCoach,
+          homeStrength: strengthForTeam(g.home.team_key),
+          awayStrength: strengthForTeam(g.away.team_key),
+          ouInput: buildOuInputForGame(g.home.team_key, g.away.team_key),
+          isLookahead: mode === "preseason_pilot" || mode === "preseason",
+          isCpuSpotlight: false,
+        }),
+      );
+    } else if (homeCoach || awayCoach) {
+      const coachIsHome = Boolean(homeCoach);
+      const coachSide = coachIsHome ? g.home : g.away;
+      const cpuSide = coachIsHome ? g.away : g.home;
+      const coachStanding = standingByTeamKey.get(coachSide.team_key);
+      const cpuStanding = standingByTeamKey.get(cpuSide.team_key);
+      const ovrGap =
+        coachStanding?.overall != null && cpuStanding?.overall != null
+          ? cpuStanding.overall - coachStanding.overall
+          : null;
+      upcomingUserVsCpu.push({
+        game: g,
+        coachName: (homeCoach ?? awayCoach)!,
+        coachTeamKey: coachSide.team_key,
+        coachTeamName: coachSide.team,
+        cpuTeamKey: cpuSide.team_key,
+        cpuTeamName: cpuSide.team,
+        cpuRank: cpuSide.rank_at_game ?? cpuStanding?.rank ?? null,
+        ovrGap,
+      });
+    }
+  }
+
+  let upcomingPvp = markBestBet(upcomingPvpRaw);
+  let cpuSpotlight: BlitzCpuSpotlight | null = null;
+  let futures = null;
+  let boardKind: BlitzBoardKind;
+
+  if (upcomingPvp.length > 0) {
+    boardKind = "pvp_lines";
+    if (mode === "preseason_pilot" || mode === "preseason") {
+      futures = buildOpeningFutures(coaches);
+    }
+  } else if (mode === "preseason_pilot" || mode === "preseason") {
+    boardKind = "opening_futures";
+    futures = buildOpeningFutures(coaches);
+  } else if (upcomingUserVsCpu.length > 0) {
+    boardKind = "cpu_chalk";
+    const toughest = [...upcomingUserVsCpu].sort((a, b) => {
+      const aRankScore = a.cpuRank !== null && a.cpuRank <= 25 ? 30 - a.cpuRank : 0;
+      const bRankScore = b.cpuRank !== null && b.cpuRank <= 25 ? 30 - b.cpuRank : 0;
+      if (bRankScore !== aRankScore) return bRankScore - aRankScore;
+      return (b.ovrGap ?? -99) - (a.ovrGap ?? -99);
+    })[0];
+
+    const spotlightLine = markBestBet([
+      buildMatchupLine({
+        gameId: toughest.game.key,
+        homeTeamId: toughest.game.home.team_key,
+        awayTeamId: toughest.game.away.team_key,
+        homeTeamName: toughest.game.home.team,
+        awayTeamName: toughest.game.away.team,
+        homeCoachName: resolveCoachForSide(toughest.game.home),
+        awayCoachName: resolveCoachForSide(toughest.game.away),
+        homeStrength: strengthForTeam(toughest.game.home.team_key),
+        awayStrength: strengthForTeam(toughest.game.away.team_key),
+        ouInput: buildOuInputForGame(toughest.game.home.team_key, toughest.game.away.team_key),
+        isCpuSpotlight: true,
+      }),
+    ])[0];
+
+    cpuSpotlight = {
+      gameId: toughest.game.key,
+      coachName: toughest.coachName,
+      coachTeamName: toughest.coachTeamName,
+      cpuTeamName: toughest.cpuTeamName,
+      cpuRank: toughest.cpuRank,
+      ovrGap: toughest.ovrGap,
+      line: spotlightLine,
+      reason: toughest.cpuRank
+        ? "CPU spotlight against No. " + toughest.cpuRank + " " + toughest.cpuTeamName
+        : "CPU chalk week trap game against " + toughest.cpuTeamName,
+    };
+  } else {
+    boardKind = "opening_futures";
+    futures = buildOpeningFutures(coaches);
+    upcomingPvp = [];
+  }
+
+  const seasonRecord = input.seasonPicksForRecord
+    ? computeSeasonRecord(input.seasonPicksForRecord)
+    : input.memory?.vinnyLedger.seasonRecord ?? { ats: "0-0-0", ou: "0-0-0" };
+
+  const basePacket: Omit<BlitzEpisodePacket, "allowedNumbers" | "allowedNames"> = {
+    mode,
+    seasonYear: input.seasonYear,
+    weekIndex: input.weekIndex,
+    weekLabel,
+    previousWeekLabel,
+    coaches,
+    lastWeek: {
+      completedGames: completedGames.length,
+      results: completedGames,
+      biggestSwing,
+    },
+    rounds,
+    vinny: {
+      gradedPicks: [...(input.gradedPicks ?? [])],
+      seasonRecord,
+      upcomingPvp,
+      cpuSpotlight,
+      futures,
+      boardKind,
+    },
+    h2h: [...(input.h2h ?? [])],
+    recruiting: (input.recruitingFacts ?? []).map((fact) => ({ fact })),
+    memory: input.memory ?? emptyBlitzMemory(),
+  };
+
+  const allowedNames = Array.from(
+    new Set([
+      ...coaches.map((c) => c.name),
+      ...coaches.map((c) => c.team),
+      ...completedGames.flatMap((g) => [g.homeTeam, g.awayTeam]),
+      ...upcomingPvp.flatMap((l) => [l.homeTeamName, l.awayTeamName]),
+      ...(cpuSpotlight ? [cpuSpotlight.coachTeamName, cpuSpotlight.cpuTeamName] : []),
+    ]),
+  ).sort();
+
+  return {
+    ...basePacket,
+    allowedNumbers: collectAllowedNumbers(basePacket),
+    allowedNames,
+  };
+}
