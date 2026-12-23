@@ -1,7 +1,7 @@
 import type { MembersResponse, ScheduleResponse } from "cfb27-dynasty";
 import type { Client } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
-import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
+import { getAnnounceChannelId } from "@/bot/config";
 import { notifyCommissioners } from "@/bot/commissionerNotifications";
 import { getDynastyApiClient, type DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { listActiveHumanCoaches } from "@/bot/dynastyMembers";
@@ -77,11 +77,9 @@ export async function processDynastyEarlyAdvance(client: Client, snapshot: Dynas
       if (!channelId) throw new Error("ANNOUNCE_CHANNEL_ID is required to announce an early deadline.");
       const channel = await fetchSendableTextChannel(client, channelId);
       if (!channel) throw new Error("The early-advance announcement channel is unavailable.");
-      const roleId = getLeagueConfig().leagueRoleId;
       await channel.send({
-        content: `${roleId ? `<@&${roleId}>` : "@everyone"}\nAll member games are complete. ` +
-          `The new advance deadline is ${formatDeadline(deadline)}.`,
-        allowedMentions: roleId ? { roles: [roleId] } : { parse: ["everyone"] },
+        content: `All member games are complete. The new advance deadline is ${formatDeadline(deadline)}.`,
+        allowedMentions: { parse: [] },
       });
       await store.completeNotification(response.league_id, periodKey, "announcement");
     } catch (error) {
@@ -99,6 +97,21 @@ export async function processDynastyEarlyAdvance(client: Client, snapshot: Dynas
         Date.parse(run.started_at) >= Date.parse(deadline))) {
     return;
   }
+  // Deduplicate Commissioner force-advance DM if all-ready already pinged @Commissioner for this period
+  // (suppress for 6h so Rob gets one clean signal per advance, then allow a follow-up if still unadvanced).
+  const ALL_READY_DM_DELAY_MS = 6 * MS_PER_HOUR;
+  const allReadySentAt = store.getNotificationSentAt
+    ? await store.getNotificationSentAt(response.league_id, periodKey, "all-ready")
+    : undefined;
+  if (allReadySentAt) {
+    const sentAtMs = Date.parse(allReadySentAt);
+    if (Number.isFinite(sentAtMs) && Date.now() - sentAtMs < ALL_READY_DM_DELAY_MS) {
+      return;
+    }
+  } else if (await store.notificationSent(response.league_id, periodKey, "all-ready")) {
+    return;
+  }
+
   await notifyCommissioners(
     client, response.league_id, periodKey, "dm",
     `The ${snapshot.periodDisplayName} advance deadline has passed. ` +

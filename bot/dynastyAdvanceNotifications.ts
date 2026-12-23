@@ -27,6 +27,7 @@ export const DEADLINE_OVERDUE_KEY = "deadline-overdue";
 const TWELVE_HOURS_MS = 12 * MS_PER_HOUR;
 const SIX_HOURS_MS = 6 * MS_PER_HOUR;
 const LONG_WEEK_THRESHOLD_MS = 36 * MS_PER_HOUR;
+export const REMINDER_SPACING_BUFFER_MS = 1 * MS_PER_HOUR;
 
 const globalForAdvanceNotifications = globalThis as typeof globalThis & {
   advanceNotificationMissingChannelLogged?: boolean;
@@ -176,6 +177,22 @@ async function maybeSendDeadlineReminder(
 
   const parsedStartedAt = week.advancedAt ? Date.parse(week.advancedAt) : Number.NaN;
   const startedAtMs = Number.isFinite(parsedStartedAt) ? parsedStartedAt : undefined;
+
+  // Anti-spam spacing guard: never fire warning/overdue personal pings within 1 hour of a
+  // week-advance post or early-advance announcement.
+  if (startedAtMs !== undefined && nowMs - startedAtMs < REMINDER_SPACING_BUFFER_MS) {
+    return;
+  }
+  const earlyAnnouncementSentAt = advanceStore.getNotificationSentAt
+    ? await advanceStore.getNotificationSentAt(leagueId, periodKey, "announcement")
+    : undefined;
+  if (earlyAnnouncementSentAt) {
+    const earlySentMs = Date.parse(earlyAnnouncementSentAt);
+    if (Number.isFinite(earlySentMs) && nowMs - earlySentMs < REMINDER_SPACING_BUFFER_MS) {
+      return;
+    }
+  }
+
   const due = deadlineReminderDue({
     isGameWeek: week.isGameWeek,
     deadlineMs,
@@ -212,8 +229,8 @@ async function maybeSendDeadlineReminder(
   const formattedDeadline = formatDeadline(effectiveIso) ?? effectiveIso;
   const content =
     due.kind === "overdue"
-      ? `🚨 **${week.weekName}** is past its advance deadline (${formattedDeadline}) and still waiting on ${unready.length} coach(es).\n${mentionsOrNames}`
-      : `⏰ **Reminder — ${week.weekName}** is waiting on ${unready.length} coach(es).\n${mentionsOrNames}\n🗓️ Deadline: ${formattedDeadline}\nPress **Declare ready** on the status dashboard when you're done.`;
+      ? `🚨 **${week.weekName}** is past its advance deadline (${formattedDeadline}) and still waiting on ${unready.length} coach(es).\n${mentionsOrNames}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`
+      : `⏰ **Reminder — ${week.weekName}** is waiting on ${unready.length} coach(es).\n${mentionsOrNames}\n🗓️ Deadline: ${formattedDeadline}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`;
 
   try {
     await channel.send({
