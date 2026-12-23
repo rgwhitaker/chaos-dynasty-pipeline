@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { toMemberUserId } from "@/bot/store/memberUserId";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 
 export interface ReadyDeclaration {
@@ -77,7 +78,7 @@ export class SupabaseDynastyAdvanceStore implements DynastyAdvanceStore {
     const { data, error } = await this.client.from("dynasty_ready_declarations")
       .select("member_user_id,discord_user_id").eq("league_id", leagueId).eq("period_key", periodKey);
     if (error) throw new Error(`Failed to load readiness declarations: ${error.message}`);
-    return data.map((row) => ({ memberUserId: row.member_user_id, discordUserId: row.discord_user_id }));
+    return data.map((row) => ({ memberUserId: toMemberUserId(row.member_user_id), discordUserId: row.discord_user_id }));
   }
 
   async setDeclaration(leagueId: number, periodKey: string, memberUserId: number, discordUserId: string, ready: boolean): Promise<void> {

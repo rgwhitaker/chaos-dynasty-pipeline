@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import ts from "typescript";
+import { AuthenticationError, ConnectionError, NotFoundError, RateLimitError, ServerError } from "cfb27-dynasty";
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -49,7 +50,7 @@ function rosters() {
 }
 
 function fixture({ players = rosters(), members = MEMBERS, image, channelId = "roster-channel" } = {}) {
-  const state = { rosterCalls: 0, errors: [], images: [], players };
+  const state = { rosterCalls: 0, errors: [], logs: [], images: [], players, careersError: new Error("careers offline") };
   const { InMemoryDynastyAdvanceStore } = createLoader({ "@/lib/supabase/service": {} })("@/bot/store/dynastyAdvanceStore");
   const advanceStore = new InMemoryDynastyAdvanceStore();
   const load = createLoader({
@@ -61,7 +62,7 @@ function fixture({ players = rosters(), members = MEMBERS, image, channelId = "r
       getMemoryChannelIds: () => ["10"],
       getRosterAnalysisChannelId: () => channelId,
     },
-    "@/bot/logger": { logBot() {}, logWarn() {}, logError: (...args) => state.errors.push(args) },
+    "@/bot/logger": { logBot: (...args) => state.logs.push(args), logWarn() {}, logError: (...args) => state.errors.push(args) },
     "@/bot/dynastyStatus": {
       getDynastyMembersResponse: async () => ({ league_id: 5, data: members }),
       getDynastyApiClient: () => ({
@@ -70,7 +71,7 @@ function fixture({ players = rosters(), members = MEMBERS, image, channelId = "r
           if (state.rosterError) throw state.rosterError;
           return { league_id: 5, season: 2030, data_version: 1, data: state.players };
         },
-        listCareers: async () => { throw new Error("careers offline"); },
+        listCareers: async () => { if (state.careersError) throw state.careersError; return { league_id: 5, data: [] }; },
       }),
     },
     "@/bot/channels": { fetchSendableTextChannel: async () => state.channel },
@@ -328,4 +329,76 @@ test("Grok Imagine requests go to the configured host and decode the image", asy
   assert.equal(String(fetchMock.mock.calls[1].arguments[0]), process.env.XAI_IMAGE_API_URL);
   fetchMock.mock.mockImplementation(async () => new Response("no", { status: 500 }));
   await assert.rejects(generateImage("prompt"), /Grok image API error \(500/);
+});
+
+test("roster analysis handles 404 not_synced quietly once per outage and re-arms after recovery", async () => {
+  delete globalThis.rosterNotSyncedLogged;
+  const { state, load } = fixture();
+  const { posts } = recordingChannel(state);
+  const { processRosterAnalysis } = load("@/bot/rosterAnalysis");
+  state.rosterError = new NotFoundError(404, "not_synced", "this dynasty hasn't synced yet");
+  state.careersError = new NotFoundError(404, "not_synced", "this dynasty hasn't synced yet");
+
+  await processRosterAnalysis({}, weekSnapshot("Preseason"));
+  await processRosterAnalysis({}, weekSnapshot("Preseason"));
+  await processRosterAnalysis({}, weekSnapshot("Preseason"));
+  assert.equal(posts.length, 0);
+  assert.equal(state.errors.length, 0);
+  assert.equal(state.logs.filter(([msg]) => /aren't synced yet/.test(msg)).length, 1);
+
+  // Recovery posts the report and resets the once-per-outage flag.
+  state.rosterError = undefined;
+  state.careersError = undefined;
+  await processRosterAnalysis({}, weekSnapshot("Preseason"));
+  assert.equal(posts.length, 1);
+
+  // A subsequent season's not_synced outage logs the info line again.
+  state.rosterError = new NotFoundError(404, "not_synced", "not synced yet");
+  const nextSeason = weekSnapshot("Preseason");
+  nextSeason.response.period.season = 2031;
+  nextSeason.response.period.season_text = "2031 Preseason";
+  await processRosterAnalysis({}, nextSeason);
+  assert.equal(state.logs.filter(([msg]) => /aren't synced yet/.test(msg)).length, 2);
+  delete globalThis.rosterNotSyncedLogged;
+});
+
+test("roster analysis rethrows non-not_synced API errors", async () => {
+  delete globalThis.rosterNotSyncedLogged;
+  const errors = [
+    new NotFoundError(404, "not_found", "missing"),
+    new AuthenticationError(401, "unauthorized", "bad key"),
+    new RateLimitError(429, "rate_limited", "slow down"),
+    new ServerError(500, "server_error", "boom"),
+    new ConnectionError("network down"),
+  ];
+  for (const err of errors) {
+    const { state, load } = fixture();
+    recordingChannel(state);
+    state.rosterError = err;
+    await assert.rejects(
+      load("@/bot/rosterAnalysis").processRosterAnalysis({}, weekSnapshot("Preseason")),
+      (thrown) => thrown === err,
+    );
+  }
+});
+
+test("listCareers 404 not_synced does not log an error when rosters succeed", async () => {
+  const { state, load } = fixture();
+  state.careersError = new NotFoundError(404, "not_synced", "careers not synced");
+  const report = await load("@/bot/rosterTalent").getRosterTalentReport({ cacheMaxAgeMs: 0 });
+  assert.equal(report.teams.length, 3);
+  assert.equal(state.errors.length, 0);
+});
+
+test("chat gives a friendly reply with no error log on 404 not_synced", async () => {
+  const { state, load } = fixture();
+  state.rosterError = new NotFoundError(404, "not_synced", "this dynasty hasn't synced yet");
+  state.careersError = new NotFoundError(404, "not_synced", "this dynasty hasn't synced yet");
+  const message = chatMessage();
+  await load("@/bot/rosterTalentChat").handleRosterTalentRequest(message, "compare rosters", LINKS);
+  assert.equal(
+    message.replies[0].content,
+    "Roster data isn't available yet. The Dynasty hasn't finished its first sync. Try again after the next sync.",
+  );
+  assert.equal(state.errors.length, 0);
 });

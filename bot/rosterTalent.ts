@@ -1,3 +1,4 @@
+import { NotFoundError } from "cfb27-dynasty";
 import { getDynastyApiKey } from "@/bot/config";
 import { getDynastyApiClient, getDynastyMembersResponse } from "@/bot/dynastyStatus";
 import { logError, logWarn } from "@/bot/logger";
@@ -5,6 +6,11 @@ import { MS_PER_MINUTE } from "@/bot/time";
 import { buildRosterTalentReport, type RosterTalentReport } from "@/lib/roster/talent";
 
 export const ROSTER_TALENT_CACHE_MS = 10 * MS_PER_MINUTE;
+
+/** A fresh dynasty's roster endpoints return 404 not_synced until the first sync. */
+export function isDynastyNotSyncedError(error: unknown): boolean {
+  return error instanceof NotFoundError && error.status === 404 && error.code === "not_synced";
+}
 /** Full rosters and careers are far larger than the other API responses. */
 const ROSTER_TIMEOUT_MS = 30_000;
 
@@ -17,6 +23,7 @@ async function fetchReport(apiKey: string): Promise<RosterTalentReport> {
     getDynastyMembersResponse({ cacheMaxAgeMs: MS_PER_MINUTE }),
     api.listRosters(undefined, { timeoutMs: ROSTER_TIMEOUT_MS }),
     api.listCareers(undefined, { timeoutMs: ROSTER_TIMEOUT_MS }).catch((error) => {
+      if (isDynastyNotSyncedError(error)) return undefined;
       logError("Failed to load player careers; returning-talent notes will use class year only", error);
       return undefined;
     }),

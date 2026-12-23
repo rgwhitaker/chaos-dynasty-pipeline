@@ -1,7 +1,7 @@
 import type { Message } from "discord.js";
 import { logError } from "@/bot/logger";
 import { approvedMemoryChannels } from "@/bot/memory";
-import { getRosterTalentReport } from "@/bot/rosterTalent";
+import { getRosterTalentReport, isDynastyNotSyncedError } from "@/bot/rosterTalent";
 import type { DynastyMemberLink } from "@/bot/store/dynastyMemberLinks";
 import {
   buildTalentReportFile,
@@ -109,6 +109,11 @@ export async function handleRosterTalentRequest(
   try {
     report = await getRosterTalentReport();
   } catch (error) {
+    if (isDynastyNotSyncedError(error)) {
+      const content = "Roster data isn't available yet. The Dynasty hasn't finished its first sync. Try again after the next sync.";
+      await message.reply({ content, allowedMentions });
+      return { content };
+    }
     logError("Failed to load rosters for a talent comparison", error);
     const content = "I couldn't load roster data from the Dynasty API. Please try again; the error was logged.";
     await message.reply({ content, allowedMentions });
