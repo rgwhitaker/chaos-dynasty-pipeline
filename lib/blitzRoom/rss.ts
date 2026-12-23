@@ -43,6 +43,19 @@ export function isRssTokenValid(
   return timingSafeEqual(a, b);
 }
 
+/**
+ * Show cover artwork hosted in Supabase Storage (chaos-blitz-room-episodes/assets/cbr-cover.png).
+ * The old app relative path /chaos-blitz-room-cover.jpg was never shipped, so it returned 404.
+ */
+export const DEFAULT_BLITZ_COVER_URL =
+  "https://lgggkmoxyivodsbztcvm.supabase.co/storage/v1/object/public/chaos-blitz-room-episodes/assets/cbr-cover.png";
+
+/** Cover artwork URL for the podcast feed, Discord embeds, and archive page. PODCAST_COVER_URL overrides the default. */
+export function getBlitzCoverUrl(): string {
+  const override = typeof process !== "undefined" ? process.env.PODCAST_COVER_URL?.trim() : undefined;
+  return override || DEFAULT_BLITZ_COVER_URL;
+}
+
 export interface BuildPodcastRssOptions {
   appUrl: string;
   episodes: readonly BlitzEpisodeRow[];
@@ -55,7 +68,7 @@ export function buildPodcastRssXml(options: BuildPodcastRssOptions): string {
   const baseUrl = options.appUrl.replace(/\/+$/, "");
   const author = options.author?.trim() || "Chaos Dynasty";
   const ownerEmail = options.ownerEmail?.trim() || "";
-  const coverUrl = baseUrl + "/chaos-blitz-room-cover.jpg";
+  const coverUrl = getBlitzCoverUrl();
   const archiveUrl = baseUrl + "/blitz-room";
 
   const eligible = options.episodes

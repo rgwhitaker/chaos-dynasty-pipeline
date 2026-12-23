@@ -10,6 +10,7 @@ import {
   type MessageCreateOptions,
 } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
+import { getBlitzCoverUrl } from "@/lib/blitzRoom/rss";
 import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
 import { logWarn } from "@/bot/logger";
 import {
@@ -131,6 +132,9 @@ export async function buildBlitzEpisodeMessagePayload(
 
   if (logoAttachment) {
     embed.setThumbnail("attachment://chaos-blitz-room-logo.jpg");
+  } else {
+    /* The logo file is not shipped with the deployment, so use the hosted cover artwork. */
+    embed.setThumbnail(getBlitzCoverUrl());
   }
 
   const files: AttachmentBuilder[] = [];

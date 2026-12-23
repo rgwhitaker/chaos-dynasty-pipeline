@@ -22,6 +22,7 @@ function loadTs(relPath, deps = {}) {
 }
 
 const ACTIVE_MEMBER_ROLE_ID = "1585290205496348683";
+const COVER_URL = "https://lgggkmoxyivodsbztcvm.supabase.co/storage/v1/object/public/chaos-blitz-room-episodes/assets/cbr-cover.png";
 
 function setup({ leagueRoleId } = {}) {
   const sent = [];
@@ -46,6 +47,7 @@ function setup({ leagueRoleId } = {}) {
     },
     "@/bot/logger": { logWarn: (...args) => warnings.push(args), logError: () => {}, logBot: () => {} },
     "@/lib/blitzRoom/showNotes": showNotes,
+    "@/lib/blitzRoom/rss": { getBlitzCoverUrl: () => process.env.PODCAST_COVER_URL?.trim() || COVER_URL },
   });
   return { delivery, sent, warnings };
 }
@@ -91,4 +93,12 @@ test("Blitz Room post treats a blank role id override as no ping", async () => {
   const payload = await delivery.buildBlitzEpisodeMessagePayload({ ...baseOptions, activeMemberRoleId: "  " });
   assert.equal(payload.content.includes("<@&"), false);
   assert.deepEqual(JSON.parse(JSON.stringify(payload.allowedMentions)), { parse: [] });
+});
+
+test("Blitz Room lobby embed shows the hosted Chaos Blitz Room cover as its thumbnail when the local logo file is missing", async () => {
+  const { delivery, sent } = setup({ leagueRoleId: ACTIVE_MEMBER_ROLE_ID });
+  await delivery.postBlitzEpisodeToLobby({}, baseOptions);
+  const embed = sent[0].embeds[0].toJSON();
+  assert.equal(embed.thumbnail?.url, COVER_URL);
+  assert.equal(sent[0].files.length, 1);
 });
