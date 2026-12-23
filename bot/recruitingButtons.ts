@@ -9,6 +9,7 @@ import {
 } from "discord.js";
 import { logError } from "@/bot/logger";
 import { getRecruitingViewData } from "@/bot/recruiting";
+import { siteUrl } from "@/lib/website/siteLinks";
 import {
   renderRecruitingClassPoster,
   renderRecruitingCommitPoster,
@@ -140,6 +141,15 @@ export function buildRecruitingComponents(
         .setCustomId("recruiting:refresh")
         .setLabel("Refresh")
         .setStyle(ButtonStyle.Secondary),
+    );
+  }
+
+  if (navRow.components.length < 5) {
+    navRow.addComponents(
+      new ButtonBuilder()
+        .setLabel("Web Board")
+        .setStyle(ButtonStyle.Link)
+        .setURL(siteUrl("/recruiting")),
     );
   }
 

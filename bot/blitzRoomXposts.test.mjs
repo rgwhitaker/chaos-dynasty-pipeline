@@ -103,7 +103,10 @@ function setupDelivery() {
     "node:crypto": await0crypto,
     "discord.js": { AttachmentBuilder: class { constructor(buf, opts) { this.buf = buf; this.opts = opts; } } },
     "@/bot/channels": { fetchSendableTextChannel: async () => channel },
-    "@/bot/config": { getAnnounceChannelId: () => "lobby" },
+    "@/bot/config": { getAnnounceChannelId: () => "lobby", getLeagueConfig: () => ({ dynastyId: "default" }) },
+    "@/bot/dynastyMembers": loadTs("./dynastyMembers.ts", { "@/lib/dynasty/coachName": loadTs("../lib/dynasty/coachName.ts") }),
+    "@/bot/dynastyStatus": { getDynastyApiClient: () => ({ listSchedule: async () => ({ data: [] }), listStandings: async () => ({ data: [] }) }) },
+    "@/bot/store/eloStore": { getEloStore: () => ({ loadRankings: async () => undefined }) },
     "@/bot/logger": { logBot: () => {}, logError: () => {} },
     "@/bot/store/blitzRoomStore": { getBlitzRoomStore: () => store },
     "@/bot/store/readyStore": { getReadyStore: () => ({ getWeekState: async () => ({}) }) },
@@ -185,4 +188,80 @@ test("Record Book alerts still count toward the shared weekly cap for staggered 
     if (prevEnabled === undefined) delete process.env.BLITZ_ROOM_ENABLED;
     else process.env.BLITZ_ROOM_ENABLED = prevEnabled;
   }
+});
+
+test("buildBlitzXpostDetectionInput stays quiet in Preseason (0 completed games) and detects real upsets and Elo surges once games finish", () => {
+  const { delivery } = setupDelivery();
+  const snapshot = {
+    response: {
+      league_id: 5659488,
+      period: { id: 4, season: 2026, season_text: "2026 REG Wk 2" },
+      data: [
+        { user_id: 1, user_name: "pc-sync-01", team_key: 100, team_name: "North Dakota State", ready_to_advance: true },
+        { user_id: 2, user_name: "RibFalcon", team_key: 200, team_name: "Alabama", ready_to_advance: true },
+        { user_id: 3, user_name: "Buckeye3333", team_key: 300, team_name: "Ohio State", ready_to_advance: true },
+      ],
+    },
+    links: [
+      { memberUserId: 2, teamKey: 200, displayName: "Rob", discordUserId: "d-rob" },
+      { memberUserId: 3, teamKey: 300, displayName: "Kevin", discordUserId: "d-kevin" },
+    ],
+  };
+
+  // Preseason: 0 completed games -> 0 candidates
+  const emptyInput = delivery.buildBlitzXpostDetectionInput({
+    seasonYear: 2026,
+    weekIndex: 0,
+    weekLabel: "Preseason",
+    snapshot,
+    games: [],
+  });
+  assert.equal(xposts.detectBlitzEvents(emptyInput).length, 0);
+
+  // Completed Week 1 upset + 3-point heartbreaker + Elo surge (+45) + pc-sync-01 game excluded
+  const liveInput = delivery.buildBlitzXpostDetectionInput({
+    seasonYear: 2026,
+    weekIndex: 2,
+    weekLabel: "Week 1",
+    snapshot,
+    games: [
+      {
+        key: 901,
+        season: 2026,
+        week: 1,
+        displayed_week: "Week 1",
+        played: true,
+        home: { team: "Alabama", team_key: 200, score: 31, user_id: 2, user_name: "RibFalcon", rank_at_game: 0 },
+        away: { team: "Ohio State", team_key: 300, score: 28, user_id: 3, user_name: "Buckeye3333", rank_at_game: 1 },
+      },
+      {
+        key: 902,
+        season: 2026,
+        week: 1,
+        displayed_week: "Week 1",
+        played: true,
+        home: { team: "North Dakota State", team_key: 100, score: 70, user_id: 1, user_name: "pc-sync-01" },
+        away: { team: "Georgia", team_key: 400, score: 0, user_id: 4, user_name: "HookJamORWeasel", rank_at_game: 4 },
+      },
+    ],
+    eloData: {
+      leagueId: 5659488,
+      kFactor: 24,
+      coaches: [],
+      ratings: [
+        { playerKey: "discord:d-rob", discordUserId: "d-rob", name: "Rob", rating: 1545, games: 1, wins: 1, losses: 0, ties: 0 },
+        { playerKey: "discord:d-kevin", discordUserId: "d-kevin", name: "Kevin", rating: 1455, games: 1, wins: 0, losses: 1, ties: 0 },
+      ],
+      history: [
+        { season: 2026, stage: 0, week: 1, sequence: 1, gameKey: "901", weekLabel: "Week 1", playerKey: "discord:d-rob", opponentKey: "discord:d-kevin", result: "win", winProbability: 0.5, ratingBefore: 1500, ratingAfter: 1545 },
+      ],
+    },
+  });
+
+  const detected = xposts.detectBlitzEvents(liveInput);
+  const types = detected.map((e) => e.eventType);
+  assert.ok(types.includes("major_upset"), "should detect major_upset for unranked Alabama over AP #1 Ohio State");
+  assert.ok(types.includes("close_loss_robbery"), "should detect 3-point heartbreaker for Kevin");
+  assert.ok(types.includes("elo_surge"), "should detect +45 Elo surge for Rob");
+  assert.equal(detected.some((e) => JSON.stringify(e).includes("pc-sync-01") || JSON.stringify(e).includes("North Dakota State")), false);
 });

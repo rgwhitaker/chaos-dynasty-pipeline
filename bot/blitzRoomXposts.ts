@@ -2,7 +2,17 @@ import { randomUUID } from "node:crypto";
 import { AttachmentBuilder, type Client } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { getAnnounceChannelId } from "@/bot/config";
-import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import type { Game, Standing } from "cfb27-dynasty";
+import { getLeagueConfig } from "@/bot/config";
+import {
+  buildCoachDisplayNameByTeamKey,
+  buildCoachDisplayNameMap,
+  coachDisplayNameForMember,
+  isDynastySyncAccount,
+  listActiveHumanCoaches,
+} from "@/bot/dynastyMembers";
+import { getDynastyApiClient, type DynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import { getEloStore, type EloRankingData } from "@/bot/store/eloStore";
 import { logBot, logError } from "@/bot/logger";
 import { getBlitzRoomStore, type BlitzRoomStore } from "@/bot/store/blitzRoomStore";
 import { getReadyStore } from "@/bot/store/readyStore";
@@ -21,8 +31,10 @@ import {
   isStaggeredBlitzXpostDue,
   isWithinCooldownOrQuietWindow,
   routePersonalityForBlitzEvent,
+  type DetectBlitzEventsInput,
   type DetectedBlitzEvent,
 } from "@/lib/blitzRoom/xposts";
+import type { BlitzPvpPickRow } from "@/lib/blitzRoom/types";
 import { generateBlitzXpostCopy } from "@/lib/grok/blitzScript";
 
 export function isBlitzXpostsEnabled(): boolean {
@@ -270,6 +282,153 @@ export async function deliverBlitzXposts(
   return { posted, suppressedCap, suppressedCooldown: 0 };
 }
 
+export interface BuildBlitzXpostDetectionParams {
+  seasonYear: number;
+  weekIndex: number;
+  weekLabel: string;
+  snapshot: Pick<DynastyStatusSnapshot, "response" | "links">;
+  games: readonly Game[];
+  standings?: readonly Standing[];
+  eloData?: EloRankingData;
+  seasonPicks?: readonly BlitzPvpPickRow[];
+}
+
+export function buildBlitzXpostDetectionInput(
+  params: BuildBlitzXpostDetectionParams,
+): DetectBlitzEventsInput {
+  const stageIndex = stageIndexForWeek(params.weekIndex);
+  const activeMembers = listActiveHumanCoaches(params.snapshot.response.data);
+  const byMember = buildCoachDisplayNameMap(params.snapshot.links);
+  const byTeam = buildCoachDisplayNameByTeamKey(params.snapshot.links);
+
+  const memberById = new Map(activeMembers.map((m) => [m.user_id, m]));
+  const memberByTeam = new Map(activeMembers.map((m) => [m.team_key, m]));
+  const discordByMember = new Map<number, string>();
+  for (const link of params.snapshot.links) {
+    if (link.discordUserId) discordByMember.set(link.memberUserId, link.discordUserId);
+  }
+
+  const standingRankByTeam = new Map<number, number>();
+  for (const s of params.standings ?? []) {
+    if (s.rank >= 1 && s.rank <= 25) standingRankByTeam.set(s.team_key, s.rank);
+  }
+
+  const eloByDiscord = new Map<string, number>();
+  for (const r of params.eloData?.ratings ?? []) {
+    if (r.discordUserId) eloByDiscord.set(r.discordUserId, r.rating);
+  }
+
+  const resolveCoach = (side: { user_id: number; team_key: number; user_name?: string }) => {
+    if (side.user_name && isDynastySyncAccount({ user_name: side.user_name })) return null;
+    const member = memberById.get(side.user_id) ?? memberByTeam.get(side.team_key);
+    if (!member) return null;
+    return coachDisplayNameForMember(member, byMember, byTeam);
+  };
+
+  const resolveElo = (side: { user_id: number; team_key: number }) => {
+    const member = memberById.get(side.user_id) ?? memberByTeam.get(side.team_key);
+    if (!member) return null;
+    const discordId = discordByMember.get(member.user_id);
+    return discordId ? (eloByDiscord.get(discordId) ?? null) : null;
+  };
+
+  const completedGames: DetectBlitzEventsInput["games"] = params.games
+    .filter((g) => g.played)
+    .filter(
+      (g) =>
+        !(g.home.user_name && isDynastySyncAccount({ user_name: g.home.user_name })) &&
+        !(g.away.user_name && isDynastySyncAccount({ user_name: g.away.user_name })),
+    )
+    .map((g) => {
+      const homeCoach = resolveCoach(g.home);
+      const awayCoach = resolveCoach(g.away);
+      const homeRank =
+        g.home.rank_at_game && g.home.rank_at_game <= 25
+          ? g.home.rank_at_game
+          : (standingRankByTeam.get(g.home.team_key) ?? null);
+      const awayRank =
+        g.away.rank_at_game && g.away.rank_at_game <= 25
+          ? g.away.rank_at_game
+          : (standingRankByTeam.get(g.away.team_key) ?? null);
+      return {
+        key: String(g.key),
+        homeTeam: g.home.team,
+        awayTeam: g.away.team,
+        homeScore: g.home.score,
+        awayScore: g.away.score,
+        homeCoach,
+        awayCoach,
+        homeRank,
+        awayRank,
+        homePregameElo: resolveElo(g.home),
+        awayPregameElo: resolveElo(g.away),
+      };
+    });
+
+  const eloSurges: Array<{ coachName: string; teamName: string; ratingChange: number; rankChange: number; newRating: number }> = [];
+  const latestDeltaByPlayer = new Map<string, { delta: number; ratingAfter: number }>();
+  for (const h of params.eloData?.history ?? []) {
+    if (h.season === params.seasonYear) {
+      const prev = latestDeltaByPlayer.get(h.playerKey);
+      latestDeltaByPlayer.set(h.playerKey, {
+        delta: (prev?.delta ?? 0) + (h.ratingAfter - h.ratingBefore),
+        ratingAfter: h.ratingAfter,
+      });
+    }
+  }
+  for (const member of activeMembers) {
+    const discordId = discordByMember.get(member.user_id);
+    if (!discordId) continue;
+    const entry = latestDeltaByPlayer.get("discord:" + discordId);
+    if (!entry) continue;
+    eloSurges.push({
+      coachName: coachDisplayNameForMember(member, byMember, byTeam),
+      teamName: member.team_name,
+      ratingChange: entry.delta,
+      newRating: entry.ratingAfter,
+      rankChange: 0,
+    });
+  }
+
+  const gradedPicks: Array<{
+    gameId: string;
+    matchup: string;
+    spreadHome: number;
+    overUnder: number;
+    finalScore: string;
+    blownCoverBy: number | null;
+    totalDiff: number | null;
+    coachName?: string | null;
+  }> = [];
+  for (const p of params.seasonPicks ?? []) {
+    if (p.homeScore == null || p.awayScore == null) continue;
+    if (p.atsResult !== "loss" && p.ouResult !== "loss") continue;
+    const actualMargin = p.homeScore - p.awayScore;
+    const blownCoverBy = p.blownCoverBy ?? Math.abs(actualMargin + p.spreadHome);
+    const totalDiff = Math.abs(p.homeScore + p.awayScore - p.overUnder);
+    gradedPicks.push({
+      gameId: p.gameId,
+      matchup: p.homeTeamName + " vs " + p.awayTeamName,
+      spreadHome: p.spreadHome,
+      overUnder: p.overUnder,
+      finalScore: p.homeScore + " to " + p.awayScore,
+      blownCoverBy: p.atsResult === "loss" ? blownCoverBy : null,
+      totalDiff: p.ouResult === "loss" ? totalDiff : null,
+      coachName: p.homeCoachName ?? p.awayCoachName,
+    });
+  }
+
+  return {
+    seasonYear: params.seasonYear,
+    stageIndex,
+    weekIndex: params.weekIndex,
+    weekLabel: params.weekLabel,
+    games: completedGames,
+    eloSurges,
+    gradedPicks,
+  };
+}
+
 export async function processBlitzXposts(
   client: Client,
   snapshot: DynastyStatusSnapshot,
@@ -279,14 +438,35 @@ export async function processBlitzXposts(
   const period = snapshot.response.period;
   const weekIndex = Math.max(0, period.id);
   const weekLabel = formatBlitzWeekLabel(weekIndex);
+  const dynastyId = getLeagueConfig().dynastyId;
 
-  const events = detectBlitzEvents({
+  const [scheduleResp, standingsResp, eloData, seasonPicks] = await Promise.all([
+    getDynastyApiClient()
+      .listSchedule({ season: period.season }, { timeoutMs: 6_000 })
+      .catch(() => undefined),
+    getDynastyApiClient()
+      .listStandings(undefined, { timeoutMs: 6_000 })
+      .catch(() => undefined),
+    getEloStore()
+      .loadRankings(leagueId)
+      .catch(() => undefined),
+    getBlitzRoomStore()
+      .listSeasonPvpPicks(dynastyId, period.season)
+      .catch(() => []),
+  ]);
+
+  const detectionInput = buildBlitzXpostDetectionInput({
     seasonYear: period.season,
-    stageIndex: stageIndexForWeek(weekIndex),
     weekIndex,
     weekLabel,
-    games: [],
+    snapshot,
+    games: scheduleResp?.data ?? [],
+    standings: standingsResp?.data ?? [],
+    eloData,
+    seasonPicks,
   });
+
+  const events = detectBlitzEvents(detectionInput);
 
   // Pending candidates from earlier polls still get their staggered delivery check.
   await deliverBlitzXposts(client, {

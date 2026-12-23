@@ -10,6 +10,7 @@ import type {
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { getLeagueConfig, getMatchupChannelId } from "@/bot/config";
 import { getDynastyApiClient, getDynastyMembersResponse } from "@/bot/dynastyStatus";
+import { siteUrl } from "@/lib/website/siteLinks";
 import { getApiPeriodDisplayName } from "@/bot/dynastyWeekSync";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import {
@@ -147,6 +148,7 @@ function buildEmbed(matchup: MatchupPreview): EmbedBuilder {
 
   return new EmbedBuilder()
     .setTitle(`${matchup.awayTeamName} @ ${matchup.homeTeamName}`)
+    .setURL(siteUrl("/schedule"))
     .setDescription(
       `**Projected:** ${matchup.awayTeamName} ${matchup.projectedAwayScore} — ` +
       `${matchup.projectedHomeScore} ${matchup.homeTeamName}\n` +
