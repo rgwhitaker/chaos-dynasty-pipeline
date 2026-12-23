@@ -1,0 +1,36 @@
+import { ScheduleClient } from "@/components/ScheduleClient";
+import { SiteNav } from "@/components/SiteNav";
+import { loadScheduleData } from "@/lib/website/dashboardData";
+
+export const dynamic = "force-dynamic";
+
+export default async function SchedulePage() {
+  const data = await loadScheduleData();
+  const { nav, games, weeks, synced } = data;
+
+  return (
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
+
+      <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 py-6 sm:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <div className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-[var(--accent-primary)]">
+              {nav.leagueName} · Season {nav.seasonYear} · {nav.weekLabel}
+            </div>
+            <h1 className="font-display mt-1 text-4xl font-black uppercase leading-none tracking-wide text-[var(--text-primary)]">
+              Schedule &amp; Matchups
+            </h1>
+          </div>
+          <span className="text-xs text-[var(--text-muted)]">
+            {synced
+              ? `${games.length} coach games loaded`
+              : "Schedule feed: awaiting first weekly deep sync after Preseason"}
+          </span>
+        </div>
+
+        <ScheduleClient games={games} weeks={weeks} synced={synced} />
+      </main>
+    </div>
+  );
+}
