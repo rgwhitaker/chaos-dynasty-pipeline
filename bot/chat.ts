@@ -3,6 +3,7 @@ import { getGuildId } from "@/bot/config";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { formatEloContext, getEloRankings } from "@/bot/elo";
 import { logError } from "@/bot/logger";
+import { handleFeedbackIntake } from "@/bot/feedbackIntake";
 import { handleCoachNameMessage } from "@/bot/coachRegistration";
 import { handleCoachHistoryMessage, loadCoachSeasons } from "@/bot/coachHistory";
 import { approvedMemoryChannels, formatSharedMemories, loadSharedMemories, withMemoryLock } from "@/bot/memory";
@@ -121,6 +122,7 @@ export async function handleBotMention(message: Message): Promise<void> {
   }
 
   const prompt = message.content.replace(new RegExp(`<@!?${botUserId}>`, "g"), "").trim();
+  if (await handleFeedbackIntake(message, prompt)) return;
   if (!prompt) {
     await replyWithoutMentions(
       message,
