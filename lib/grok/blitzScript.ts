@@ -23,6 +23,15 @@ const OUTLINE_CACHE_LIMIT = 20;
  * script attempt and revision stays anchored to the same outline. Falls back to a
  * deterministic packet grounded outline if the outline call fails or returns bad JSON.
  */
+/**
+ * Preseason pilot data is thinner, so keep only the strongest single Dev lookup there.
+ * Other modes keep 1 to 2 lookups.
+ */
+export function limitDevLookupsForMode(outline: BlitzShowOutline, packet: BlitzEpisodePacket): BlitzShowOutline {
+  if (packet.mode !== "preseason_pilot" || outline.devLookupMoments.length <= 1) return outline;
+  return { ...outline, devLookupMoments: outline.devLookupMoments.slice(0, 1) };
+}
+
 export async function getBlitzShowOutline(packet: BlitzEpisodePacket): Promise<BlitzShowOutline> {
   const key = JSON.stringify(packet);
   const cached = outlineCache.get(key);
@@ -30,9 +39,10 @@ export async function getBlitzShowOutline(packet: BlitzEpisodePacket): Promise<B
   const pending = (async (): Promise<BlitzShowOutline> => {
     try {
       const raw = await generateNarrative(buildBlitzOutlineUserPrompt(packet), buildBlitzOutlineSystemPrompt(packet), {
-        temperature: 0.6,
+        temperature: 0.4,
       });
-      return parseBlitzOutlineJson(raw) ?? buildFallbackBlitzOutline(packet);
+      const parsed = parseBlitzOutlineJson(raw);
+      return parsed ? limitDevLookupsForMode(parsed, packet) : buildFallbackBlitzOutline(packet);
     } catch {
       return buildFallbackBlitzOutline(packet);
     }
@@ -61,7 +71,7 @@ export async function generateBlitzEpisodeScript(
   const userPrompt = buildBlitzScriptUserPrompt(packet, priorFailures, previousScript, showOutline);
 
   const raw = await generateNarrative(userPrompt, systemPrompt, {
-    temperature: 0.8,
+    temperature: 0.9,
   });
 
   return parseBlitzScriptJson(raw);

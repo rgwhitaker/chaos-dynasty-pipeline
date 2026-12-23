@@ -321,7 +321,7 @@ export function buildFallbackBlitzScript(packet: BlitzEpisodePacket): BlitzScrip
         : "Vinny's opening board and receipts for " + packet.seasonYear + ".",
   ];
 
-  return appendDisclosureTurn({
+  const built = appendDisclosureTurn({
     title: "The Chaos Blitz Room: " + packet.weekLabel,
     summary:
       "Big Moe, Ice, Vinny Castellano, and Dev break down " +
@@ -330,4 +330,19 @@ export function buildFallbackBlitzScript(packet: BlitzEpisodePacket): BlitzScrip
     showNotes,
     turns,
   });
+
+  if (packet.mode !== "preseason_pilot" && packet.mode !== "preseason") return built;
+  const deElo = (text: string): string =>
+    text
+      .replace(/(\d[\d,]*) Elo\b/g, "$1 overall rating")
+      .replace(/\bElo table\b/g, "ratings table")
+      .replace(/\bElo\b/g, "team rating")
+      .replace(/\belo\b/g, "team rating");
+  return {
+    ...built,
+    title: deElo(built.title),
+    summary: deElo(built.summary),
+    showNotes: built.showNotes.map(deElo),
+    turns: built.turns.map((t) => ({ ...t, text: deElo(t.text) })),
+  };
 }
