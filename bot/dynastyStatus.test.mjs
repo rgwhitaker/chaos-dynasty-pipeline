@@ -50,7 +50,7 @@ function makeResponse(data = [makeMember()]) {
   };
 }
 
-function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), failure, advanceStore = {} } = {}) {
+function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), failure, advanceStore = {}, checkAllReadyAfterDeclaration = async () => {} } = {}) {
   const calls = [];
   class MockDynastyClient {
     constructor(options) {
@@ -72,6 +72,8 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
   const loadedModule = loadModule("./dynastyStatus.ts", {
     "cfb27-dynasty": { DynastyClient: MockDynastyClient },
     "@/bot/config": { getDynastyApiKey: () => apiKey },
+    "@/bot/dynastyMembers": loadModule("./dynastyMembers.ts", {}),
+    "@/bot/dynastyAdvanceNotifications": { checkAllReadyAfterDeclaration },
     "@/bot/logger": { logError: () => {} },
     "@/bot/store/dynastyAdvanceStore": { getDynastyAdvanceStore: () => advanceStore },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
@@ -102,6 +104,7 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
 function loadDynastyMembersUi(posterCalls = [], options = {}) {
   return loadModule("./ui/dynastyMembers.ts", {
     "discord.js": discord,
+    "@/bot/dynastyMembers": loadModule("./dynastyMembers.ts", {}),
     "@/bot/dynastyWeekSync": options.realWeekSync ?? {
       getApiPeriodKey: (response) =>
         `${response.league_id}:${response.period.season}:${response.period.id}`,
@@ -451,4 +454,74 @@ test("status dashboard counts 64-bit member user ID ready declarations as valid"
   });
   assert.equal(posterCalls[0].members[0].teamName, "Clemson");
   assert.equal(posterCalls[0].members[0].declaredReady, true);
+});
+
+test("clicking Declare ready triggers checkAllReadyAfterDeclaration without changing the ephemeral reply", async () => {
+  const checkCalls = [];
+  const replies = [];
+  const { module } = loadDynastyStatus({
+    advanceStore: { setDeclaration: async () => {} },
+    checkAllReadyAfterDeclaration: async (client) => {
+      checkCalls.push(client);
+    },
+  });
+  const fakeClient = { tag: "bot-client" };
+  const interaction = {
+    customId: "dynasty-ready:ready:123:2027:8",
+    user: { id: "discord-1" },
+    client: fakeClient,
+    deferReply: async () => {},
+    editReply: async (msg) => replies.push(msg),
+  };
+  const handled = await module.handleDynastyStatusButton(interaction);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(handled, true);
+  assert.equal(replies[0], "You declared ready in Discord. This does not change your in-game status.");
+  assert.equal(checkCalls.length, 1);
+  assert.equal(checkCalls[0], fakeClient);
+});
+
+test("a failing all-ready check after Declare ready does not change the button reply", async () => {
+  const replies = [];
+  const { module } = loadDynastyStatus({
+    advanceStore: { setDeclaration: async () => {} },
+    checkAllReadyAfterDeclaration: async () => {
+      throw new Error("check boom");
+    },
+  });
+  const interaction = {
+    customId: "dynasty-ready:ready:123:2027:8",
+    user: { id: "discord-1" },
+    client: {},
+    deferReply: async () => {},
+    editReply: async (msg) => replies.push(msg),
+  };
+  const handled = await module.handleDynastyStatusButton(interaction);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(handled, true);
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0], "You declared ready in Discord. This does not change your in-game status.");
+});
+
+test("a stale-period Declare ready click does not trigger the all-ready check", async () => {
+  const checkCalls = [];
+  const replies = [];
+  const { module } = loadDynastyStatus({
+    advanceStore: { setDeclaration: async () => {} },
+    checkAllReadyAfterDeclaration: async () => {
+      checkCalls.push(true);
+    },
+  });
+  const interaction = {
+    customId: "dynasty-ready:ready:123:2027:7",
+    user: { id: "discord-1" },
+    client: {},
+    deferReply: async () => {},
+    editReply: async (msg) => replies.push(msg),
+  };
+  const handled = await module.handleDynastyStatusButton(interaction);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(handled, true);
+  assert.equal(replies[0], "The week changed. Refresh the dashboard and try again.");
+  assert.equal(checkCalls.length, 0);
 });

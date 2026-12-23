@@ -25,6 +25,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
       return fetchCount === 1 ? firstSnapshot : Promise.resolve(snapshot);
     } },
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async (_client, value) => calls.push(["sync", value]) },
+    "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async (_client, value) => calls.push(["advance", value]) },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async (_client, value) => calls.push(["rosters", value]) },
     "@/bot/recruiting": { processRecruitingNews: async (_client, value) => calls.push(["recruiting", value]) },
@@ -81,6 +82,7 @@ test("announcement retries run independently of failed API polls and do not over
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { throw new Error("offline"); } },
     "@/bot/dynastyWeekSync": {},
+    "@/bot/dynastyAdvanceNotifications": {},
     "@/bot/dynastyEarlyAdvance": {},
     "@/bot/rosterAnalysis": {},
     "@/bot/recruiting": {},
@@ -131,6 +133,7 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
     "@/bot/statusDashboard": { updateStatusDashboard: async () => calls.push(["dashboard"]) },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => snapshot },
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
+    "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => calls.push(["advance"]) },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => calls.push(["rosters"]) },
     "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
@@ -184,6 +187,7 @@ test("recruiting news hook runs without blocking API poll completion", async () 
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { pollCount++; return { response: {} }; } },
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => {} },
+    "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
     "@/bot/recruiting": { processRecruitingNews: async () => { recruitingStarted = true; await blockedRecruiting; } },
@@ -233,6 +237,7 @@ test("newsletter hook runs non-blocking, is overlap-guarded, and logs errors wit
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { pollCount++; return { response: {} }; } },
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => {} },
+    "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
     "@/bot/recruiting": { processRecruitingNews: async () => {} },
@@ -284,4 +289,53 @@ test("newsletter hook runs non-blocking, is overlap-guarded, and logs errors wit
   poll();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(newsletterCalls, 2);
+});
+
+test("poll calls processDynastyAdvanceNotifications and logs errors without stopping dashboard updates", async () => {
+  const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const calls = [];
+  const snapshot = { response: {} };
+  const deps = {
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
+    "@/bot/logger": { logBot: () => {}, logError: (...args) => calls.push(["error", ...args]) },
+    "@/bot/memory": { pruneExpiredMemories: async () => {} },
+    "@/bot/statusDashboard": { updateStatusDashboard: async (_c, value) => calls.push(["dashboard", value]) },
+    "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => snapshot },
+    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
+    "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => calls.push(["early-advance"]) },
+    "@/bot/dynastyAdvanceNotifications": {
+      processDynastyAdvanceNotifications: async (_c, value) => {
+        calls.push(["notifications", value]);
+        throw new Error("notification boom");
+      },
+    },
+    "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
+    "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
+    "@/bot/recruiting": { processRecruitingNews: async () => {} },
+    "@/bot/elo": { syncEloRankings: async () => {} },
+    "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
+    "@/bot/time": { MS_PER_MINUTE: 60_000 },
+  };
+  const exports = {};
+  const ctx = {
+    console,
+    setInterval: () => ({ unref() {} }),
+    clearInterval: () => {},
+  };
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, ctx)(exports, (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  });
+  exports.startScheduler({});
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(calls.some((c) => c[0] === "notifications" && c[1] === snapshot));
+  assert.ok(calls.some((c) => c[0] === "error" && String(c[1]).includes("advance notifications")));
+  assert.ok(calls.some((c) => c[0] === "dashboard" && c[1] === snapshot));
+  // Ensure notifications ran before dashboard
+  const notifIndex = calls.findIndex((c) => c[0] === "notifications");
+  const dashIndex = calls.findIndex((c) => c[0] === "dashboard");
+  assert.ok(notifIndex < dashIndex);
 });

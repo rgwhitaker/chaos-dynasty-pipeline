@@ -5,7 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-function setup() {
+function setup({ getWeekName = (index) => `Week ${index}` } = {}) {
   let now = 1_800_000_000_000;
   class Clock extends Date {
     static now() { return now; }
@@ -49,7 +49,7 @@ function setup() {
     getAnnounceChannelId: () => "channel",
     getGuildId: () => "guild",
   };
-  const logger = { logError: (...args) => errors.push(args) };
+  const logger = { logBot: () => {}, logError: (...args) => errors.push(args) };
   const helper = load("./commissionerNotifications.ts", {
     "@/bot/config": config, "@/bot/logger": logger,
     "@/bot/store/dynastyAdvanceStore": { getDynastyAdvanceStore: () => advanceStore },
@@ -66,7 +66,7 @@ function setup() {
     "@/bot/commissionerNotifications": helper,
     "@/bot/store/weekAnnouncementStore": { getWeekAnnouncementStore: () => store },
     "@/bot/ui/weekDeadline": { formatDeadline: (deadline) => deadline ? "tomorrow" : undefined },
-    "@/lib/weekSchedule": { getWeekName: (index) => `Week ${index}` },
+    "@/lib/weekSchedule": { getWeekName },
   });
   return {
     store, client, sent, errors, members,
@@ -140,4 +140,56 @@ test("leases prevent duplicate claims and recover an abandoned third attempt", a
   await x.process();
   await assert.rejects(() => x.store.finish(third, true), /claim was lost/);
   assert.deepEqual(x.sent.map(([type]) => type), ["dm-a", "dm-b"]);
+});
+
+test("pending row with previousWeek === currentWeek (0 -> 0) is finished as success and sends nothing", async () => {
+  const x = setup({ getWeekName: (index) => (index === 0 ? "Preseason" : `Week ${index - 1}`) });
+  await x.store.enqueue({
+    dynastyId: "test",
+    periodKey: "123:2027:2",
+    previousWeek: 0,
+    currentWeek: 0,
+    deadline: "deadline",
+  });
+  await x.process();
+  await x.process();
+  assert.equal(x.sent.length, 0);
+  assert.equal(x.errors.length, 0);
+  // Claiming again yields nothing because it was marked sent
+  assert.equal(await x.store.claim("test", "check"), undefined);
+});
+
+test("escalating row with previousWeek === currentWeek sends no commissioner DM", async () => {
+  const x = setup({ getWeekName: (index) => (index === 0 ? "Preseason" : `Week ${index - 1}`) });
+  await x.store.enqueue({
+    dynastyId: "test",
+    periodKey: "123:2027:2",
+    previousWeek: 0,
+    currentWeek: 0,
+    deadline: "deadline",
+  });
+  // Simulate a pre-existing escalating row (3 failed attempts before deploy)
+  for (let i = 0; i < 3; i++) {
+    const claimed = await x.store.claim("test", `attempt-${i}`);
+    await x.store.finish(claimed, false);
+    x.advance(60_000);
+  }
+  await x.process();
+  assert.equal(x.sent.length, 0);
+  assert.equal(x.errors.length, 0);
+  assert.equal(await x.store.claim("test", "after"), undefined);
+});
+
+test("normal 0 -> 1 row still posts Preseason -> Week 0", async () => {
+  const x = setup({ getWeekName: (index) => (index === 0 ? "Preseason" : `Week ${index - 1}`) });
+  await x.store.enqueue({
+    dynastyId: "test",
+    periodKey: "123:2027:3",
+    previousWeek: 0,
+    currentWeek: 1,
+    deadline: "deadline",
+  });
+  await x.process();
+  assert.equal(x.sent.length, 1);
+  assert.match(x.sent[0][1].content, /Preseason → Week 0/);
 });
