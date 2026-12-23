@@ -1,8 +1,10 @@
 import { SlashCommandBuilder } from "discord.js";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
+import { getLeagueConfig } from "@/bot/config";
 import { logError } from "@/bot/logger";
 import { generateAndPostMatchups } from "@/bot/matchups";
+import { isCommissioner } from "@/bot/permissions";
 
 export const matchupsCommand: BotCommand = {
   data: new SlashCommandBuilder()
@@ -23,9 +25,17 @@ export const matchupsCommand: BotCommand = {
     ),
 
   async execute(interaction: ChatInputCommandInteraction) {
+    const force = interaction.options.getBoolean("force") ?? false;
+    if (force && !isCommissioner(interaction, getLeagueConfig())) {
+      await interaction.reply({
+        content: "Only commissioners can force repost matchup previews.",
+        ephemeral: true,
+      });
+      return;
+    }
+
     await interaction.deferReply({ ephemeral: true });
     const week = interaction.options.getInteger("week") ?? undefined;
-    const force = interaction.options.getBoolean("force") ?? false;
     try {
       const result = await generateAndPostMatchups(interaction.client, { week, force });
       await interaction.editReply({

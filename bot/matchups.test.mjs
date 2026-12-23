@@ -21,6 +21,7 @@ function setup(seasonText = "2033 Wk 1") {
   const posted = [];
   const checked = [];
   const saved = [];
+  const claims = new Set();
   const games = [
     { week: 1, displayed_week: " Week 0 ", played: false, home: { team_key: 10, team: "Home", user_id: 1 }, away: { team_key: 20, team: "Away", user_id: 2 } },
     { week: 8, displayed_week: "Week 7", played: false, home: { team_key: 30, team: "Later", user_id: 3 }, away: { team_key: 40, team: "Other", user_id: 4 } },
@@ -57,6 +58,13 @@ function setup(seasonText = "2033 Wk 1") {
     "@/bot/logger": { logBot: () => {}, logError: () => {}, logWarn: () => {} },
     "@/bot/store/matchupPreviewStore": { getMatchupPreviewStore: () => ({
       wasPosted: async (...args) => { checked.push(args); return false; },
+      claim: async (...args) => {
+        const key = args.join(":");
+        if (claims.has(key)) return false;
+        claims.add(key);
+        return "claim-token";
+      },
+      releaseClaim: async (...args) => { claims.delete(args.slice(0, -1).join(":")); },
       listForWeek: async () => [],
       markPosted: async (record) => saved.push(record),
     }) },
@@ -94,4 +102,14 @@ test("named periods resolve by label and periods with no games are skipped", asy
   assert.equal(result.total, 0);
   assert.equal(result.posted, 0);
   assert.equal(offseason.checked.length, 0);
+});
+
+test("overlapping preview runs claim each pairing before generating or posting", async () => {
+  const { matchups, posted } = setup();
+  const results = await Promise.all([
+    matchups.generateAndPostMatchups({}),
+    matchups.generateAndPostMatchups({}),
+  ]);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(results.map((result) => result.posted).sort(), [0, 1]);
 });

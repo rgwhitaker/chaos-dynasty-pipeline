@@ -28,11 +28,19 @@ export interface MatchupPreviewMetadata {
 
 export interface MatchupPreviewStore {
   wasPosted(season: number, week: number, homeTeamKey: number, awayTeamKey: number): Promise<boolean>;
+  claim(season: number, week: number, homeTeamKey: number, awayTeamKey: number): Promise<string | undefined>;
+  releaseClaim(season: number, week: number, homeTeamKey: number, awayTeamKey: number, token: string): Promise<void>;
   markPosted(metadata: MatchupPreviewMetadata): Promise<void>;
   listForWeek(season: number, week: number): Promise<MatchupPreviewMetadata[]>;
 }
 
 const TABLE = "matchup_previews";
+
+function createClaimToken(): string {
+  return typeof globalThis.crypto?.randomUUID === "function"
+    ? globalThis.crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 interface MatchupPreviewRow {
   dynasty_id: string;
@@ -65,6 +73,7 @@ function mapRow(row: MatchupPreviewRow): MatchupPreviewMetadata {
 export class InMemoryMatchupPreviewStore implements MatchupPreviewStore {
   constructor(private readonly dynastyId: string) {}
   private readonly records = new Map<string, MatchupPreviewMetadata>();
+  private readonly claims = new Map<string, string>();
 
   private key(season: number, week: number, homeTeamKey: number, awayTeamKey: number): string {
     return `${season}:${week}:${Math.min(homeTeamKey, awayTeamKey)}:${Math.max(homeTeamKey, awayTeamKey)}`;
@@ -72,6 +81,19 @@ export class InMemoryMatchupPreviewStore implements MatchupPreviewStore {
 
   async wasPosted(season: number, week: number, homeTeamKey: number, awayTeamKey: number) {
     return this.records.has(this.key(season, week, homeTeamKey, awayTeamKey));
+  }
+
+  async claim(season: number, week: number, homeTeamKey: number, awayTeamKey: number) {
+    const key = this.key(season, week, homeTeamKey, awayTeamKey);
+    if (this.claims.has(key)) return undefined;
+    const token = createClaimToken();
+    this.claims.set(key, token);
+    return token;
+  }
+
+  async releaseClaim(season: number, week: number, homeTeamKey: number, awayTeamKey: number, token: string) {
+    const key = this.key(season, week, homeTeamKey, awayTeamKey);
+    if (this.claims.get(key) === token) this.claims.delete(key);
   }
 
   async markPosted(metadata: MatchupPreviewMetadata) {
@@ -90,6 +112,11 @@ export class InMemoryMatchupPreviewStore implements MatchupPreviewStore {
 
 export class SupabaseMatchupPreviewStore implements MatchupPreviewStore {
   constructor(private readonly client: SupabaseClient, private readonly dynastyId: string) {}
+  private readonly claimTokens = new Map<string, string>();
+
+  private matchupId(season: number, week: number, homeTeamKey: number, awayTeamKey: number): string {
+    return `${this.dynastyId}:${season}:${week}:${Math.min(homeTeamKey, awayTeamKey)}:${Math.max(homeTeamKey, awayTeamKey)}`;
+  }
 
   async wasPosted(season: number, week: number, homeTeamKey: number, awayTeamKey: number) {
     const { data, error } = await this.client
@@ -105,9 +132,32 @@ export class SupabaseMatchupPreviewStore implements MatchupPreviewStore {
     return Boolean(data);
   }
 
+  async claim(season: number, week: number, homeTeamKey: number, awayTeamKey: number) {
+    const matchupId = this.matchupId(season, week, homeTeamKey, awayTeamKey);
+    const token = createClaimToken();
+    const { data, error } = await this.client.rpc("claim_matchup_preview", {
+      p_matchup_id: matchupId,
+      p_claim_token: token,
+    });
+    if (error) throw new Error(`Failed to claim matchup preview: ${error.message}`);
+    if (data !== true) return undefined;
+    this.claimTokens.set(matchupId, token);
+    return token;
+  }
+
+  async releaseClaim(season: number, week: number, homeTeamKey: number, awayTeamKey: number, token: string) {
+    const matchupId = this.matchupId(season, week, homeTeamKey, awayTeamKey);
+    const { error } = await this.client.rpc("release_matchup_preview_claim", {
+      p_matchup_id: matchupId,
+      p_claim_token: token,
+    });
+    if (error) throw new Error(`Failed to release matchup preview claim: ${error.message}`);
+    if (this.claimTokens.get(matchupId) === token) this.claimTokens.delete(matchupId);
+  }
+
   async markPosted(metadata: MatchupPreviewMetadata) {
     const row: MatchupPreviewRow & { id: string } = {
-      id: `${this.dynastyId}:${metadata.season}:${metadata.week}:${Math.min(metadata.homeTeamKey, metadata.awayTeamKey)}:${Math.max(metadata.homeTeamKey, metadata.awayTeamKey)}`,
+      id: this.matchupId(metadata.season, metadata.week, metadata.homeTeamKey, metadata.awayTeamKey),
       dynasty_id: this.dynastyId,
       season: metadata.season,
       week: metadata.week,

@@ -241,6 +241,8 @@ replaces API data with self-reported readiness.
 ### Weekly Matchup Previews
 
 `/matchups [week] [force]` posts one preview per upcoming user-vs-user game.
+Any member may request the normal preview; `force:true` reposts are limited to
+commissioners or members with Manage Server permission.
 The optional `week` is the displayed week number (for example, `0` for Week 0);
 when omitted, previews use the current Dynasty API period.
 The preview includes team records, polls, overall/offense/defense ratings,

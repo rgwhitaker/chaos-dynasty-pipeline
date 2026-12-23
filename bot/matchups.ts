@@ -8,7 +8,7 @@ import type {
   TeamGame,
 } from "cfb27-dynasty";
 import { fetchSendableTextChannel } from "@/bot/channels";
-import { areMatchupPreviewsEnabled, getLeagueConfig, getMatchupChannelId } from "@/bot/config";
+import { getLeagueConfig, getMatchupChannelId } from "@/bot/config";
 import { getDynastyApiClient, getDynastyMembersResponse } from "@/bot/dynastyStatus";
 import { getApiPeriodDisplayName } from "@/bot/dynastyWeekSync";
 import { logBot, logError, logWarn } from "@/bot/logger";
@@ -250,102 +250,117 @@ export async function generateAndPostMatchups(
       skipped++;
       continue;
     }
+    const claimToken = await store.claim(season, week, game.home.team_key, game.away.team_key);
+    if (!claimToken) {
+      skipped++;
+      continue;
+    }
 
-    const standingMap = new Map(standings.data.map((standing) => [standing.team_key, standing]));
-    const statMap = new Map(teamStats?.data.map((stat) => [stat.team_key, stat]) ?? []);
+    try {
+      const standingMap = new Map(standings.data.map((standing) => [standing.team_key, standing]));
+      const statMap = new Map(teamStats?.data.map((stat) => [stat.team_key, stat]) ?? []);
 
-    const [homeRoster, awayRoster, homeSchedule, awaySchedule] = await Promise.all([
-      api.listRosters({ season, team: game.home.team_key }).then((result) => result.data).catch(() => []),
-      api.listRosters({ season, team: game.away.team_key }).then((result) => result.data).catch(() => []),
-      api.getTeamSchedule(game.home.team_key, { season }).then((result) => result.data).catch(() => []),
-      api.getTeamSchedule(game.away.team_key, { season }).then((result) => result.data).catch(() => []),
-    ]);
+      const [homeRoster, awayRoster, homeSchedule, awaySchedule] = await Promise.all([
+        api.listRosters({ season, team: game.home.team_key }).then((result) => result.data).catch(() => []),
+        api.listRosters({ season, team: game.away.team_key }).then((result) => result.data).catch(() => []),
+        api.getTeamSchedule(game.home.team_key, { season }).then((result) => result.data).catch(() => []),
+        api.getTeamSchedule(game.away.team_key, { season }).then((result) => result.data).catch(() => []),
+      ]);
 
-    const home: MatchupTeam = {
-      standing: standingMap.get(game.home.team_key),
-      teamStats: statMap.get(game.home.team_key),
-      roster: homeRoster,
-      recent: homeSchedule.filter((item) => item.outcome).sort((a, b) => b.week - a.week).slice(0, 3),
-      scoreFor: standingMap.get(game.home.team_key)?.points_for ?? 0,
-      scoreAgainst: standingMap.get(game.home.team_key)?.points_against ?? 0,
-    };
-    const away: MatchupTeam = {
-      standing: standingMap.get(game.away.team_key),
-      teamStats: statMap.get(game.away.team_key),
-      roster: awayRoster,
-      recent: awaySchedule.filter((item) => item.outcome).sort((a, b) => b.week - a.week).slice(0, 3),
-      scoreFor: standingMap.get(game.away.team_key)?.points_for ?? 0,
-      scoreAgainst: standingMap.get(game.away.team_key)?.points_against ?? 0,
-    };
+      const home: MatchupTeam = {
+        standing: standingMap.get(game.home.team_key),
+        teamStats: statMap.get(game.home.team_key),
+        roster: homeRoster,
+        recent: homeSchedule.filter((item) => item.outcome).sort((a, b) => b.week - a.week).slice(0, 3),
+        scoreFor: standingMap.get(game.home.team_key)?.points_for ?? 0,
+        scoreAgainst: standingMap.get(game.home.team_key)?.points_against ?? 0,
+      };
+      const away: MatchupTeam = {
+        standing: standingMap.get(game.away.team_key),
+        teamStats: statMap.get(game.away.team_key),
+        roster: awayRoster,
+        recent: awaySchedule.filter((item) => item.outcome).sort((a, b) => b.week - a.week).slice(0, 3),
+        scoreFor: standingMap.get(game.away.team_key)?.points_for ?? 0,
+        scoreAgainst: standingMap.get(game.away.team_key)?.points_against ?? 0,
+      };
 
-    const projection = buildProjection(home, away);
-    let headToHead = await loadHeadToHead(api, season, game.home.team_key, game.away.team_key);
-    if (!headToHead) {
-      const stored = await store.listForWeek(season, week);
-      const storedRecord = stored.find((record) =>
-        (record.homeTeamKey === game.home.team_key && record.awayTeamKey === game.away.team_key) ||
-        (record.homeTeamKey === game.away.team_key && record.awayTeamKey === game.home.team_key)
-      );
-      if (storedRecord?.headToHead) {
-        headToHead = storedRecord.homeTeamKey === game.home.team_key
-          ? storedRecord.headToHead
-          : {
-              wins: storedRecord.headToHead.losses,
-              losses: storedRecord.headToHead.wins,
-              ties: storedRecord.headToHead.ties,
-            };
+      const projection = buildProjection(home, away);
+      let headToHead = await loadHeadToHead(api, season, game.home.team_key, game.away.team_key);
+      if (!headToHead) {
+        const stored = await store.listForWeek(season, week);
+        const storedRecord = stored.find((record) =>
+          (record.homeTeamKey === game.home.team_key && record.awayTeamKey === game.away.team_key) ||
+          (record.homeTeamKey === game.away.team_key && record.awayTeamKey === game.home.team_key)
+        );
+        if (storedRecord?.headToHead) {
+          headToHead = storedRecord.homeTeamKey === game.home.team_key
+            ? storedRecord.headToHead
+            : {
+                wins: storedRecord.headToHead.losses,
+                losses: storedRecord.headToHead.wins,
+                ties: storedRecord.headToHead.ties,
+              };
+        }
       }
-    }
-    const matchup: MatchupPreview = {
-      season,
-      week,
-      game,
-      home,
-      away,
-      homeTeamName: game.home.team,
-      awayTeamName: game.away.team,
-      homeWinProbability: projection.homeWinProbability,
-      projectedHomeScore: projection.projectedHomeScore,
-      projectedAwayScore: projection.projectedAwayScore,
-      headToHead,
-    };
-
-    const embed = buildEmbed(matchup);
-    let attachment: AttachmentBuilder | undefined;
-    try {
-      const image = await generateImage(buildPosterPrompt(matchup));
-      attachment = new AttachmentBuilder(image.buffer, {
-        name: `matchup-${season}-w${week}-${game.home.team_key}-vs-${game.away.team_key}.png`,
-      });
-    } catch (error) {
-      logError(`Grok Imagine poster failed for ${matchup.awayTeamName} @ ${matchup.homeTeamName}`, error);
-    }
-
-    try {
-      await (channel as TextChannel).send({
-        embeds: [embed],
-        ...(attachment ? { files: [attachment] } : {}),
-      });
-      await store.markPosted({
-        dynastyId: getLeagueConfig().dynastyId,
+      const matchup: MatchupPreview = {
         season,
         week,
-        homeTeamKey: game.home.team_key,
-        awayTeamKey: game.away.team_key,
-        homeTeam: game.home.team,
-        awayTeam: game.away.team,
-        projection: {
-          homeScore: projection.projectedHomeScore,
-          awayScore: projection.projectedAwayScore,
-          homeWinProbability: projection.homeWinProbability,
-        },
+        game,
+        home,
+        away,
+        homeTeamName: game.home.team,
+        awayTeamName: game.away.team,
+        homeWinProbability: projection.homeWinProbability,
+        projectedHomeScore: projection.projectedHomeScore,
+        projectedAwayScore: projection.projectedAwayScore,
         headToHead,
-        generatedAt: new Date().toISOString(),
-      });
-      posted++;
-      logBot(`Posted matchup preview: ${matchup.awayTeamName} @ ${matchup.homeTeamName}`);
+      };
+
+      const embed = buildEmbed(matchup);
+      let attachment: AttachmentBuilder | undefined;
+      try {
+        const image = await generateImage(buildPosterPrompt(matchup));
+        attachment = new AttachmentBuilder(image.buffer, {
+          name: `matchup-${season}-w${week}-${game.home.team_key}-vs-${game.away.team_key}.png`,
+        });
+      } catch (error) {
+        logError(`Grok Imagine poster failed for ${matchup.awayTeamName} @ ${matchup.homeTeamName}`, error);
+      }
+
+      try {
+        await (channel as TextChannel).send({
+          embeds: [embed],
+          ...(attachment ? { files: [attachment] } : {}),
+        });
+        await store.markPosted({
+          dynastyId: getLeagueConfig().dynastyId,
+          season,
+          week,
+          homeTeamKey: game.home.team_key,
+          awayTeamKey: game.away.team_key,
+          homeTeam: game.home.team,
+          awayTeam: game.away.team,
+          projection: {
+            homeScore: projection.projectedHomeScore,
+            awayScore: projection.projectedAwayScore,
+            homeWinProbability: projection.homeWinProbability,
+          },
+          headToHead,
+          generatedAt: new Date().toISOString(),
+        });
+        posted++;
+        logBot(`Posted matchup preview: ${matchup.awayTeamName} @ ${matchup.homeTeamName}`);
+      } catch (error) {
+        logError(`Failed to post matchup preview ${matchup.awayTeamName} @ ${matchup.homeTeamName}`, error);
+      }
     } catch (error) {
-      logError(`Failed to post matchup preview ${matchup.awayTeamName} @ ${matchup.homeTeamName}`, error);
+      logError(`Failed to build matchup preview for ${game.away.team} @ ${game.home.team}`, error);
+    } finally {
+      try {
+        await store.releaseClaim(season, week, game.home.team_key, game.away.team_key, claimToken);
+      } catch (error) {
+        logError(`Failed to release matchup preview claim for ${game.away.team} @ ${game.home.team}`, error);
+      }
     }
   }
 
