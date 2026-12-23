@@ -59,13 +59,13 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
   assert.equal(fetchCount, 1);
   release(snapshot);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard", "elo", "rosters", "error", "recruiting"]);
+  assert.deepEqual(calls.map(([name]) => name), ["sync", "elo", "error", "advance", "dashboard", "rosters", "recruiting"]);
   poll();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(fetchCount, 2);
   assert.deepEqual(calls.map(([name]) => name), [
-    "sync", "advance", "dashboard", "elo", "rosters", "error", "recruiting",
-    "sync", "advance", "dashboard", "elo", "rosters", "error", "recruiting",
+    "sync", "elo", "error", "advance", "dashboard", "rosters", "recruiting",
+    "sync", "elo", "error", "advance", "dashboard", "rosters", "recruiting",
   ]);
 });
 
@@ -179,7 +179,7 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
   releasePreview();
 });
 
-test("recruiting news hook runs without blocking API poll completion", async () => {
+test("recruiting news hook is awaited inside the poll so later phases and the podcast wait for it", async () => {
   const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -224,14 +224,20 @@ test("recruiting news hook runs without blocking API poll completion", async () 
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(recruitingStarted, true);
   assert.equal(pollCount, 1);
-  // Even while recruiting is still pending, the next poll is not blocked by apiStatusPollRunning
+  // While recruiting is still pending, the poll is still running, so an overlapping poll is skipped.
+  poll();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pollCount, 1);
+  releaseRecruiting();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  // Once recruiting finishes, the poll completes and the next poll runs normally.
   poll();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(pollCount, 2);
-  releaseRecruiting();
 });
 
-test("newsletter hook runs non-blocking, is overlap-guarded, and logs errors without breaking the poll", async () => {
+test("newsletter hook is awaited before the podcast, is overlap-guarded, and logs errors without breaking the poll", async () => {
   const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -287,10 +293,10 @@ test("newsletter hook runs non-blocking, is overlap-guarded, and logs errors wit
   assert.equal(pollCount, 1);
   assert.equal(newsletterCalls, 1);
 
-  // Second poll while newsletter is still running: poll succeeds, newsletter is overlap-guarded
+  // Second poll while newsletter is still running: the active poll holds the guard, newsletter is not re-entered
   poll();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(pollCount, 2);
+  assert.equal(pollCount, 1);
   assert.equal(newsletterCalls, 1);
 
   // Release first call which throws -> error is logged, guard resets
@@ -356,4 +362,111 @@ test("poll calls processDynastyAdvanceNotifications and logs errors without stop
   const notifIndex = calls.findIndex((c) => c[0] === "notifications");
   const dashIndex = calls.findIndex((c) => c[0] === "dashboard");
   assert.ok(notifIndex < dashIndex);
+});
+
+test("advance poll runs silent syncs, then advance card and persistent card, then league updates, then the podcast last", async () => {
+  const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const calls = [];
+  const snapshot = { response: {} };
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const deps = {
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => true },
+    "@/bot/logger": { logBot: () => {}, logError: (...args) => calls.push(["error", String(args[0])]) },
+    "@/bot/memory": { pruneExpiredMemories: async () => {} },
+    "@/bot/statusDashboard": { updateStatusDashboard: async () => calls.push(["dashboard"]) },
+    "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => snapshot },
+    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
+    "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => calls.push(["notifications"]) },
+    "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => calls.push(["early-advance"]) },
+    "@/bot/rosterAnalysis": { processRosterAnalysis: async () => { calls.push(["rosters"]); throw new Error("roster boom"); } },
+    "@/bot/recruiting": { processRecruitingNews: async () => calls.push(["recruiting"]) },
+    "@/bot/records": { processLeagueRecordBook: async () => { calls.push(["records"]); } },
+    "@/bot/blitzRoom": { processBlitzEpisodes: async () => { calls.push(["podcast"]); return { processed: 0 }; } },
+    "@/bot/blitzRoomXposts": { processBlitzXposts: async () => calls.push(["xposts"]) },
+    "@/bot/newsletter": { processScheduledNewsletter: async () => calls.push(["newsletter"]) },
+    "@/bot/elo": { syncEloRankings: async () => calls.push(["elo"]) },
+    "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => calls.push(["announce"]) },
+    "@/bot/matchups": { generateAndPostMatchups: async () => { calls.push(["matchups"]); return { posted: 0 }; } },
+    "@/bot/time": { MS_PER_MINUTE: 60_000 },
+  };
+  const exports = {};
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
+    console,
+    setInterval: () => ({ unref() {} }),
+    clearInterval: () => {},
+  })(exports, (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  });
+  exports.startScheduler({});
+  for (let i = 0; i < 20; i++) await tick();
+  const order = calls.map(([name]) => name).filter((name) => name !== "error");
+  const firstPoll = order.slice(order.indexOf("sync"));
+  assert.deepEqual(firstPoll, [
+    // Phase 1: silent syncs
+    "sync", "elo", "early-advance", "notifications",
+    // Phase 2: advance card and persistent card
+    "announce", "dashboard",
+    // Phase 3: secondary league updates (roster failure does not block the rest)
+    "records", "rosters", "matchups", "recruiting", "newsletter", "xposts",
+    // Phase 4: podcast last
+    "podcast",
+  ]);
+  // The 5 second announcement retry never starts the podcast on its own.
+  assert.equal(order.filter((name) => name === "podcast").length, 1);
+  assert.ok(calls.some(([name, label]) => name === "error" && /roster analysis/.test(label)));
+});
+
+test("5 second announcement retries never run the podcast worker while Dynasty API polling is enabled", async () => {
+  const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const callbacks = [];
+  let podcastCalls = 0;
+  let releasePoll;
+  const blockedPoll = new Promise((resolve) => { releasePoll = resolve; });
+  const deps = {
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
+    "@/bot/logger": { logBot: () => {}, logError: () => {} },
+    "@/bot/memory": { pruneExpiredMemories: async () => {} },
+    "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
+    "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { await blockedPoll; return { response: {} }; } },
+    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => {} },
+    "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
+    "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
+    "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
+    "@/bot/recruiting": { processRecruitingNews: async () => {} },
+    "@/bot/records": { processLeagueRecordBook: async () => ({}) },
+    "@/bot/blitzRoom": { processBlitzEpisodes: async () => { podcastCalls++; return { processed: 0 }; } },
+    "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
+    "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
+    "@/bot/elo": { syncEloRankings: async () => {} },
+    "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
+    "@/bot/time": { MS_PER_MINUTE: 60_000 },
+  };
+  const exports = {};
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
+    console,
+    setInterval: (callback, interval) => {
+      callbacks.push({ callback, interval });
+      return { unref() {} };
+    },
+  })(exports, (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  });
+  exports.startScheduler({});
+  const retry = callbacks.find((timer) => timer.interval === 5_000).callback;
+  for (let i = 0; i < 3; i++) {
+    retry();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(podcastCalls, 0);
+  releasePoll();
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(podcastCalls, 1);
 });
