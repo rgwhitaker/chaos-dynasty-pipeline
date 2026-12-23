@@ -1,6 +1,6 @@
 import { ANTI_SLOP_PHRASES, formatCharacterBibleForPrompt } from "./characterBible";
 import { AI_DISCLOSURE_TEXT } from "./disclosure";
-import type { BlitzEpisodePacket, BlitzMode, BlitzScript, QualityGateFailure } from "./types";
+import type { BlitzEpisodePacket, BlitzMode, BlitzScript, BlitzSpeaker, QualityGateFailure } from "./types";
 
 export interface ModeBudget {
   minTurns: number;
@@ -55,6 +55,9 @@ export const MAX_SPOKEN_CHARS = 4_200;
 
 export const BANTER_STRUCTURE_RULE =
   "Banter structure: never use a rigid round robin turn order. Do not cycle moe, ice, vinny, dev in a fixed loop, and do not give every host an identical turn cadence. Instead write real two host rapid back and forth exchanges, for example moe, then vinny, then moe again, then ice jumps in. Hosts push back on each other directly and by name, for example Ice answering Moe by name. Sprinkle punchy 2 to 6 word cut ins and pile ons, such as 'Hold on, stop right there.', 'No chance, Moe.', or 'Wait, what?', so the desk sounds like a lively sports talk show where hosts cut each other off.";
+
+export const HOST_WORD_SHARE_RULE =
+  "Host word share: no single host may exceed 40 percent of total spoken words (the gate rejects any host over 45 percent). Target roughly Moe 30 to 35 percent, Ice 22 to 25 percent, Vinny 22 to 25 percent, and Dev 18 to 22 percent. Ice, Vinny, and Dev must each get real 2 sentence takes of their own, not just Moe doing long takes while the other three only give short reactions.";
 
 export const MIN_SHOW_NOTES = 3;
 export const MAX_SHOW_NOTES = 5;
@@ -186,6 +189,7 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
     "14. Write natural banter: hosts interrupt, react, and push back. Avoid polite turn-taking monologues.",
     "15. Follow the segment plan below turn for turn so the episode lands in its word target, and always return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
     "16. " + BANTER_STRUCTURE_RULE,
+    "17. " + HOST_WORD_SHARE_RULE,
     "",
     "[SEGMENT PLAN]",
     ...formatSegmentPlan(packet.mode),
@@ -290,6 +294,86 @@ function previousDraftJsonLines(previousScript: BlitzScript): string[] {
   ];
 }
 
+const SPEAKERS_IN_ORDER: readonly BlitzSpeaker[] = ["moe", "ice", "vinny", "dev"];
+const SPEAKER_LABELS: Readonly<Record<BlitzSpeaker, string>> = Object.freeze({ moe: "Moe", ice: "Ice", vinny: "Vinny", dev: "Dev" });
+
+export interface HostWordShare {
+  speaker: BlitzSpeaker;
+  words: number;
+  percent: number;
+}
+
+/** Per host spoken words and rounded percentages, excluding the disclosure turn like Stage A. */
+export function measureHostWordShares(script: BlitzScript): HostWordShare[] {
+  const words: Record<BlitzSpeaker, number> = { moe: 0, ice: 0, vinny: 0, dev: 0 };
+  let total = 0;
+  for (const turn of script.turns) {
+    if (isDisclosureTurn(turn)) continue;
+    const w = countSpokenWords(turn.text);
+    words[turn.speaker] += w;
+    total += w;
+  }
+  return SPEAKERS_IN_ORDER.map((speaker) => ({
+    speaker,
+    words: words[speaker],
+    percent: total > 0 ? Math.round((words[speaker] / total) * 100) : 0,
+  }));
+}
+
+function buildWordShareRebalanceLines(
+  packet: BlitzEpisodePacket,
+  previousScript: BlitzScript,
+): string[] {
+  const target = MODE_WRITING_TARGETS[packet.mode];
+  const shares = measureHostWordShares(previousScript);
+  const total = shares.reduce((sum, x) => sum + x.words, 0);
+  const overCap = shares.filter((x) => total > 0 && x.words / total > 0.45);
+  const lines = [
+    "",
+    "WORD SHARE REBALANCE: a host exceeded the speaker word cap.",
+    "Previous draft per host spoken words (disclosure turn excluded): " +
+      shares.map((x) => SPEAKER_LABELS[x.speaker] + " " + x.words + " words (" + x.percent + "%)").join(", ") +
+      ". Total " + total + " spoken words.",
+    HOST_WORD_SHARE_RULE,
+  ];
+  if (overCap.length === 0) {
+    lines.push("Rebalance so no host exceeds 40 percent of spoken words.");
+    return lines;
+  }
+  const overNames = overCap.map((x) => SPEAKER_LABELS[x.speaker]);
+  const quietest = shares
+    .filter((x) => !overCap.includes(x))
+    .slice()
+    .sort((a, b) => a.words - b.words)
+    .slice(0, 2);
+  const quietNames = quietest.map((x) => SPEAKER_LABELS[x.speaker]);
+  const excess = overCap.reduce((sum, x) => sum + Math.max(0, x.words - Math.round(total * 0.35)), 0);
+  const shift = Math.max(30, Math.min(80, excess));
+  const perHost = Math.round(shift / Math.max(1, quietest.length));
+  const projected = total;
+  lines.push(
+    "Over the cap: " + overNames.join(" and ") + ". Two quietest hosts: " + quietNames.join(" and ") + ".",
+    "Rebalance: trim or reassign about " + shift + " words from " + overNames.join(" and ") + ", shortening " + overNames.join(" and ") + "'s longest takes, and give about " + perHost + " words each to " + quietNames.join(" and ") + " as real 2 sentence takes of 20 to 30 words that push back by name. Prefer handing existing points to " + quietNames.join(" and ") + " over deleting them.",
+  );
+  if (projected < target.targetMinWords && total >= MODE_BUDGETS[packet.mode].minWords) {
+    lines.push(
+      "The previous draft total of " + total + " words passes the gate minimum but is below the " + target.targetMinWords + " to " + target.targetMaxWords + " word target. Shift words from " + overNames.join(" and ") + " to " + quietNames.join(" and ") + " and add about " + (target.targetMinWords - projected) + " more words as new takes from " + quietNames.join(" and ") + ", so total spoken words land inside " + target.targetMinWords + " to " + target.targetMaxWords + " (inside the wider " + MODE_BUDGETS[packet.mode].minWords + " to " + MODE_BUDGETS[packet.mode].maxWords + " gate window).",
+    );
+  } else if (projected < target.targetMinWords) {
+    lines.push(
+      "The previous draft total of " + total + " words is below the " + target.targetMinWords + " to " + target.targetMaxWords + " word target, so also add about " + (target.targetMinWords - projected) + " more words, mostly as new takes from " + quietNames.join(" and ") + ", so total spoken words land inside " + target.targetMinWords + " to " + target.targetMaxWords + ".",
+    );
+  } else if (projected > target.targetMaxWords) {
+    lines.push(
+      "The previous draft total of " + total + " words is above the " + target.targetMinWords + " to " + target.targetMaxWords + " word target, so trim about " + (projected - target.targetMaxWords) + " extra words from " + overNames.join(" and ") + " so total spoken words land inside " + target.targetMinWords + " to " + target.targetMaxWords + ".",
+    );
+  } else {
+    lines.push("Total spoken words are inside the " + target.targetMinWords + " to " + target.targetMaxWords + " word target. Keep the total inside " + target.targetMinWords + " to " + target.targetMaxWords + ".");
+  }
+  lines.push("After rebalancing, no host may exceed 40 percent of spoken words, and every host keeps at least the minimum turns.");
+  return lines;
+}
+
 function buildRevisionGuidance(
   packet: BlitzEpisodePacket,
   priorFailures: readonly QualityGateFailure[],
@@ -328,6 +412,9 @@ function buildRevisionGuidance(
     );
     return lines;
   }
+  if (previousScript && priorFailures.some((f) => f.code === "speaker_word_cap")) {
+    lines.push(...buildWordShareRebalanceLines(packet, previousScript));
+  }
   if (banterFailures.length > 0) {
     lines.push(
       "",
@@ -365,7 +452,8 @@ function buildRevisionGuidance(
           "Average turn length in the previous draft: " + avgActual + " words per turn. Target mix: main takes of 2 full conversational sentences (20 to 30 words) interspersed with snappy 5 to 10 word reactions and pile ons, averaging about 13 to 16 words per turn across 28 to 36 turns.",
         );
         lines.push(
-          "Expand, do not trim: about " + toTarget + " more spoken words are needed. Keep every good line and the snappy reactions, but grow the main host takes into 2 full conversational sentences of 20 to 30 words each, grounded only in packet facts, and add new take and reaction exchanges between moe, ice, vinny, and dev until the script has 28 to 36 turns. Have moe fire a hot take, ice answer with a packet number, vinny put a price on it, and dev pull a receipt. Do not fill the gap with more ultra short turns of about 7 words, and never pad with monologues.",
+          "Expand, do not trim: about " + toTarget + " more spoken words are needed. Keep every good line and the snappy reactions, but grow the main host takes into 2 full conversational sentences of 20 to 30 words each, grounded only in packet facts, and add new take and reaction exchanges between moe, ice, vinny, and dev until the script has 28 to 36 turns. Have moe fire a hot take, ice answer with a packet number, vinny put a price on it, and dev pull a receipt. Do not fill the gap with more ultra short turns of about 7 words, and never pad with monologues." +
+          (priorFailures.some((f) => f.code === "speaker_word_cap") ? " Put the added words into the quietest hosts' takes, not the host that is over the word cap." : ""),
         );
       } else if (turnsToAdd <= room) {
         lines.push(
