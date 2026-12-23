@@ -35,6 +35,8 @@ export interface DynastyStatusPosterInput {
   firstSeenAt: string;
   lastSeenAt: string;
   deadline?: string;
+  deadlinePaused?: boolean;
+  deadlineByCommissioner?: boolean;
   members: DynastyStatusPosterMember[];
 }
 
@@ -228,7 +230,15 @@ export async function renderDynastyStatusPoster(
       },
     ),
     `<rect x="20" y="76" width="960" height="40" rx="10" fill="#392f1c" stroke="#ad8c42"/>`,
-    svgText(`Advance deadline: ${input.deadline ? formatEasternTime(input.deadline) : "unavailable"}`, 34, 104, {
+    svgText(
+      input.deadlinePaused
+        ? "Advance deadline: PAUSED: clock held by commissioner"
+        : input.deadline
+          ? `Advance deadline: ${formatEasternTime(input.deadline)}${input.deadlineByCommissioner ? " (set by commissioner)" : ""}`
+          : "Advance deadline: unavailable",
+      34,
+      104,
+      {
       size: 27,
       color: "#f6d37b",
       weight: 700,

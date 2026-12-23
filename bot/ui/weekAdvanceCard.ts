@@ -82,6 +82,8 @@ export interface WeekAdvanceCardInput {
   previousWeek: number;
   currentWeek: number;
   deadline?: string;
+  /** True when the commissioner has paused the advance clock. */
+  deadlinePaused?: boolean;
   pulseTiles: WeekAdvancePulseTile[];
   bodyMode: "matchups" | "programs";
   matchups?: WeekAdvanceMatchupRow[];
@@ -662,9 +664,14 @@ export function buildWeekAdvanceCardSvg(
   const DY = 172;
   const DW = 546; // right edge 590 (14px clear of League Pulse at x=604)
   const DH = 100;
-  const formattedDeadline = formatEasternDeadline(input.deadline);
-  const deadlineCaption = getDeadlineCaption(input.currentWeek, Boolean(formattedDeadline));
-  const deadlineValue = formattedDeadline ?? "Not set";
+  const isPaused = Boolean(input.deadlinePaused);
+  const formattedDeadline = isPaused ? undefined : formatEasternDeadline(input.deadline);
+  const deadlineCaption = isPaused
+    ? "DEADLINE PAUSED"
+    : getDeadlineCaption(input.currentWeek, Boolean(formattedDeadline));
+  const deadlineValue = isPaused
+    ? "Clock held by commissioner"
+    : (formattedDeadline ?? "Not set");
   s.push(
     `<rect x="${DX}" y="${DY}" width="${DW}" height="${DH}" rx="16" fill="${COLORS.goldBg}" stroke="${COLORS.goldStroke}" stroke-width="2"/>`,
   );
@@ -680,7 +687,7 @@ export function buildWeekAdvanceCardSvg(
   let deadlineSize = 40;
   const deadlineMaxTextW = DW - 24 - 36; // >= 36px right padding
   while (
-    deadlineSize > 26 &&
+    deadlineSize > 24 &&
     measureCardText(deadlineValue, { size: deadlineSize, weight: 900 }) > deadlineMaxTextW
   ) {
     deadlineSize -= 0.5;
@@ -693,7 +700,7 @@ export function buildWeekAdvanceCardSvg(
       {
         size: deadlineSize,
         weight: 900,
-        color: formattedDeadline ? COLORS.gold : COLORS.muted,
+        color: isPaused || formattedDeadline ? COLORS.gold : COLORS.muted,
         maxWidth: deadlineMaxTextW,
       },
       renderedTexts,

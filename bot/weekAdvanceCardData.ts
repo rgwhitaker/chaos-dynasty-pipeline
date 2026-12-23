@@ -38,7 +38,9 @@ import {
   type WeekAdvanceProgramRow,
   type WeekAdvancePulseTile,
 } from "@/bot/ui/weekAdvanceCard";
+import { getReadyStore } from "@/bot/store/readyStore";
 import type { WeeklyRecruitingHighlights } from "@/lib/recruiting/news";
+import type { WeekState } from "@/lib/types";
 import {
   findWeekIndexByName,
   getWeekByIndex,
@@ -63,6 +65,7 @@ export interface WeekAdvanceCardDataDeps {
   getEloRankings?: (leagueId?: number) => Promise<EloRankings | undefined>;
   getRecruitingHighlights?: () => Promise<WeeklyRecruitingHighlights | undefined>;
   getLatestPublishedEdition?: (leagueId: number) => Promise<NewsletterEdition | undefined>;
+  getWeekState?: () => Promise<WeekState | undefined>;
 }
 
 const PULSE_TILE_WIDTH = 552;
@@ -909,11 +912,34 @@ export async function buildWeekAdvanceCardInput(
     });
   }
 
+  let effectiveWeek = announcement.currentWeek;
+  let effectiveDeadline = announcement.deadline;
+  let deadlinePaused = false;
+  try {
+    const weekState = deps.getWeekState
+      ? await deps.getWeekState()
+      : await getReadyStore().getWeekState();
+    if (weekState && weekState.apiPeriodKey === announcement.periodKey && weekState.overrideActive) {
+      if (weekState.overrideWeekSet) {
+        effectiveWeek = weekState.weekNumber;
+      }
+      if (weekState.overridePaused) {
+        deadlinePaused = true;
+        effectiveDeadline = undefined;
+      } else if (weekState.overrideDeadlineSet && weekState.deadline) {
+        effectiveDeadline = weekState.deadline;
+      }
+    }
+  } catch {
+    // Non-fatal: fall back to announcement payload.
+  }
+
   return {
     dynastyName: league?.data?.name?.trim() || undefined,
     previousWeek: announcement.previousWeek,
-    currentWeek: announcement.currentWeek,
-    deadline: announcement.deadline,
+    currentWeek: effectiveWeek,
+    deadline: effectiveDeadline,
+    deadlinePaused,
     pulseTiles,
     bodyMode,
     matchups,

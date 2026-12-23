@@ -13,6 +13,7 @@ import {
   listActiveHumanCoaches,
 } from "@/bot/dynastyMembers";
 import { getApiPeriodKey, getWeekIndexFromApiPeriod } from "@/bot/dynastyWeekSync";
+import { resolveEffectiveDeadline } from "@/bot/effectiveDeadline";
 import { logError, logWarn } from "@/bot/logger";
 import { getReadyStore } from "@/bot/store/readyStore";
 import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
@@ -21,6 +22,7 @@ import {
   renderDynastyStatusPoster,
   type DynastyStatusPosterMember,
 } from "@/bot/ui/dynastyStatusPoster";
+import { getWeekName } from "@/lib/weekSchedule";
 
 export const DYNASTY_STATUS_PAGE_SIZE = 12;
 const BUTTON_PREFIX = "dynasty-status";
@@ -75,16 +77,36 @@ export async function buildDynastyMembersMessage(
   const start = page * DYNASTY_STATUS_PAGE_SIZE;
   const members = sortedMembers.slice(start, start + DYNASTY_STATUS_PAGE_SIZE);
   let deadline: string | undefined;
-  let calendarMatches = false;
+  let deadlinePaused = false;
+  let deadlineByCommissioner = false;
+  let effectivePeriodDisplayName = snapshot.periodDisplayName;
   try {
     const weekState = await getReadyStore().getWeekState();
     const weekNumber = getWeekIndexFromApiPeriod(response.period);
-    if (weekNumber !== undefined &&
-        weekState.weekNumber === weekNumber &&
-        weekState.apiPeriodKey === getApiPeriodKey(response)) {
-      calendarMatches = true;
-      if (weekState.deadline && Number.isFinite(Date.parse(weekState.deadline))) {
-        deadline = weekState.deadline;
+    const matchesPeriod = weekState.apiPeriodKey === periodKey;
+    const weekOverridden = Boolean(weekState.overrideActive && weekState.overrideWeekSet);
+    const matchesWeek = (weekNumber !== undefined && weekState.weekNumber === weekNumber) || weekOverridden;
+    if (matchesPeriod && matchesWeek) {
+      if (weekOverridden) {
+        effectivePeriodDisplayName = getWeekName(weekState.weekNumber);
+      }
+      const earlyAnnounced =
+        !weekState.overridePaused &&
+        !weekState.overrideDeadlineSet &&
+        (await advanceStore.notificationSent(response.league_id, periodKey, "announcement"));
+      const earlyDeadline = earlyAnnounced
+        ? await advanceStore.getDeadline(response.league_id, periodKey)
+        : undefined;
+      const effective = resolveEffectiveDeadline({
+        week: weekState,
+        earlyDeadline,
+        earlyAnnounced,
+      });
+      if (effective.kind === "paused") {
+        deadlinePaused = true;
+      } else if (effective.kind === "deadline") {
+        deadline = effective.iso;
+        deadlineByCommissioner = effective.source === "commissioner";
       } else {
         logWarn("The synchronized Dynasty calendar has no valid advance deadline.");
       }
@@ -94,26 +116,25 @@ export async function buildDynastyMembersMessage(
   } catch (error) {
     logError("Failed to load the Dynasty advance deadline", error);
   }
-  if (calendarMatches && await advanceStore.notificationSent(response.league_id, periodKey, "announcement")) {
-    deadline = await advanceStore.getDeadline(response.league_id, periodKey);
-  }
   const displayNameByMember = buildCoachDisplayNameMap(snapshot.links);
   const displayNameByTeam = buildCoachDisplayNameByTeamKey(snapshot.links);
   const poster = await renderDynastyStatusPoster({
     leagueId: response.league_id,
-    periodDisplayName: snapshot.periodDisplayName,
+    periodDisplayName: effectivePeriodDisplayName,
     season: response.period.season,
     dataVersion: response.data_version,
     pulledAt: snapshot.pulledAt,
     firstSeenAt: response.period.first_seen_at,
     lastSeenAt: response.period.last_seen_at,
     deadline,
+    deadlinePaused,
+    deadlineByCommissioner,
     members: members.map((member) =>
       toPosterMember(member, validDeclarations.has(member.user_id), displayNameByMember, displayNameByTeam),
     ),
   });
   const altText =
-    `Dynasty member status, ${snapshot.periodDisplayName}, ${members.length} members. ` +
+    `Dynasty member status, ${effectivePeriodDisplayName}, ${members.length} members. ` +
     `API snapshot fetched ${snapshot.pulledAt}.`;
   const attachment = new AttachmentBuilder(poster, {
     name: POSTER_FILE_NAME,
