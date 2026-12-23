@@ -78,6 +78,17 @@ function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo
       getGuildId: () => "guild",
       getLeagueConfig: () => ({ leagueRoleId: "league-role", commissionerRoleId: "commissioner-role" }),
     },
+    "@/bot/dynastyMembers": (() => {
+      const mSource = readFileSync(new URL("./dynastyMembers.ts", import.meta.url), "utf8");
+      const mCompiled = ts.transpileModule(mSource, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText;
+      const mExports = {};
+      vm.runInNewContext(`(function(exports, require) {${mCompiled}\n})`, { console })(mExports, () => {
+        throw new Error("Unexpected dependency in dynastyMembers");
+      });
+      return mExports;
+    })(),
     "@/bot/dynastyStatus": { getDynastyApiClient: () => api },
     "@/bot/dynastyWeekSync": { getApiPeriodKey: () => "123:2033:8" },
     "@/bot/logger": { logError: () => {}, logWarn: () => {} },
