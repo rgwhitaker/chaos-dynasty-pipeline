@@ -2,6 +2,8 @@ import { SlashCommandBuilder } from "discord.js";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
 import { getLeagueConfig, isOnedriveConfigured } from "@/bot/config";
+import { userErrorMessage } from "@/bot/errors";
+import { logError } from "@/bot/logger";
 import { syncOnedrive } from "@/bot/onedrive/monitor";
 import { isCommissioner } from "@/bot/permissions";
 import type { OnedriveSyncResult } from "@/bot/onedrive/monitor";
@@ -50,11 +52,11 @@ export const syncOnedriveCommand: BotCommand = {
       const result: OnedriveSyncResult = await syncOnedrive({ full });
       await interaction.editReply({ content: formatSyncResult(result) });
     } catch (error) {
-      console.error("[sync-onedrive] Failed to sync OneDrive", error);
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : "Sorry, I couldn't sync OneDrive right now. Please try again shortly.";
+      logError("[sync-onedrive] Failed to sync OneDrive", error);
+      const message = userErrorMessage(
+        error,
+        "Sorry, I couldn't sync OneDrive right now. Please try again shortly.",
+      );
       await interaction.editReply({ content: `⚠️ ${message}` });
     }
   },

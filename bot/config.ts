@@ -257,6 +257,19 @@ export function isOnedriveMonitorEnabled(): boolean {
  * after processing new screenshots. Falls back to `STATUS_CHANNEL_ID`; when
  * neither is set, processing is silent (still logged).
  */
+/**
+ * Optional Discord channel id where automated recruiting news and highlights
+ * are posted. Falls back to `ROSTER_ANALYSIS_CHANNEL_ID`, then `STATUS_CHANNEL_ID`.
+ * When none is set, automated posts are disabled (buttons and @mentions still work).
+ */
+export function getRecruitingNewsChannelId(): string | undefined {
+  return (
+    process.env.RECRUITING_NEWS_CHANNEL_ID?.trim() ||
+    getRosterAnalysisChannelId() ||
+    getStatusChannelId()
+  );
+}
+
 export function getOnedriveNotifyChannelId(): string | undefined {
   return process.env.ONEDRIVE_NOTIFY_CHANNEL_ID?.trim() || getStatusChannelId();
 }
