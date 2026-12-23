@@ -295,6 +295,8 @@ export async function buildLivePacketForEpisode(
     );
   }
 
+  const playerData = await loadBlitzPlayerData();
+
   return buildBlitzEpisodePacket({
     seasonYear: episode.seasonYear,
     weekIndex: episode.weekIndex,
@@ -322,7 +324,36 @@ export async function buildLivePacketForEpisode(
     seasonPicksForRecord: seasonPicks,
     recruitingFacts,
     memory,
+    playerRosters: playerData.rosters,
+    playerStats: playerData.stats,
   });
+}
+
+/**
+ * Load roster ratings and season player stats from the Dynasty API.
+ * The API returns 404 before a dynasty or period syncs, so any failure yields
+ * empty lists and the packet simply omits player insights.
+ */
+export async function loadBlitzPlayerData(): Promise<{
+  rosters: Array<{ player_key: number; team_key: number; name: string; position: string; overall: number; ratings?: Record<string, number> | null }>;
+  stats: Array<{ player_key: number; team_key: number; name: string; position: string; overall: number; stats?: Record<string, number> | null }>;
+}> {
+  const api = getDynastyApiClient();
+  const safe = async <T>(label: string, fn: () => Promise<{ data?: T[] | null }>): Promise<T[]> => {
+    try {
+      const res = await fn();
+      return res?.data ?? [];
+    } catch (error) {
+      logWarn("Blitz Room player data unavailable (" + label + "); continuing without it");
+      void error;
+      return [];
+    }
+  };
+  const [rosters, stats] = await Promise.all([
+    safe("rosters", () => api.listRosters()),
+    safe("player stats", () => api.listPlayerStats()),
+  ]);
+  return { rosters, stats };
 }
 
 export interface ProcessEpisodeDeps {

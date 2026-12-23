@@ -92,7 +92,7 @@ export const CHARACTER_BIBLE: Readonly<Record<BlitzSpeaker, HostCharacterBible>>
     }),
     recurringMannerisms: Object.freeze([
       "Receipts.",
-      "Signature schtick: casually, totally deadpan, name drops a celebrity, famous coach, or public figure in passing while giving a betting or futures angle, for example mentioning he was grabbing dinner, texting, or golfing with them, acting like it is no big deal. Always playful, benign, and obviously comedic. Never attributes fake quotes, endorsements, or anything defamatory to real people.",
+      "Signature schtick: in every single episode, tells one wild, off the wall, weirdly specific, totally deadpan celebrity anecdote tied to his football point while giving a betting or futures angle, for example a team reminding him of bumping into a famous actor at the dog park, both walking the same breed of dog, or running into a celebrity at a car wash, airport gate, or grocery aisle. Never a flat lazy one liner like 'I was on the phone with X last week' or 'I had dinner with X'. Always playful, benign, and obviously comedic. Never attributes fake quotes, endorsements, or anything defamatory to real people.",
       "the Lock of the Week",
       "the line never lies",
       "grades himself honestly but with spin",
