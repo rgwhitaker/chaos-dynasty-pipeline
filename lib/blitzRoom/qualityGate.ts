@@ -5,6 +5,7 @@ import {
 import { AI_DISCLOSURE_TEXT, hasValidDisclosureTurn } from "./disclosure";
 import { ESTIMATE_SEGMENT_GAP_MS, ESTIMATE_STANDARD_GAP_MS, MODE_BUDGETS } from "./scriptPrompt";
 import { countWords, validateBlitzScript } from "./scriptValidate";
+
 import {
   MAX_SPEECH_TAGS_PER_EPISODE,
   countAllowedSpeechTags,
@@ -20,6 +21,18 @@ import type {
   BlitzScript,
   QualityGateFailure,
 } from "./types";
+
+const ROBOTIC_LABEL_PHRASES = new Set([
+  "bold take",
+  "hot take",
+  "sleeper value",
+  "favorite i trust",
+  "preseason pilot",
+  "relative to",
+  "interesting spot",
+  "receipts coming later",
+  "clean 96 across the board",
+]);
 
 export interface DeterministicGateResult {
   passed: boolean;
@@ -170,6 +183,18 @@ export function runDeterministicQualityGate(
       stage: "stage_a",
       detail: "Episode uses " + allowedTagCount + " speech tags; use at most " + MAX_SPEECH_TAGS_PER_EPISODE + ", only where genuinely funny.",
     });
+  }
+
+  // Robotic prompt labels must never appear in the title, summary, or show notes either.
+  for (const [label, text] of [["title", script.title], ["summary", script.summary], ...script.showNotes.map((n, i) => ["show note " + (i + 1), n])] as Array<[string, string]>) {
+    const slop = findAntiSlopMatch(text);
+    if (slop && ROBOTIC_LABEL_PHRASES.has(slop)) {
+      failures.push({
+        code: "anti_slop",
+        stage: "stage_a",
+        detail: "Robotic prompt label in " + label + ": " + slop,
+      });
+    }
   }
 
   // Role presence: Moe and Ice both speak, Vinny appears in his vinny segment, and Dev appears at least once.

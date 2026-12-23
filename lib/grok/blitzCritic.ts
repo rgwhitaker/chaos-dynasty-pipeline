@@ -6,6 +6,6 @@ export const callGrokContinuityCritic: CriticCallFn = async ({
   userPrompt,
 }) => {
   return generateNarrative(userPrompt, systemPrompt, {
-    temperature: 0.2,
+    temperature: 0.3,
   });
 };

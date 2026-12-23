@@ -109,6 +109,24 @@ export function validateBlitzScript(
   const failures: ScriptValidationFailure[] = [];
   const budget = MODE_BUDGETS[packet.mode];
 
+  if (packet.mode === "preseason_pilot" || packet.mode === "preseason") {
+    const eloFields: Array<{ label: string; text: string; turnIndex?: number }> = [
+      { label: "title", text: script.title },
+      { label: "summary", text: script.summary },
+      ...script.showNotes.map((n, i) => ({ label: "show note " + (i + 1), text: n })),
+      ...script.turns.map((t, i) => ({ label: "turn " + i, text: t.text, turnIndex: i })),
+    ];
+    for (const f of eloFields) {
+      if (/\belo\b/i.test(f.text)) {
+        failures.push({
+          code: "preseason_elo_mention",
+          turnIndex: f.turnIndex,
+          detail: "Preseason episodes must never mention Elo (" + f.label + "). Everyone starts a new dynasty with zero games played.",
+        });
+      }
+    }
+  }
+
   if (!script.title) failures.push({ code: "empty_title", detail: "Title is required." });
   if (!script.summary) failures.push({ code: "empty_summary", detail: "Summary is required." });
   if (script.showNotes.length < 3 || script.showNotes.length > 5) {
