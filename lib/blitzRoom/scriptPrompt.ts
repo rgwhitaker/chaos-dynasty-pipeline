@@ -42,7 +42,7 @@ export const MODE_BUDGETS: Readonly<Record<BlitzMode, ModeBudget>> = Object.free
   }),
   preseason_pilot: Object.freeze({
     minTurns: 16,
-    maxTurns: 28,
+    maxTurns: 48,
     minWords: 380,
     maxWords: 540,
     minTurnsPerSpeaker: 3,
@@ -73,22 +73,25 @@ export interface ModeWritingTarget {
   targetMaxTurns: number;
   avgWordsPerTurnMin: number;
   avgWordsPerTurnMax: number;
+  /** Optional mode specific style line; defaults to the short punchy banter line. */
+  styleLine?: string;
   segments: readonly SegmentPlanEntry[];
 }
 
 export const MODE_WRITING_TARGETS: Readonly<Record<BlitzMode, ModeWritingTarget>> = Object.freeze({
   preseason_pilot: Object.freeze({
-    targetMinWords: 420,
-    targetMaxWords: 500,
-    targetMinTurns: 26,
-    targetMaxTurns: 28,
-    avgWordsPerTurnMin: 14,
-    avgWordsPerTurnMax: 18,
+    targetMinWords: 430,
+    targetMaxWords: 490,
+    targetMinTurns: 28,
+    targetMaxTurns: 36,
+    avgWordsPerTurnMin: 13,
+    avgWordsPerTurnMax: 16,
+    styleLine: "Style: lively back and forth banter, in the spirit of a sports talk radio show. Each main host take is 2 full conversational sentences of 20 to 30 words, and those takes are interspersed with snappy 5 to 10 word reactions, interruptions, and pile ons where two or three hosts jump on one take. Do not write the whole script as ultra short turns of about 7 words, and do not write padded monologues. Across the mix, turns average about 13 to 16 words, which lands 430 to 490 spoken words in 28 to 36 turns.",
     segments: Object.freeze([
-      Object.freeze({ segment: "intro", label: "persona introductions in character, each host with their signature bit", minTurns: 6, maxTurns: 7, minWords: 100, maxWords: 120 }),
-      Object.freeze({ segment: "rounds", label: "league preview: preseason Elo, AP ranks, OVR tiers, and storylines, with quick pushback between hosts", minTurns: 9, maxTurns: 10, minWords: 155, maxWords: 180 }),
-      Object.freeze({ segment: "vinny", label: "Vinny's opening board: opening futures and Week 1 lookahead if synced, with the others reacting", minTurns: 6, maxTurns: 7, minWords: 100, maxWords: 120 }),
-      Object.freeze({ segment: "close", label: "Dev's receipts on roster, recruiting, and OVR facts, then a rapid fire close", minTurns: 4, maxTurns: 4, minWords: 70, maxWords: 80 }),
+      Object.freeze({ segment: "intro", label: "persona introductions in character, each host with their signature bit, followed by quick reactions", minTurns: 6, maxTurns: 8, minWords: 90, maxWords: 105 }),
+      Object.freeze({ segment: "rounds", label: "league preview: preseason Elo, AP ranks, OVR tiers, and storylines, with 2 sentence takes and quick pushback between hosts", minTurns: 10, maxTurns: 13, minWords: 155, maxWords: 180 }),
+      Object.freeze({ segment: "vinny", label: "Vinny's opening board: opening futures and Week 1 lookahead if synced, with the others reacting and piling on", minTurns: 7, maxTurns: 9, minWords: 105, maxWords: 120 }),
+      Object.freeze({ segment: "close", label: "Dev's receipts on roster, recruiting, and OVR facts, then a rapid fire close", minTurns: 5, maxTurns: 6, minWords: 80, maxWords: 85 }),
     ] as const),
   }),
   regular: Object.freeze({
@@ -148,7 +151,7 @@ function formatSegmentPlan(mode: BlitzMode): string[] {
   });
   lines.push(
     "Total target: " + target.targetMinTurns + " to " + target.targetMaxTurns + " turns and " + target.targetMinWords + " to " + target.targetMaxWords + " spoken words. Hard gate window: " + budget.minTurns + " to " + budget.maxTurns + " turns and " + budget.minWords + " to " + budget.maxWords + " words.",
-    "Style: rapid fire back and forth banter, in the spirit of a lively sports talk radio show. Short punchy turns averaging " + target.avgWordsPerTurnMin + " to " + target.avgWordsPerTurnMax + " words, quick reactions, interruptions, and pile ons where two or three hosts jump on one take. Zero padded monologues. Reach the word target by adding more short exchanges, never by making turns longer.",
+    target.styleLine ?? ("Style: rapid fire back and forth banter, in the spirit of a lively sports talk radio show. Short punchy turns averaging " + target.avgWordsPerTurnMin + " to " + target.avgWordsPerTurnMax + " words, quick reactions, interruptions, and pile ons where two or three hosts jump on one take. Zero padded monologues. Reach the word target by adding more short exchanges, never by making turns longer."),
     "Show notes: return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes in showNotes, never fewer than " + MIN_SHOW_NOTES + " and never more than " + MAX_SHOW_NOTES + ". Each note is one short factual bullet grounded in the packet.",
   );
   return lines;
@@ -285,7 +288,15 @@ function buildRevisionGuidance(
           "Runtime shortfall: estimated " + stats.estimatedDurationSec + "s is " + (budget.minDurationSec - stats.estimatedDurationSec) + "s below the " + budget.minDurationSec + "s minimum.",
         );
       }
-      if (turnsToAdd <= room) {
+      const avgActual = stats.turns > 0 ? Math.round((stats.words / stats.turns) * 10) / 10 : 0;
+      if (packet.mode === "preseason_pilot") {
+        lines.push(
+          "Average turn length in the previous draft: " + avgActual + " words per turn. Target mix: main takes of 2 full conversational sentences (20 to 30 words) interspersed with snappy 5 to 10 word reactions and pile ons, averaging about 13 to 16 words per turn across 28 to 36 turns.",
+        );
+        lines.push(
+          "Expand, do not trim: about " + toTarget + " more spoken words are needed. Keep every good line and the snappy reactions, but grow the main host takes into 2 full conversational sentences of 20 to 30 words each, grounded only in packet facts, and add new take and reaction exchanges between moe, ice, vinny, and dev until the script has 28 to 36 turns. Have moe fire a hot take, ice answer with a packet number, vinny put a price on it, and dev pull a receipt. Do not fill the gap with more ultra short turns of about 7 words, and never pad with monologues.",
+        );
+      } else if (turnsToAdd <= room) {
         lines.push(
           "Expand, do not trim: add about " + turnsToAdd + " new short banter turns (about " + toTarget + " words) of " + target.avgWordsPerTurnMin + " to " + target.avgWordsPerTurnMax + " words each. Have moe fire a hot take, ice answer with a packet number, vinny put a price on it, and dev pull a receipt, trading quick reactions and pile ons across the episode segments. Keep every good line from the previous draft and follow the segment plan. Never pad with monologues.",
         );
@@ -316,7 +327,7 @@ function buildRevisionGuidance(
     }
   } else {
     lines.push(
-      "Aim for " + target.targetMinWords + " to " + target.targetMaxWords + " spoken words across " + target.targetMinTurns + " to " + target.targetMaxTurns + " short turns, and return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
+      "Aim for " + target.targetMinWords + " to " + target.targetMaxWords + " spoken words across " + target.targetMinTurns + " to " + target.targetMaxTurns + " turns, and return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
     );
     if (priorFailures.some((f) => f.code === "word_budget" || f.code === "duration_bounds" || f.code === "turn_budget")) {
       lines.push("If the draft was short, expand by adding short banter exchanges between the four hosts rather than trimming or padding monologues.");
@@ -335,7 +346,7 @@ export function buildBlitzScriptUserPrompt(
   const target = MODE_WRITING_TARGETS[packet.mode];
   const lines = [
     "Write the " + packet.mode + " episode for " + packet.weekLabel + " (" + packet.seasonYear + ").",
-    "Aim for " + target.targetMinWords + " to " + target.targetMaxWords + " spoken words across " + target.targetMinTurns + " to " + target.targetMaxTurns + " short turns, with " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
+    "Aim for " + target.targetMinWords + " to " + target.targetMaxWords + " spoken words across " + target.targetMinTurns + " to " + target.targetMaxTurns + " turns, with " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
     "Packet JSON:",
     JSON.stringify(packet),
   ];
