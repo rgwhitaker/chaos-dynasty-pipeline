@@ -12,6 +12,7 @@ import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { logError } from "@/bot/logger";
 import { getDynastyMemberLinkStore, type DynastyMemberLink } from "@/bot/store/dynastyMemberLinks";
 import { getRecordBookStore } from "@/bot/store/recordBookStore";
+import { siteUrl } from "@/lib/website/siteLinks";
 import {
   buildCoachDisplayNameByTeamKey,
   buildCoachDisplayNameMap,
@@ -47,6 +48,10 @@ export function buildRecordAlertActionRow(category: RecordCategory): ActionRowBu
       .setLabel("View " + categoryLabel)
       .setEmoji("🏆")
       .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setLabel("Web Record Book")
+      .setStyle(ButtonStyle.Link)
+      .setURL(siteUrl("/records")),
   );
 }
 
@@ -57,6 +62,10 @@ export function buildRecordBookOpenButtonRow(): ActionRowBuilder<ButtonBuilder> 
       .setLabel("Open Record Book")
       .setEmoji("📖")
       .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setLabel("Web Record Book")
+      .setStyle(ButtonStyle.Link)
+      .setURL(siteUrl("/records")),
   );
 }
 

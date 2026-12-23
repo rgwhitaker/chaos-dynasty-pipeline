@@ -21,6 +21,7 @@ import {
 } from "@/bot/dynastyMembers";
 import { getDynastyApiClient, getDynastyStatusSnapshot, type DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { getApiPeriodDisplayName } from "@/bot/dynastyWeekSync";
+import { siteUrl } from "@/lib/website/siteLinks";
 import { getEloRankings } from "@/bot/elo";
 import { eloPeriodOfGame, latestCompletedPeriod } from "@/bot/eloLedger";
 import { logBot, logError } from "@/bot/logger";
@@ -184,6 +185,10 @@ export function buildNewsletterButtonRows(
       .setCustomId(`newsletter:prev:${suffix}`)
       .setLabel("Previous Edition")
       .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setLabel("Read on Web")
+      .setStyle(ButtonStyle.Link)
+      .setURL(siteUrl("/newsletter")),
   );
 
   const rows: ActionRowBuilder<ButtonBuilder>[] = [];

@@ -16,6 +16,7 @@ import { getApiPeriodKey, getWeekIndexFromApiPeriod } from "@/bot/dynastyWeekSyn
 import { resolveEffectiveDeadline } from "@/bot/effectiveDeadline";
 import { logError, logWarn } from "@/bot/logger";
 import { getReadyStore } from "@/bot/store/readyStore";
+import { siteUrl } from "@/lib/website/siteLinks";
 import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import {
@@ -326,6 +327,14 @@ export async function buildDynastyMembersMessage(
       .setLabel("Undo ready")
       .setStyle(ButtonStyle.Secondary),
   );
+  if (controls.length < 5) {
+    controls.push(
+      new ButtonBuilder()
+        .setLabel("View Dashboard")
+        .setStyle(ButtonStyle.Link)
+        .setURL(siteUrl("/")),
+    );
+  }
 
   return {
     content: "",

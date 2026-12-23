@@ -41,6 +41,7 @@ import { renderRecruitingClassPoster } from "@/bot/ui/recruitingPoster";
 import { normalizeScheduleWeekIndex } from "@/bot/weekAdvanceCardData";
 import { formatRecruitingSummary } from "@/lib/recruiting/news";
 import { getWeekByIndex, getWeekName } from "@/lib/weekSchedule";
+import { siteUrl } from "@/lib/website/siteLinks";
 
 export const WEEK_ADVANCE_BUTTON_PREFIX = "week-advance:";
 
@@ -102,6 +103,10 @@ export function buildWeekAdvanceButtons(
       .setLabel("Daily Drive")
       .setStyle(ButtonStyle.Secondary)
       .setEmoji("📰"),
+    new ButtonBuilder()
+      .setLabel("View Dashboard")
+      .setStyle(ButtonStyle.Link)
+      .setURL(siteUrl("/")),
   );
 }
 
