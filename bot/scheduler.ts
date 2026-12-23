@@ -7,6 +7,7 @@ import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
 import { processDynastyEarlyAdvance } from "@/bot/dynastyEarlyAdvance";
+import { processRecruitingNews } from "@/bot/recruiting";
 import { processRosterAnalysis } from "@/bot/rosterAnalysis";
 import { syncEloRankings } from "@/bot/elo";
 import { processWeekAnnouncements } from "@/bot/weekAnnouncementDelivery";
@@ -87,6 +88,10 @@ async function pollDynastyApi(client: Client): Promise<void> {
   } catch (error) {
     logError("Failed to post the preseason roster analysis", error);
   }
+
+  void processRecruitingNews(client, snapshot).catch((error) =>
+    logError("Failed to process recruiting news", error),
+  );
 }
 
 async function runDynastyApiPoll(client: Client): Promise<void> {
@@ -136,4 +141,20 @@ export function startScheduler(client: Client): void {
   } else {
     void updateStatusDashboard(client);
   }
+}
+
+export function stopScheduler(): void {
+  if (globalForScheduler.memoryPruneTimer) {
+    clearInterval(globalForScheduler.memoryPruneTimer);
+    globalForScheduler.memoryPruneTimer = undefined;
+  }
+  if (globalForScheduler.weekAnnouncementTimer) {
+    clearInterval(globalForScheduler.weekAnnouncementTimer);
+    globalForScheduler.weekAnnouncementTimer = undefined;
+  }
+  if (globalForScheduler.apiStatusRefreshTimer) {
+    clearInterval(globalForScheduler.apiStatusRefreshTimer);
+    globalForScheduler.apiStatusRefreshTimer = undefined;
+  }
+  globalForScheduler.botSchedulerStarted = false;
 }

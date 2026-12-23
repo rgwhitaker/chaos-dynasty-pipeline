@@ -50,7 +50,7 @@ const ASKS_COMPARISON = /\b(?:compar(?:e|es|ed|ing|ison|isons)|break ?downs?|ran
 const ASKS_POSITION = /\b(?:compar(?:e|ing|ison)|rank(?:ing|ings)?|deepest|depth|thinnest|strongest|weakest|how (?:deep|strong|good)|(?:who|which team)(?:['’]s| is| has|['’]s got)? (?:got )?(?:the )?(?:best|worst))\b/i;
 /** Leave score reports, predictions, recruiting, and coach talk to their existing handlers. */
 const OTHER_TOPIC = /\b\d{1,3}\s*(?:to|[-–:])\s*\d{1,3}\b|\b(?:predict\w*|odds|bet(?:s|ting)?|point spread|over\/under|who(?:['’]s going to| will|['’]ll)? wins?|(?:of )?all[- ]time|nfl)\b/i;
-const NON_ROSTER_SUBJECT = /\b(?:recruit\w*|commits?|coach(?:es|ed|ing)?)\b/i;
+const NON_ROSTER_SUBJECT = /\b(?:recruit\w*|commits?|decommit\w*|signees?|signing class|transfer portal|portal|coach(?:es|ed|ing)?)\b/i;
 
 /** Detect roster comparisons without a model call, so ordinary chat is unaffected. */
 export function parseRosterTalentRequest(text: string): RosterTalentRequest | undefined {

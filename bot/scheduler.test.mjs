@@ -27,6 +27,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async (_client, value) => calls.push(["sync", value]) },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async (_client, value) => calls.push(["advance", value]) },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async (_client, value) => calls.push(["rosters", value]) },
+    "@/bot/recruiting": { processRecruitingNews: async (_client, value) => calls.push(["recruiting", value]) },
     "@/bot/elo": { syncEloRankings: async (_client, value) => {
       calls.push(["elo", value]);
       throw new Error("Elo unavailable");
@@ -53,13 +54,13 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
   assert.equal(fetchCount, 1);
   release(snapshot);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard", "elo", "rosters", "error"]);
+  assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard", "elo", "rosters", "error", "recruiting"]);
   poll();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(fetchCount, 2);
   assert.deepEqual(calls.map(([name]) => name), [
-    "sync", "advance", "dashboard", "elo", "rosters", "error",
-    "sync", "advance", "dashboard", "elo", "rosters", "error",
+    "sync", "advance", "dashboard", "elo", "rosters", "error", "recruiting",
+    "sync", "advance", "dashboard", "elo", "rosters", "error", "recruiting",
   ]);
 });
 
@@ -81,6 +82,7 @@ test("announcement retries run independently of failed API polls and do not over
     "@/bot/dynastyWeekSync": {},
     "@/bot/dynastyEarlyAdvance": {},
     "@/bot/rosterAnalysis": {},
+    "@/bot/recruiting": {},
     "@/bot/elo": {},
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {
       deliveryCalls++;
@@ -129,6 +131,7 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => calls.push(["advance"]) },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => calls.push(["rosters"]) },
+    "@/bot/recruiting": { processRecruitingNews: async () => calls.push(["recruiting"]) },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/matchups": { generateAndPostMatchups: async () => {
@@ -158,4 +161,51 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
   assert.ok(completedCalls.includes("dashboard"));
   assert.ok(completedCalls.includes("rosters"));
   releasePreview();
+});
+
+test("recruiting news hook runs without blocking API poll completion", async () => {
+  const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const callbacks = [];
+  let recruitingStarted = false;
+  let releaseRecruiting;
+  const blockedRecruiting = new Promise((resolve) => { releaseRecruiting = resolve; });
+  let pollCount = 0;
+  const deps = {
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
+    "@/bot/logger": { logBot: () => {}, logError: () => {} },
+    "@/bot/memory": { pruneExpiredMemories: async () => {} },
+    "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
+    "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { pollCount++; return { response: {} }; } },
+    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => {} },
+    "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
+    "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
+    "@/bot/recruiting": { processRecruitingNews: async () => { recruitingStarted = true; await blockedRecruiting; } },
+    "@/bot/elo": { syncEloRankings: async () => {} },
+    "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
+    "@/bot/time": { MS_PER_MINUTE: 60_000 },
+  };
+  const exports = {};
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
+    console,
+    setInterval: (callback, interval) => {
+      callbacks.push({ callback, interval });
+      return { unref() {} };
+    },
+  })(exports, (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  });
+  exports.startScheduler({});
+  const poll = callbacks.find((t) => t.interval === 5 * 60_000).callback;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(recruitingStarted, true);
+  assert.equal(pollCount, 1);
+  // Even while recruiting is still pending, the next poll is not blocked by apiStatusPollRunning
+  poll();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pollCount, 2);
+  releaseRecruiting();
 });
