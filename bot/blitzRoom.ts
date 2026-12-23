@@ -18,6 +18,7 @@ import { computeSeasonRecord, gradePvpPick } from "@/lib/blitzRoom/lines";
 import { buildEpisodeKey, formatBlitzWeekLabel, isOffseasonWeek, selectBlitzMode, stageIndexForWeek } from "@/lib/blitzRoom/mode";
 import { buildBlitzEpisodePacket, type PacketGameInput } from "@/lib/blitzRoom/packet";
 import { formatTranscriptText } from "@/lib/blitzRoom/showNotes";
+import { prepareTextForTts } from "@/lib/blitzRoom/speechTags";
 import { getBlitzTtsProvider, type TtsProvider } from "@/lib/blitzRoom/tts";
 import type {
   BlitzEpisodePacket,
@@ -131,7 +132,7 @@ async function synthesizeAndStitchEpisode(
 ): Promise<StitchBlitzAudioResult> {
   const turnBuffers: Buffer[] = [];
   for (const turn of script.turns) {
-    const buf = await tts.synthesizeTurn({ speaker: turn.speaker, text: turn.text });
+    const buf = await tts.synthesizeTurn({ speaker: turn.speaker, text: prepareTextForTts(turn.text, tts.id) });
     turnBuffers.push(buf);
   }
 
