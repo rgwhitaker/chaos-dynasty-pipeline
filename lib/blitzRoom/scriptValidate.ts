@@ -1,6 +1,6 @@
 import { hasDisallowedDash, normalizeDisallowedDashes } from "@/lib/commentary/validateCopy";
 import { AI_DISCLOSURE_TEXT } from "./disclosure";
-import { MAX_SPOKEN_CHARS, MODE_BUDGETS } from "./scriptPrompt";
+import { MODE_BUDGETS, maxSpokenCharsForMode } from "./scriptPrompt";
 import type { BlitzEpisodePacket, BlitzScript, BlitzScriptTurn, BlitzSpeaker } from "./types";
 
 const VALID_SPEAKERS = new Set<BlitzSpeaker>(["moe", "ice", "vinny", "dev"]);
@@ -197,10 +197,11 @@ export function validateBlitzScript(
       detail: "Word count " + totalWords + " outside " + budget.minWords + " to " + budget.maxWords + ".",
     });
   }
-  if (totalChars > MAX_SPOKEN_CHARS) {
+  const maxSpokenChars = maxSpokenCharsForMode(packet.mode);
+  if (totalChars > maxSpokenChars) {
     failures.push({
       code: "char_cap",
-      detail: "Total spoken characters " + totalChars + " exceeds cap " + MAX_SPOKEN_CHARS + ".",
+      detail: "Total spoken characters " + totalChars + " exceeds cap " + maxSpokenChars + ".",
     });
   }
 

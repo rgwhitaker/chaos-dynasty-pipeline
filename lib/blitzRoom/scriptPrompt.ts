@@ -10,6 +10,8 @@ export interface ModeBudget {
   minTurnsPerSpeaker: number;
   minDurationSec: number;
   maxDurationSec: number;
+  /** Optional per mode spoken character cap; defaults to MAX_SPOKEN_CHARS. */
+  maxSpokenChars?: number;
 }
 
 export const MODE_BUDGETS: Readonly<Record<BlitzMode, ModeBudget>> = Object.freeze({
@@ -43,15 +45,21 @@ export const MODE_BUDGETS: Readonly<Record<BlitzMode, ModeBudget>> = Object.free
   preseason_pilot: Object.freeze({
     minTurns: 16,
     maxTurns: 48,
-    minWords: 380,
-    maxWords: 540,
+    minWords: 350,
+    maxWords: 720,
     minTurnsPerSpeaker: 3,
-    minDurationSec: 135,
-    maxDurationSec: 240,
+    minDurationSec: 120,
+    maxDurationSec: 310,
+    maxSpokenChars: 6_000,
   }),
 });
 
 export const MAX_SPOKEN_CHARS = 4_200;
+
+/** Spoken character cap for a mode: the mode override, otherwise the shared cap. */
+export function maxSpokenCharsForMode(mode: BlitzMode): number {
+  return MODE_BUDGETS[mode].maxSpokenChars ?? MAX_SPOKEN_CHARS;
+}
 
 export const BANTER_STRUCTURE_RULE =
   "Banter structure: never use a rigid round robin turn order. Do not cycle moe, ice, vinny, dev in a fixed loop, and do not give every host an identical turn cadence. Instead write real two host rapid back and forth exchanges, for example moe, then vinny, then moe again, then ice jumps in. Hosts push back on each other directly and by name, for example Ice answering Moe by name. Sprinkle punchy 2 to 6 word cut ins and pile ons, such as 'Hold on, stop right there.', 'No chance, Moe.', or 'Wait, what?', so the desk sounds like a lively sports talk show where hosts cut each other off.";
@@ -86,18 +94,18 @@ export interface ModeWritingTarget {
 
 export const MODE_WRITING_TARGETS: Readonly<Record<BlitzMode, ModeWritingTarget>> = Object.freeze({
   preseason_pilot: Object.freeze({
-    targetMinWords: 430,
-    targetMaxWords: 490,
+    targetMinWords: 450,
+    targetMaxWords: 550,
     targetMinTurns: 28,
     targetMaxTurns: 36,
     avgWordsPerTurnMin: 13,
     avgWordsPerTurnMax: 16,
-    styleLine: "Style: lively back and forth banter, in the spirit of a sports talk radio show. Each main host take is 2 full conversational sentences of 20 to 30 words, and those takes are interspersed with snappy 5 to 10 word reactions, interruptions, and pile ons where two or three hosts jump on one take. Do not write the whole script as ultra short turns of about 7 words, and do not write padded monologues. Across the mix, turns average about 13 to 16 words, which lands 430 to 490 spoken words in 28 to 36 turns.",
+    styleLine: "Style: lively back and forth banter, in the spirit of a sports talk radio show. Each main host take is 2 full conversational sentences of 20 to 30 words, and those takes are interspersed with snappy 5 to 10 word reactions, interruptions, and pile ons where two or three hosts jump on one take. Do not write the whole script as ultra short turns of about 7 words, and do not write padded monologues. Across the mix, turns average about 13 to 16 words, which lands 450 to 550 spoken words in 28 to 36 turns.",
     segments: Object.freeze([
-      Object.freeze({ segment: "intro", label: "persona introductions in character, each host with their signature bit, followed by quick reactions", minTurns: 6, maxTurns: 8, minWords: 90, maxWords: 105 }),
-      Object.freeze({ segment: "rounds", label: "league preview: preseason Elo, AP ranks, OVR tiers, and storylines, with 2 sentence takes and quick pushback between hosts", minTurns: 10, maxTurns: 13, minWords: 155, maxWords: 180 }),
-      Object.freeze({ segment: "vinny", label: "Vinny's opening board: opening futures and Week 1 lookahead if synced, with the others reacting and piling on", minTurns: 7, maxTurns: 9, minWords: 105, maxWords: 120 }),
-      Object.freeze({ segment: "close", label: "Dev's receipts on roster, recruiting, and OVR facts, then a rapid fire close", minTurns: 5, maxTurns: 6, minWords: 80, maxWords: 85 }),
+      Object.freeze({ segment: "intro", label: "persona introductions in character, each host with their signature bit, followed by quick reactions", minTurns: 6, maxTurns: 8, minWords: 95, maxWords: 115 }),
+      Object.freeze({ segment: "rounds", label: "league preview: preseason Elo, AP ranks, OVR tiers, and storylines, with 2 sentence takes and quick pushback between hosts", minTurns: 10, maxTurns: 13, minWords: 165, maxWords: 200 }),
+      Object.freeze({ segment: "vinny", label: "Vinny's opening board: opening futures and Week 1 lookahead if synced, with the others reacting and piling on", minTurns: 7, maxTurns: 9, minWords: 110, maxWords: 135 }),
+      Object.freeze({ segment: "close", label: "Dev's receipts on roster, recruiting, and OVR facts, then a rapid fire close", minTurns: 5, maxTurns: 6, minWords: 80, maxWords: 100 }),
     ] as const),
   }),
   regular: Object.freeze({
@@ -178,7 +186,7 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
     "3. Use only the in-game week labels given in the packet.",
     "4. Never use em dashes or double hyphens. Use commas, periods, colons, or rewrite the sentence.",
     "5. Never include Discord mentions, hashtags, URLs, stage directions, or sound effect notes in turn text.",
-    "6. Keep within the turn and word budgets for mode " + packet.mode + ": " + budget.minTurns + " to " + budget.maxTurns + " turns, " + budget.minWords + " to " + budget.maxWords + " words, max " + MAX_SPOKEN_CHARS + " spoken characters, and at least " + budget.minTurnsPerSpeaker + " turns per host with no host over 45 percent of words.",
+    "6. Keep within the turn and word budgets for mode " + packet.mode + ": " + budget.minTurns + " to " + budget.maxTurns + " turns, " + budget.minWords + " to " + budget.maxWords + " words, max " + maxSpokenCharsForMode(packet.mode) + " spoken characters, and at least " + budget.minTurnsPerSpeaker + " turns per host with no host over 45 percent of words.",
     "7. Lines and picks in Vinny's segment must match packet.vinny exactly.",
     "8. If lastWeek.completedGames is 0, do not mention any past scores.",
     "9. The hosts are fictional characters. Never write lines that claim a host is a real broadcaster, and never imitate or name real media personalities as speakers.",
@@ -464,10 +472,18 @@ function buildRevisionGuidance(
           "Expand, do not trim: only " + room + " more turns fit under the " + budget.maxTurns + " turn maximum, so add about " + room + " short reaction turns and add the remaining words as quick one line reactions and interruptions inside existing exchanges, keeping turns at " + target.avgWordsPerTurnMin + " to " + target.avgWordsPerTurnMax + " words. Keep every good line from the previous draft. Never pad with monologues.",
         );
       }
+    } else if (stats.words > budget.maxWords || stats.estimatedDurationSec > budget.maxDurationSec) {
+      const midpoint = Math.round((target.targetMinWords + target.targetMaxWords) / 2);
+      const toCeiling = Math.max(0, stats.words - target.targetMaxWords);
+      const toMidpoint = Math.max(0, stats.words - midpoint);
+      lines.push(
+        "Excess: " + stats.words + " spoken words is " + toCeiling + " words above the " + target.targetMaxWords + " word target ceiling and " + toMidpoint + " words above the " + midpoint + " word target midpoint" + (stats.words > budget.maxWords ? ", and " + (stats.words - budget.maxWords) + " words above the " + budget.maxWords + " word maximum" : "") + "." + (stats.estimatedDurationSec > budget.maxDurationSec ? " Estimated runtime " + stats.estimatedDurationSec + "s is " + (stats.estimatedDurationSec - budget.maxDurationSec) + "s above the " + budget.maxDurationSec + "s maximum." : ""),
+        "Trim ONLY about " + toCeiling + " words so the script lands back inside the " + target.targetMinWords + " to " + target.targetMaxWords + " word target (aim near " + midpoint + " words). Do this by shortening a few of the longest turns or cutting 2 to 4 redundant turns, and keep every other turn intact, verbatim and in order. Never collapse or rewrite the script short: do not drop below " + target.targetMinWords + " words, and never below the " + budget.minWords + " word minimum. Keep the host word share balanced while trimming.",
+      );
     } else if (stats.words > target.targetMaxWords) {
       const over = stats.words - target.targetMaxWords;
       lines.push(
-        "Excess: " + over + " words above the " + target.targetMaxWords + " word target" + (stats.words > budget.maxWords ? ", and " + (stats.words - budget.maxWords) + " words above the " + budget.maxWords + " word maximum" : "") + ". Tighten the longest turns into short reactions, but do not drop below " + target.targetMinWords + " words.",
+        "Excess: " + over + " words above the " + target.targetMaxWords + " word target. Tighten the longest turns into short reactions, but do not drop below " + target.targetMinWords + " words.",
       );
     } else {
       lines.push("Word count is inside the target. Keep the same length and pacing while fixing the issues above.");
