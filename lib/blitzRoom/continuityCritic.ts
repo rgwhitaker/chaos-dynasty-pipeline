@@ -159,7 +159,11 @@ export const MAX_QUALITY_GATE_ATTEMPTS = 3;
 
 export async function runScriptWithQualityGate(options: {
   packet: BlitzEpisodePacket;
-  generateScript: (attempt: number, priorFailures: readonly QualityGateFailure[]) => Promise<BlitzScript | null>;
+  generateScript: (
+    attempt: number,
+    priorFailures: readonly QualityGateFailure[],
+    previousScript: BlitzScript | null,
+  ) => Promise<BlitzScript | null>;
   callCritic?: CriticCallFn | null;
   hasIntro?: boolean;
   maxAttempts?: number;
@@ -172,9 +176,10 @@ export async function runScriptWithQualityGate(options: {
   const attempts: QualityGateAttemptRecord[] = [];
   let priorFailures: QualityGateFailure[] = [];
   let lastScript: BlitzScript | null = null;
+  let previousScript: BlitzScript | null = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const raw = await options.generateScript(attempt, priorFailures);
+    const raw = await options.generateScript(attempt, priorFailures, previousScript);
     if (!raw) {
       const fail: QualityGateFailure = {
         code: "script_parse_failed",
@@ -207,6 +212,7 @@ export async function runScriptWithQualityGate(options: {
         failures: stageA.failures,
       });
       priorFailures = stageA.failures;
+      previousScript = stageA.script;
       continue;
     }
 
@@ -243,6 +249,7 @@ export async function runScriptWithQualityGate(options: {
     }
 
     priorFailures = stageB.failures;
+    previousScript = stageA.script;
   }
 
   return {

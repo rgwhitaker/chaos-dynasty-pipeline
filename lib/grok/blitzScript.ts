@@ -10,9 +10,10 @@ import { validateCommentaryCopy } from "@/lib/commentary/validateCopy";
 export async function generateBlitzEpisodeScript(
   packet: BlitzEpisodePacket,
   priorFailures?: readonly QualityGateFailure[],
+  previousScript?: BlitzScript | null,
 ): Promise<BlitzScript | null> {
   const systemPrompt = buildBlitzScriptSystemPrompt(packet);
-  const userPrompt = buildBlitzScriptUserPrompt(packet, priorFailures);
+  const userPrompt = buildBlitzScriptUserPrompt(packet, priorFailures, previousScript);
 
   const raw = await generateNarrative(userPrompt, systemPrompt, {
     temperature: 0.8,

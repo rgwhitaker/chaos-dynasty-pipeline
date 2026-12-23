@@ -329,7 +329,11 @@ export interface ProcessEpisodeDeps {
   memoryStore?: BlitzMemoryStore;
   tts?: TtsProvider;
   buildPacket?: (ep: BlitzEpisodeRow) => Promise<BlitzEpisodePacket>;
-  generateScript?: (packet: BlitzEpisodePacket, priorFailures: readonly import("@/lib/blitzRoom/types").QualityGateFailure[]) => Promise<BlitzScript | null>;
+  generateScript?: (
+    packet: BlitzEpisodePacket,
+    priorFailures: readonly import("@/lib/blitzRoom/types").QualityGateFailure[],
+    previousScript?: BlitzScript | null,
+  ) => Promise<BlitzScript | null>;
   callCritic?: CriticCallFn | null;
   synthesizeAudio?: (script: BlitzScript, tts: TtsProvider) => Promise<StitchBlitzAudioResult>;
   postToLobby?: typeof postBlitzEpisodeToLobby;
@@ -376,10 +380,10 @@ export async function processSingleClaimedEpisode(
   const hasXaiKey = Boolean(process.env.XAI_API_KEY?.trim());
   const gateResult = await runScriptWithQualityGate({
     packet,
-    generateScript: async (_attempt, priorFailures) => {
-      if (deps.generateScript) return deps.generateScript(packet, priorFailures);
+    generateScript: async (_attempt, priorFailures, previousScript) => {
+      if (deps.generateScript) return deps.generateScript(packet, priorFailures, previousScript);
       if (!hasXaiKey) return buildFallbackBlitzScript(packet);
-      return generateBlitzEpisodeScript(packet, priorFailures);
+      return generateBlitzEpisodeScript(packet, priorFailures, previousScript);
     },
     callCritic: deps.callCritic !== undefined ? deps.callCritic : hasXaiKey ? callGrokContinuityCritic : null,
   });
@@ -666,10 +670,10 @@ export async function runPilotDryRun(
   const hasXaiKey = Boolean(process.env.XAI_API_KEY?.trim());
   const gateResult = await runScriptWithQualityGate({
     packet,
-    generateScript: async (_attempt, priorFailures) => {
-      if (options.generateScript) return options.generateScript(packet, priorFailures);
+    generateScript: async (_attempt, priorFailures, previousScript) => {
+      if (options.generateScript) return options.generateScript(packet, priorFailures, previousScript);
       if (!hasXaiKey) return buildFallbackBlitzScript(packet);
-      return generateBlitzEpisodeScript(packet, priorFailures);
+      return generateBlitzEpisodeScript(packet, priorFailures, previousScript);
     },
     callCritic: options.callCritic !== undefined ? options.callCritic : hasXaiKey ? callGrokContinuityCritic : null,
   });

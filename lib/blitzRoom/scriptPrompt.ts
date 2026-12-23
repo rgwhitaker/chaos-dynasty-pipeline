@@ -1,5 +1,6 @@
 import { ANTI_SLOP_PHRASES, formatCharacterBibleForPrompt } from "./characterBible";
-import type { BlitzEpisodePacket, BlitzMode, QualityGateFailure } from "./types";
+import { AI_DISCLOSURE_TEXT } from "./disclosure";
+import type { BlitzEpisodePacket, BlitzMode, BlitzScript, QualityGateFailure } from "./types";
 
 export interface ModeBudget {
   minTurns: number;
@@ -52,6 +53,107 @@ export const MODE_BUDGETS: Readonly<Record<BlitzMode, ModeBudget>> = Object.free
 
 export const MAX_SPOKEN_CHARS = 4_200;
 
+export const MIN_SHOW_NOTES = 3;
+export const MAX_SHOW_NOTES = 5;
+
+export interface SegmentPlanEntry {
+  segment: "intro" | "cold_open" | "rounds" | "vinny" | "close";
+  label: string;
+  minTurns: number;
+  maxTurns: number;
+  minWords: number;
+  maxWords: number;
+}
+
+export interface ModeWritingTarget {
+  /** Sweet spot the writer should aim for, safely inside the gate window. */
+  targetMinWords: number;
+  targetMaxWords: number;
+  targetMinTurns: number;
+  targetMaxTurns: number;
+  avgWordsPerTurnMin: number;
+  avgWordsPerTurnMax: number;
+  segments: readonly SegmentPlanEntry[];
+}
+
+export const MODE_WRITING_TARGETS: Readonly<Record<BlitzMode, ModeWritingTarget>> = Object.freeze({
+  preseason_pilot: Object.freeze({
+    targetMinWords: 420,
+    targetMaxWords: 500,
+    targetMinTurns: 26,
+    targetMaxTurns: 28,
+    avgWordsPerTurnMin: 14,
+    avgWordsPerTurnMax: 18,
+    segments: Object.freeze([
+      Object.freeze({ segment: "intro", label: "persona introductions in character, each host with their signature bit", minTurns: 6, maxTurns: 7, minWords: 100, maxWords: 120 }),
+      Object.freeze({ segment: "rounds", label: "league preview: preseason Elo, AP ranks, OVR tiers, and storylines, with quick pushback between hosts", minTurns: 9, maxTurns: 10, minWords: 155, maxWords: 180 }),
+      Object.freeze({ segment: "vinny", label: "Vinny's opening board: opening futures and Week 1 lookahead if synced, with the others reacting", minTurns: 6, maxTurns: 7, minWords: 100, maxWords: 120 }),
+      Object.freeze({ segment: "close", label: "Dev's receipts on roster, recruiting, and OVR facts, then a rapid fire close", minTurns: 4, maxTurns: 4, minWords: 70, maxWords: 80 }),
+    ] as const),
+  }),
+  regular: Object.freeze({
+    targetMinWords: 440,
+    targetMaxWords: 560,
+    targetMinTurns: 24,
+    targetMaxTurns: 30,
+    avgWordsPerTurnMin: 15,
+    avgWordsPerTurnMax: 20,
+    segments: Object.freeze([
+      Object.freeze({ segment: "cold_open", label: "cold open on the week's biggest swing", minTurns: 3, maxTurns: 4, minWords: 50, maxWords: 75 }),
+      Object.freeze({ segment: "rounds", label: "three tight rounds, scheme vs luck, with receipts from Dev", minTurns: 10, maxTurns: 12, minWords: 190, maxWords: 240 }),
+      Object.freeze({ segment: "vinny", label: "Vinny's PvP Betting Board: grades, new lines, and reactions", minTurns: 6, maxTurns: 8, minWords: 115, maxWords: 150 }),
+      Object.freeze({ segment: "close", label: "closing rapid fire predictions", minTurns: 4, maxTurns: 6, minWords: 70, maxWords: 100 }),
+    ] as const),
+  }),
+  postseason: Object.freeze({
+    targetMinWords: 440,
+    targetMaxWords: 560,
+    targetMinTurns: 24,
+    targetMaxTurns: 30,
+    avgWordsPerTurnMin: 15,
+    avgWordsPerTurnMax: 20,
+    segments: Object.freeze([
+      Object.freeze({ segment: "cold_open", label: "cold open on the biggest postseason swing", minTurns: 3, maxTurns: 4, minWords: 50, maxWords: 75 }),
+      Object.freeze({ segment: "rounds", label: "three tight rounds on bowl and championship stakes, with receipts from Dev", minTurns: 10, maxTurns: 12, minWords: 190, maxWords: 240 }),
+      Object.freeze({ segment: "vinny", label: "Vinny's PvP Betting Board: grades, new lines, and reactions", minTurns: 6, maxTurns: 8, minWords: 115, maxWords: 150 }),
+      Object.freeze({ segment: "close", label: "closing rapid fire predictions", minTurns: 4, maxTurns: 6, minWords: 70, maxWords: 100 }),
+    ] as const),
+  }),
+  preseason: Object.freeze({
+    targetMinWords: 290,
+    targetMaxWords: 350,
+    targetMinTurns: 16,
+    targetMaxTurns: 20,
+    avgWordsPerTurnMin: 15,
+    avgWordsPerTurnMax: 19,
+    segments: Object.freeze([
+      Object.freeze({ segment: "intro", label: "quick desk open", minTurns: 3, maxTurns: 4, minWords: 50, maxWords: 70 }),
+      Object.freeze({ segment: "rounds", label: "preseason Elo, AP rank, and OVR table banter plus recruiting facts", minTurns: 6, maxTurns: 7, minWords: 115, maxWords: 140 }),
+      Object.freeze({ segment: "vinny", label: "Vinny's lookahead board or opening futures", minTurns: 4, maxTurns: 5, minWords: 70, maxWords: 90 }),
+      Object.freeze({ segment: "close", label: "rapid fire close", minTurns: 3, maxTurns: 4, minWords: 45, maxWords: 60 }),
+    ] as const),
+  }),
+});
+
+function formatSegmentPlan(mode: BlitzMode): string[] {
+  const target = MODE_WRITING_TARGETS[mode];
+  const budget = MODE_BUDGETS[mode];
+  const lines = [
+    "Segment plan for " + mode + " (count only spoken host turns; the pipeline appends the disclosure turn itself):",
+  ];
+  target.segments.forEach((s, i) => {
+    lines.push(
+      (i + 1) + '. segment "' + s.segment + '": ' + s.label + ". " + (s.minTurns === s.maxTurns ? "Write " + s.minTurns + " turns" : "Write " + s.minTurns + " to " + s.maxTurns + " turns") + ", about " + s.minWords + " to " + s.maxWords + " words.",
+    );
+  });
+  lines.push(
+    "Total target: " + target.targetMinTurns + " to " + target.targetMaxTurns + " turns and " + target.targetMinWords + " to " + target.targetMaxWords + " spoken words. Hard gate window: " + budget.minTurns + " to " + budget.maxTurns + " turns and " + budget.minWords + " to " + budget.maxWords + " words.",
+    "Style: rapid fire back and forth banter, in the spirit of a lively sports talk radio show. Short punchy turns averaging " + target.avgWordsPerTurnMin + " to " + target.avgWordsPerTurnMax + " words, quick reactions, interruptions, and pile ons where two or three hosts jump on one take. Zero padded monologues. Reach the word target by adding more short exchanges, never by making turns longer.",
+    "Show notes: return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes in showNotes, never fewer than " + MIN_SHOW_NOTES + " and never more than " + MAX_SHOW_NOTES + ". Each note is one short factual bullet grounded in the packet.",
+  );
+  return lines;
+}
+
 export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string {
   const budget = MODE_BUDGETS[packet.mode];
   return [
@@ -76,6 +178,10 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
     "12. Never use any phrase from the anti-slop blacklist below, or close variants.",
     "13. Use the memory block for callbacks to prior episodes, running jokes, grudges, host takes, and Vinny's ledger. Callbacks must match memory exactly; never invent past events or quotes.",
     "14. Write natural banter: hosts interrupt, react, and push back. Avoid polite turn-taking monologues.",
+    "15. Follow the segment plan below turn for turn so the episode lands in its word target, and always return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
+    "",
+    "[SEGMENT PLAN]",
+    ...formatSegmentPlan(packet.mode),
     "",
     "[CHARACTER BIBLE]",
     formatCharacterBibleForPrompt(),
@@ -86,27 +192,155 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
     "[MEMORY]",
     JSON.stringify(packet.memory),
     "",
-    'Return only JSON matching: {"title": string, "summary": string, "showNotes": string[], "turns": [{"speaker": "moe"|"ice"|"vinny"|"dev", "text": string, "pause_after_ms"?: number, "segment"?: "intro"|"cold_open"|"rounds"|"vinny"|"close"}]}',
+    'Return only JSON matching: {"title": string, "summary": string, "showNotes": string[] (' + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + ' bullets), "turns": [{"speaker": "moe"|"ice"|"vinny"|"dev", "text": string, "pause_after_ms"?: number, "segment"?: "intro"|"cold_open"|"rounds"|"vinny"|"close"}]}',
   ].join("\n");
+}
+
+export interface PreviousDraftStats {
+  words: number;
+  turns: number;
+  showNotes: number;
+  estimatedDurationSec: number;
+}
+
+function isDisclosureTurn(turn: { segment?: string; text: string }): boolean {
+  return turn.segment === "disclosure" || turn.text.trim() === AI_DISCLOSURE_TEXT;
+}
+
+function countSpokenWords(text: string): number {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+/** Mirrors estimateEpisodeDurationSec in qualityGate.ts so revision feedback matches Stage A. */
+export function estimateDraftDurationSec(script: BlitzScript, hasIntro = false): number {
+  let words = 0;
+  let pauseMs = 0;
+  for (let i = 0; i < script.turns.length; i += 1) {
+    const turn = script.turns[i];
+    words += countSpokenWords(turn.text);
+    const prev = i > 0 ? script.turns[i - 1] : null;
+    if (prev) {
+      if (turn.segment && prev.segment && turn.segment !== prev.segment) {
+        pauseMs += 600;
+      } else if (turn.speaker !== prev.speaker) {
+        pauseMs += turn.pause_after_ms ?? 220;
+      } else {
+        pauseMs += turn.pause_after_ms ?? 120;
+      }
+    }
+  }
+  const speechSec = (words / 155) * 60;
+  const introSec = hasIntro ? 5.5 : 0;
+  return Math.round(speechSec + pauseMs / 1000 + introSec);
+}
+
+export function measurePreviousDraft(script: BlitzScript): PreviousDraftStats {
+  const content = script.turns.filter((t) => !isDisclosureTurn(t));
+  return {
+    words: content.reduce((sum, t) => sum + countSpokenWords(t.text), 0),
+    turns: content.length,
+    showNotes: script.showNotes.length,
+    estimatedDurationSec: estimateDraftDurationSec(script),
+  };
+}
+
+function buildRevisionGuidance(
+  packet: BlitzEpisodePacket,
+  priorFailures: readonly QualityGateFailure[],
+  previousScript: BlitzScript | null | undefined,
+): string[] {
+  const budget = MODE_BUDGETS[packet.mode];
+  const target = MODE_WRITING_TARGETS[packet.mode];
+  const lines: string[] = [
+    "",
+    "The previous draft failed the quality gate. Fix EVERY issue below while keeping all rules intact:",
+    ...priorFailures.map((f, i) =>
+      (i + 1) + ". [" + f.code + "]" + (f.turnIndex !== undefined ? " (turn " + f.turnIndex + ")" : "") + ": " + f.detail,
+    ),
+    "",
+    "Revision targets:",
+  ];
+
+  const stats = previousScript ? measurePreviousDraft(previousScript) : null;
+  const avgTurn = Math.round((target.avgWordsPerTurnMin + target.avgWordsPerTurnMax) / 2);
+
+  if (stats) {
+    lines.push(
+      "Previous draft measured " + stats.words + " spoken words across " + stats.turns + " turns, estimated runtime " + stats.estimatedDurationSec + "s, and " + stats.showNotes + " show notes.",
+    );
+    lines.push(
+      "Word target: " + target.targetMinWords + " to " + target.targetMaxWords + " spoken words (gate window " + budget.minWords + " to " + budget.maxWords + ").",
+    );
+    if (stats.words < target.targetMinWords) {
+      const toTarget = target.targetMinWords - stats.words;
+      const toMinimum = Math.max(0, budget.minWords - stats.words);
+      const turnsToAdd = Math.ceil(toTarget / avgTurn);
+      const room = Math.max(0, budget.maxTurns - stats.turns);
+      lines.push(
+        "Shortfall: " + toTarget + " words below the " + target.targetMinWords + " word target" + (toMinimum > 0 ? ", and " + toMinimum + " words below the " + budget.minWords + " word minimum" : "") + ".",
+      );
+      if (stats.estimatedDurationSec < budget.minDurationSec) {
+        lines.push(
+          "Runtime shortfall: estimated " + stats.estimatedDurationSec + "s is " + (budget.minDurationSec - stats.estimatedDurationSec) + "s below the " + budget.minDurationSec + "s minimum.",
+        );
+      }
+      if (turnsToAdd <= room) {
+        lines.push(
+          "Expand, do not trim: add about " + turnsToAdd + " new short banter turns (about " + toTarget + " words) of " + target.avgWordsPerTurnMin + " to " + target.avgWordsPerTurnMax + " words each. Have moe fire a hot take, ice answer with a packet number, vinny put a price on it, and dev pull a receipt, trading quick reactions and pile ons across the episode segments. Keep every good line from the previous draft and follow the segment plan. Never pad with monologues.",
+        );
+      } else {
+        lines.push(
+          "Expand, do not trim: only " + room + " more turns fit under the " + budget.maxTurns + " turn maximum, so add about " + room + " short reaction turns and add the remaining words as quick one line reactions and interruptions inside existing exchanges, keeping turns at " + target.avgWordsPerTurnMin + " to " + target.avgWordsPerTurnMax + " words. Keep every good line from the previous draft. Never pad with monologues.",
+        );
+      }
+    } else if (stats.words > target.targetMaxWords) {
+      const over = stats.words - target.targetMaxWords;
+      lines.push(
+        "Excess: " + over + " words above the " + target.targetMaxWords + " word target" + (stats.words > budget.maxWords ? ", and " + (stats.words - budget.maxWords) + " words above the " + budget.maxWords + " word maximum" : "") + ". Tighten the longest turns into short reactions, but do not drop below " + target.targetMinWords + " words.",
+      );
+    } else {
+      lines.push("Word count is inside the target. Keep the same length and pacing while fixing the issues above.");
+    }
+
+    if (stats.showNotes < MIN_SHOW_NOTES) {
+      lines.push(
+        "Show notes: previous draft had " + stats.showNotes + "; " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " are required. Add " + (MIN_SHOW_NOTES - stats.showNotes) + " more grounded bullet" + (MIN_SHOW_NOTES - stats.showNotes === 1 ? "" : "s") + ".",
+      );
+    } else if (stats.showNotes > MAX_SHOW_NOTES) {
+      lines.push(
+        "Show notes: previous draft had " + stats.showNotes + "; " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " are required. Remove " + (stats.showNotes - MAX_SHOW_NOTES) + ".",
+      );
+    } else {
+      lines.push("Show notes: previous draft had " + stats.showNotes + ", inside the required " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + ". Keep " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + ".");
+    }
+  } else {
+    lines.push(
+      "Aim for " + target.targetMinWords + " to " + target.targetMaxWords + " spoken words across " + target.targetMinTurns + " to " + target.targetMaxTurns + " short turns, and return " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
+    );
+    if (priorFailures.some((f) => f.code === "word_budget" || f.code === "duration_bounds" || f.code === "turn_budget")) {
+      lines.push("If the draft was short, expand by adding short banter exchanges between the four hosts rather than trimming or padding monologues.");
+    }
+  }
+
+  lines.push("", "Segment plan to follow:", ...formatSegmentPlan(packet.mode).slice(1, -1));
+  return lines;
 }
 
 export function buildBlitzScriptUserPrompt(
   packet: BlitzEpisodePacket,
   priorFailures?: readonly QualityGateFailure[],
+  previousScript?: BlitzScript | null,
 ): string {
+  const target = MODE_WRITING_TARGETS[packet.mode];
   const lines = [
     "Write the " + packet.mode + " episode for " + packet.weekLabel + " (" + packet.seasonYear + ").",
+    "Aim for " + target.targetMinWords + " to " + target.targetMaxWords + " spoken words across " + target.targetMinTurns + " to " + target.targetMaxTurns + " short turns, with " + MIN_SHOW_NOTES + " to " + MAX_SHOW_NOTES + " show notes.",
     "Packet JSON:",
     JSON.stringify(packet),
   ];
   if (priorFailures && priorFailures.length > 0) {
-    lines.push(
-      "",
-      "The previous draft failed the quality gate. Fix EVERY issue below while keeping all rules intact:",
-      ...priorFailures.map((f, i) =>
-        (i + 1) + ". [" + f.code + "]" + (f.turnIndex !== undefined ? " (turn " + f.turnIndex + ")" : "") + ": " + f.detail,
-      ),
-    );
+    lines.push(...buildRevisionGuidance(packet, priorFailures, previousScript));
   }
   return lines.join("\n");
 }
