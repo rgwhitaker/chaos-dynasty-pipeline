@@ -157,11 +157,26 @@ create table if not exists public.dynasty_member_links (
   league_id integer not null,
   member_user_id bigint not null,
   team_key integer not null,
+  display_name text,
   updated_at timestamptz not null default now(),
   unique (league_id, member_user_id)
 );
 
 alter table public.dynasty_member_links enable row level security;
+
+alter table public.dynasty_member_links
+  add column if not exists display_name text;
+
+alter table public.dynasty_member_links
+  drop constraint if exists dynasty_member_links_display_name_check;
+alter table public.dynasty_member_links
+  add constraint dynasty_member_links_display_name_check check (
+    display_name is null or (
+      display_name = btrim(display_name)
+      and char_length(display_name) between 1 and 32
+      and display_name !~ '[<>@]'
+    )
+  );
 
 -- Week state ------------------------------------------------------------------
 -- Legacy per-(dynasty, week) status history. The *current* week now lives in

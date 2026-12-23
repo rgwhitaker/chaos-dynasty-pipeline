@@ -350,3 +350,29 @@ test("20261223000012_newsletter_editions.sql is present, additive, and enables R
   assert.match(sqlText, /create or replace function public\.release_newsletter_edition_claim/i);
   assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
 });
+
+test("20261223000013_coach_preferred_display_name.sql is additive, idempotent, schema-only, and backfill script covers 6 coaches excluding JPATT", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261223000013_coach_preferred_display_name.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(sqlText, /alter table public\.dynasty_member_links\s+add column if not exists display_name text/i);
+  assert.match(sqlText, /drop constraint if exists dynasty_member_links_display_name_check/i);
+  assert.match(sqlText, /add constraint dynasty_member_links_display_name_check check/i);
+  assert.match(sqlText, /char_length\(display_name\) between 1 and 32/i);
+  assert.match(sqlText, /display_name !~ '\[<>@\]'/i);
+  assert.doesNotMatch(sqlText, /\bupdate\s+public\.dynasty_member_links\b/i);
+
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(schemaText, /display_name text,/i);
+
+  const backfillText = readFileSync(
+    new URL("../scripts/backfill-coach-display-names.sql", import.meta.url),
+    "utf8",
+  );
+  for (const name of ["'Rob'", "'Al'", "'Tony'", "'Kevin'", "'Grice'", "'Derek'"]) {
+    assert.ok(backfillText.includes(name), `Backfill script missing ${name}`);
+  }
+  assert.match(backfillText, /and l\.display_name is null/i);
+  assert.doesNotMatch(backfillText, /'JPATT'/i);
+});
