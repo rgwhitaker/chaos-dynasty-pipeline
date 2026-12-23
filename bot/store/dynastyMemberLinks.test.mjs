@@ -23,9 +23,11 @@ function loadStore() {
     getSupabaseServiceClient: () => ({}),
     hasSupabaseServiceCredentials: () => false,
   };
+  const coachNameMod = compileTs("../../lib/dynasty/coachName.ts", {});
   const linksMod = compileTs("./dynastyMemberLinks.ts", {
     "@/lib/supabase/service": supabaseStub,
     "@/bot/store/memberUserId": memberUserIdMod,
+    "@/lib/dynasty/coachName": coachNameMod,
   });
   const advanceMod = compileTs("./dynastyAdvanceStore.ts", {
     "@/lib/supabase/service": supabaseStub,
@@ -46,7 +48,7 @@ test("member links are unique per Dynasty member and can be reassigned or remove
   await store.link(first);
   assert.deepEqual(
     JSON.parse(JSON.stringify(await store.findByMember(123, 2001))),
-    first,
+    { ...first, displayName: null },
   );
 
   await assert.rejects(
@@ -92,4 +94,51 @@ test("ready declarations round-trip 64-bit member user IDs in memory and from Su
   const supaStore = new SupabaseDynastyAdvanceStore(fakeClient);
   const supaDecls = await supaStore.listDeclarations(123, "123:2027:8");
   assert.equal(supaDecls[0].memberUserId, 1005453896963);
+});
+
+test("displayName round-trips, preserves on omitted re-link, clears on null, and resets when switching members", async () => {
+  const { InMemoryDynastyMemberLinkStore } = loadStore();
+  const store = new InMemoryDynastyMemberLinkStore();
+
+  await store.link({
+    discordUserId: "discord-rob",
+    leagueId: 5659488,
+    memberUserId: 169583228,
+    teamKey: 1,
+    displayName: "  Rob  ",
+  });
+  assert.equal((await store.findByMember(5659488, 169583228)).displayName, "Rob");
+
+  // Omitted displayName on same member preserves existing
+  await store.link({
+    discordUserId: "discord-rob",
+    leagueId: 5659488,
+    memberUserId: 169583228,
+    teamKey: 1,
+  });
+  assert.equal((await store.findByMember(5659488, 169583228)).displayName, "Rob");
+
+  // Same Discord user moved to a different member does NOT carry old display name
+  await store.link({
+    discordUserId: "discord-rob",
+    leagueId: 5659488,
+    memberUserId: 169580312,
+    teamKey: 2,
+  });
+  assert.equal((await store.findByMember(5659488, 169580312)).displayName, null);
+
+  // setDisplayName sets, normalizes, clears, and returns false for unknown member
+  assert.equal(await store.setDisplayName(5659488, 169580312, "  Al "), true);
+  assert.equal((await store.findByMember(5659488, 169580312)).displayName, "Al");
+  assert.equal(await store.setDisplayName(5659488, 999999, "Nobody"), false);
+
+  // Explicit null clears
+  await store.link({
+    discordUserId: "discord-rob",
+    leagueId: 5659488,
+    memberUserId: 169580312,
+    teamKey: 2,
+    displayName: null,
+  });
+  assert.equal((await store.findByMember(5659488, 169580312)).displayName, null);
 });
