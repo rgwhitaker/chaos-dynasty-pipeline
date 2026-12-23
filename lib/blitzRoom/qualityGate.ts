@@ -3,8 +3,13 @@ import {
   CHARACTER_BIBLE,
 } from "./characterBible";
 import { AI_DISCLOSURE_TEXT, hasValidDisclosureTurn } from "./disclosure";
-import { MODE_BUDGETS } from "./scriptPrompt";
+import { ESTIMATE_SEGMENT_GAP_MS, ESTIMATE_STANDARD_GAP_MS, MODE_BUDGETS } from "./scriptPrompt";
 import { countWords, validateBlitzScript } from "./scriptValidate";
+import {
+  MAX_SPEECH_TAGS_PER_EPISODE,
+  countAllowedSpeechTags,
+  findDisallowedSpeechTags,
+} from "./speechTags";
 import {
   findAntiSlopMatch,
   hasDisallowedDash,
@@ -13,11 +18,8 @@ import {
 import type {
   BlitzEpisodePacket,
   BlitzScript,
-  BlitzSpeaker,
   QualityGateFailure,
 } from "./types";
-
-const ALL_SPEAKERS: readonly BlitzSpeaker[] = ["moe", "ice", "vinny", "dev"];
 
 export interface DeterministicGateResult {
   passed: boolean;
@@ -35,11 +37,11 @@ export function estimateEpisodeDurationSec(script: BlitzScript, hasIntro = false
     const prev = i > 0 ? script.turns[i - 1] : null;
     if (prev) {
       if (turn.segment && prev.segment && turn.segment !== prev.segment) {
-        pauseMs += 600;
+        pauseMs += ESTIMATE_SEGMENT_GAP_MS;
       } else if (turn.speaker !== prev.speaker) {
-        pauseMs += turn.pause_after_ms ?? 220;
+        pauseMs += ESTIMATE_STANDARD_GAP_MS;
       } else {
-        pauseMs += turn.pause_after_ms ?? 120;
+        pauseMs += ESTIMATE_STANDARD_GAP_MS;
       }
     }
   }
@@ -74,18 +76,16 @@ export function runDeterministicQualityGate(
   }
 
   const budget = MODE_BUDGETS[packet.mode];
-  const speakerTurns: Record<BlitzSpeaker, number> = { moe: 0, ice: 0, vinny: 0, dev: 0 };
-  const speakerWords: Record<BlitzSpeaker, number> = { moe: 0, ice: 0, vinny: 0, dev: 0 };
-  let totalContentWords = 0;
+  const roleTurns = { moe: 0, ice: 0, vinnyInSegment: 0, dev: 0 };
 
   script.turns.forEach((turn, idx) => {
     const isDisclosure = turn.segment === "disclosure" || turn.text.trim() === AI_DISCLOSURE_TEXT;
     if (isDisclosure) return;
 
-    const words = countWords(turn.text);
-    speakerTurns[turn.speaker] += 1;
-    speakerWords[turn.speaker] += words;
-    totalContentWords += words;
+    if (turn.speaker === "moe") roleTurns.moe += 1;
+    if (turn.speaker === "ice") roleTurns.ice += 1;
+    if (turn.speaker === "dev") roleTurns.dev += 1;
+    if (turn.speaker === "vinny" && turn.segment === "vinny") roleTurns.vinnyInSegment += 1;
 
     if (hasDisallowedDash(turn.text)) {
       failures.push({
@@ -136,7 +136,8 @@ export function runDeterministicQualityGate(
       }
     }
 
-    if (idx > 1 && idx < script.turns.length - 2 && /the chaos blitz room/i.test(turn.text)) {
+    const isShowOpenTurn = idx <= 3 || turn.segment === "intro" || turn.segment === "cold_open";
+    if (!isShowOpenTurn && idx < script.turns.length - 2 && /the chaos blitz room/i.test(turn.text)) {
       failures.push({
         code: "mid_episode_title_restatement",
         stage: "stage_a",
@@ -147,36 +148,42 @@ export function runDeterministicQualityGate(
     }
   });
 
-  for (const speaker of ALL_SPEAKERS) {
-    if (speakerTurns[speaker] < budget.minTurnsPerSpeaker) {
+  // Speech tags: only the allowlisted xAI inline tags may appear, and no more than the per episode maximum.
+  let allowedTagCount = 0;
+  script.turns.forEach((turn, idx) => {
+    if (turn.segment === "disclosure" || turn.text.trim() === AI_DISCLOSURE_TEXT) return;
+    const bad = findDisallowedSpeechTags(turn.text);
+    if (bad.length > 0) {
       failures.push({
-        code: "speaker_turn_floor",
+        code: "undocumented_speech_tag",
         stage: "stage_a",
-        speaker,
-        detail:
-          speaker +
-          " has " +
-          speakerTurns[speaker] +
-          " turns; minimum is " +
-          budget.minTurnsPerSpeaker +
-          ".",
+        turnIndex: idx,
+        speaker: turn.speaker,
+        detail: "Turn contains speech tags that are not allowed: " + bad.join(", ") + ". Only [laugh], [chuckle], [sigh], and [pause] are allowed.",
       });
     }
-    if (totalContentWords > 0) {
-      const share = speakerWords[speaker] / totalContentWords;
-      if (share > 0.45) {
-        failures.push({
-          code: "speaker_word_cap",
-          stage: "stage_a",
-          speaker,
-          detail:
-            speaker +
-            " has " +
-            Math.round(share * 100) +
-            "% of spoken words (cap is 45%).",
-        });
-      }
-    }
+    allowedTagCount += countAllowedSpeechTags(turn.text);
+  });
+  if (allowedTagCount > MAX_SPEECH_TAGS_PER_EPISODE) {
+    failures.push({
+      code: "speech_tag_overuse",
+      stage: "stage_a",
+      detail: "Episode uses " + allowedTagCount + " speech tags; use at most " + MAX_SPEECH_TAGS_PER_EPISODE + ", only where genuinely funny.",
+    });
+  }
+
+  // Role presence: Moe and Ice both speak, Vinny appears in his vinny segment, and Dev appears at least once.
+  const missingRoles: string[] = [];
+  if (roleTurns.moe === 0) missingRoles.push("Moe never speaks");
+  if (roleTurns.ice === 0) missingRoles.push("Ice never speaks");
+  if (roleTurns.vinnyInSegment === 0) missingRoles.push("Vinny does not appear in his vinny segment");
+  if (roleTurns.dev === 0) missingRoles.push("Dev never appears");
+  if (missingRoles.length > 0) {
+    failures.push({
+      code: "role_presence",
+      stage: "stage_a",
+      detail: "Role presence failed: " + missingRoles.join("; ") + ".",
+    });
   }
 
   const estimatedDurationSec = estimateEpisodeDurationSec(script, options?.hasIntro);

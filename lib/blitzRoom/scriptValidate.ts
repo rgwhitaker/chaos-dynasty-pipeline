@@ -1,5 +1,6 @@
 import { hasDisallowedDash, normalizeDisallowedDashes } from "@/lib/commentary/validateCopy";
 import { AI_DISCLOSURE_TEXT } from "./disclosure";
+import { stripAllSpeechTags } from "./speechTags";
 import { MODE_BUDGETS, maxSpokenCharsForMode } from "./scriptPrompt";
 import type { BlitzEpisodePacket, BlitzScript, BlitzScriptTurn, BlitzSpeaker } from "./types";
 
@@ -10,7 +11,7 @@ const MENTION_OR_URL_RE = /<[@#]&?!?d+>|https?:\/\/\S+|www\.\S+|(^|\s)#[A-Za-z0-
 const SCORE_PAIR_RE = /\b\d{1,2}\s*(?:to|-)\s*\d{1,2}\b/i;
 
 export function countWords(text: string): number {
-  const trimmed = text.trim();
+  const trimmed = stripAllSpeechTags(text).trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
 }
@@ -110,7 +111,7 @@ export function validateBlitzScript(
 
   if (!script.title) failures.push({ code: "empty_title", detail: "Title is required." });
   if (!script.summary) failures.push({ code: "empty_summary", detail: "Summary is required." });
-  if (script.showNotes.length < 3 || script.showNotes.length > 6) {
+  if (script.showNotes.length < 3 || script.showNotes.length > 5) {
     failures.push({ code: "show_notes_count", detail: "Show notes should contain 3 to 5 bullets." });
   }
 
@@ -127,15 +128,7 @@ export function validateBlitzScript(
     }
   }
 
-  const contentTurns = script.turns.filter(
-    (t) => t.segment !== "disclosure" && t.text.trim() !== AI_DISCLOSURE_TEXT,
-  );
-  if (contentTurns.length < budget.minTurns || contentTurns.length > budget.maxTurns) {
-    failures.push({
-      code: "turn_budget",
-      detail: "Turn count " + contentTurns.length + " outside " + budget.minTurns + " to " + budget.maxTurns + ".",
-    });
-  }
+  // Turn count quotas are intentionally not enforced; length is guarded by words, duration, and characters.
 
   let totalWords = 0;
   let totalChars = 0;

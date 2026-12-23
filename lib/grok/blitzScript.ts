@@ -1,19 +1,64 @@
 import { generateNarrative } from "@/lib/grok/client";
 import { ANTI_SLOP_PHRASES, formatCharacterBibleForPrompt } from "@/lib/blitzRoom/characterBible";
-import { buildBlitzScriptSystemPrompt, buildBlitzScriptUserPrompt } from "@/lib/blitzRoom/scriptPrompt";
+import {
+  buildBlitzOutlineSystemPrompt,
+  buildBlitzOutlineUserPrompt,
+  buildBlitzScriptSystemPrompt,
+  buildBlitzScriptUserPrompt,
+  buildFallbackBlitzOutline,
+  parseBlitzOutlineJson,
+  type BlitzShowOutline,
+} from "@/lib/blitzRoom/scriptPrompt";
 import { parseBlitzScriptJson } from "@/lib/blitzRoom/scriptValidate";
 import type { BlitzEpisodePacket, BlitzScript, QualityGateFailure } from "@/lib/blitzRoom/types";
 import type { DetectedBlitzEvent } from "@/lib/blitzRoom/xposts";
 import type { CommentaryPersonality } from "@/lib/commentary/personalities";
 import { validateCommentaryCopy } from "@/lib/commentary/validateCopy";
 
+const outlineCache = new Map<string, Promise<BlitzShowOutline>>();
+const OUTLINE_CACHE_LIMIT = 20;
+
+/**
+ * Step 1: build the show outline once per league packet, so every Stage A and Stage B
+ * script attempt and revision stays anchored to the same outline. Falls back to a
+ * deterministic packet grounded outline if the outline call fails or returns bad JSON.
+ */
+export async function getBlitzShowOutline(packet: BlitzEpisodePacket): Promise<BlitzShowOutline> {
+  const key = JSON.stringify(packet);
+  const cached = outlineCache.get(key);
+  if (cached) return cached;
+  const pending = (async (): Promise<BlitzShowOutline> => {
+    try {
+      const raw = await generateNarrative(buildBlitzOutlineUserPrompt(packet), buildBlitzOutlineSystemPrompt(packet), {
+        temperature: 0.6,
+      });
+      return parseBlitzOutlineJson(raw) ?? buildFallbackBlitzOutline(packet);
+    } catch {
+      return buildFallbackBlitzOutline(packet);
+    }
+  })();
+  outlineCache.set(key, pending);
+  if (outlineCache.size > OUTLINE_CACHE_LIMIT) {
+    const oldest = outlineCache.keys().next().value;
+    if (oldest !== undefined) outlineCache.delete(oldest);
+  }
+  return pending;
+}
+
+export function clearBlitzShowOutlineCache(): void {
+  outlineCache.clear();
+}
+
+/** Step 2: write the script from the outline. Outline is generated once and reused across revisions. */
 export async function generateBlitzEpisodeScript(
   packet: BlitzEpisodePacket,
   priorFailures?: readonly QualityGateFailure[],
   previousScript?: BlitzScript | null,
+  outline?: BlitzShowOutline | null,
 ): Promise<BlitzScript | null> {
+  const showOutline = outline ?? (await getBlitzShowOutline(packet));
   const systemPrompt = buildBlitzScriptSystemPrompt(packet);
-  const userPrompt = buildBlitzScriptUserPrompt(packet, priorFailures, previousScript);
+  const userPrompt = buildBlitzScriptUserPrompt(packet, priorFailures, previousScript, showOutline);
 
   const raw = await generateNarrative(userPrompt, systemPrompt, {
     temperature: 0.8,
