@@ -3,7 +3,7 @@ import type { Client, MessageCreateOptions } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { notifyCommissioners } from "@/bot/commissionerNotifications";
 import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
-import { logError } from "@/bot/logger";
+import { logBot, logError } from "@/bot/logger";
 import { getWeekAnnouncementStore, type ClaimedWeekAnnouncement } from "@/bot/store/weekAnnouncementStore";
 import { formatDeadline } from "@/bot/ui/weekDeadline";
 import { getWeekName } from "@/lib/weekSchedule";
@@ -45,6 +45,14 @@ export async function processWeekAnnouncements(client: Client): Promise<void> {
   for (let count = 0; count < 50; count++) {
     const announcement = await store.claim(dynastyId, randomUUID());
     if (!announcement) return;
+    if (announcement.previousWeek === announcement.currentWeek) {
+      // Same in-bot week under a new API period (e.g. PRE Wk 1 -> PRE Wk 2): nothing to announce or escalate.
+      logBot(
+        `Skipping same-week announcement for ${announcement.periodKey} (${getWeekName(announcement.currentWeek)}).`,
+      );
+      await store.finish(announcement, true);
+      continue;
+    }
     let success = false;
     try {
       if (announcement.status === "pending") {
