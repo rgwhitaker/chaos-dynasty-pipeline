@@ -1,7 +1,9 @@
 import type { Message } from "discord.js";
 import { getGuildId } from "@/bot/config";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import { formatEloContext, getEloRankings } from "@/bot/elo";
 import { logError } from "@/bot/logger";
+import { handleCoachNameMessage } from "@/bot/coachRegistration";
 import { handleCoachHistoryMessage, loadCoachSeasons } from "@/bot/coachHistory";
 import { approvedMemoryChannels, formatSharedMemories, loadSharedMemories, withMemoryLock } from "@/bot/memory";
 import { handlePvpLedgerRequest, summarizePvpScores } from "@/bot/pvpLedger";
@@ -35,6 +37,10 @@ const CHAT_SYSTEM_PROMPT = [
   "Do not bring member status into unrelated answers or treat it as evidence of game ability, motivation, or likely outcomes.",
   "For a betting-line request, give an opinionated estimate grounded in relevant available game or matchup information;",
   "if the available evidence is limited, say so rather than inventing support for the line.",
+  "Use the supplied Elo rankings for questions about rankings, power rankings, or who is favored between coaches.",
+  "Elo covers user-vs-user games across all seasons and belongs to the coach, not the school. Match coaches by discord_user_id or team when nicknames differ.",
+  "For a favorite, win probability is 1 / (1 + 10^((opponent Elo - own Elo) / 400)); present it as an estimate from past results.",
+  "Quote only supplied Elo ratings and movement. If they are unavailable or a coach is missing, say so rather than inventing a rating.",
   "Confirmed member-reported PvP results may also be included; describe them as reported scores.",
   "Analyze the complete supplied confirmed PvP ledger to answer statistical and open-ended questions, including statistics that are not precomputed.",
   "Use supplied precomputed records and head-to-head totals when they directly answer the question; they are a convenience, not a limit on your analysis.",
@@ -127,6 +133,8 @@ export async function handleBotMention(message: Message): Promise<void> {
     return;
   }
 
+  if (await handleCoachNameMessage(message, prompt)) return;
+
   await withMemoryLock(async () => {
     try {
       const channelIds = approvedMemoryChannels(message.channelId);
@@ -169,9 +177,15 @@ export async function handleBotMention(message: Message): Promise<void> {
         prompt,
         [message.author.id, ...relevantUserIds],
       );
-      const [scores, coachSeasons] = await Promise.all([
+      const [scores, coachSeasons, eloRankings] = await Promise.all([
         loadAllPvpScores(message.guildId, message.channelId),
         loadCoachSeasons(message.guildId, message.channelId),
+        channelIds.length
+          ? getEloRankings(dynastySnapshot?.response.league_id).catch((error) => {
+              logError("Failed to load Elo rankings for bot chat", error);
+              return undefined;
+            })
+          : Promise.resolve(undefined),
       ]);
       const linkedDiscordUsers = new Map(
         (dynastySnapshot?.links ?? []).map((link) => [link.memberUserId, link.discordUserId]),
@@ -191,6 +205,12 @@ export async function handleBotMention(message: Message): Promise<void> {
           "Precomputed totals across all accessible confirmed PvP results (JSON):",
           JSON.stringify(summarizePvpScores(scores)),
         ] : []),
+        "Current Elo rankings for registered coaches, best first (JSON):",
+        eloRankings
+          ? formatEloContext(eloRankings, new Map(
+              (dynastySnapshot?.response.data ?? []).map((member) => [member.user_id, member.team_name]),
+            ))
+          : "Elo rankings are unavailable.",
         "Confirmed member-reported coach assignments by season (JSON):",
         ...coachSeasons.sort((a, b) =>
           Number(prompt.includes(String(b.year))) - Number(prompt.includes(String(a.year))) || b.year - a.year)

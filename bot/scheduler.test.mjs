@@ -26,6 +26,10 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
     } },
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async (_client, value) => calls.push(["sync", value]) },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async (_client, value) => calls.push(["advance", value]) },
+    "@/bot/elo": { syncEloRankings: async (_client, value) => {
+      calls.push(["elo", value]);
+      throw new Error("Elo unavailable");
+    } },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
   };
@@ -48,11 +52,13 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
   assert.equal(fetchCount, 1);
   release(snapshot);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard"]);
+  assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard", "elo", "error"]);
   poll();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(fetchCount, 2);
-  assert.deepEqual(calls.map(([name]) => name), ["sync", "advance", "dashboard", "sync", "advance", "dashboard"]);
+  assert.deepEqual(calls.map(([name]) => name), [
+    "sync", "advance", "dashboard", "elo", "error", "sync", "advance", "dashboard", "elo", "error",
+  ]);
 });
 
 test("announcement retries run independently of failed API polls and do not overlap", async () => {
@@ -72,6 +78,7 @@ test("announcement retries run independently of failed API polls and do not over
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { throw new Error("offline"); } },
     "@/bot/dynastyWeekSync": {},
     "@/bot/dynastyEarlyAdvance": {},
+    "@/bot/elo": {},
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {
       deliveryCalls++;
       if (deliveryCalls === 1) await blocked;

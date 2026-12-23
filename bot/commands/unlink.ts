@@ -2,6 +2,7 @@ import { SlashCommandBuilder } from "discord.js";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
 import { getLeagueConfig } from "@/bot/config";
+import { refreshEloCoaches } from "@/bot/elo";
 import { isCommissioner } from "@/bot/permissions";
 import { logError } from "@/bot/logger";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
@@ -39,6 +40,8 @@ export const unlinkCommand: BotCommand = {
 
       if (memberLink) {
         await updateStatusDashboard(interaction.client);
+        await refreshEloCoaches(memberLink.leagueId).catch((error) =>
+          logError("Failed to update Elo coaches after unlinking a member", error));
       }
 
       if (!memberLink && !team) {
