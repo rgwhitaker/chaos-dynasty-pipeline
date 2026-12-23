@@ -21,6 +21,7 @@ function loadTs(relPath, deps = {}) {
   return mod.exports;
 }
 
+const speechTagsEarly = loadTs("../lib/blitzRoom/speechTags.ts");
 const personalities = loadTs("../lib/commentary/personalities.ts");
 const rotation = loadTs("../lib/commentary/rotation.ts");
 const elo = loadTs("../lib/elo.ts");
@@ -35,6 +36,7 @@ const bible = loadTs("../lib/blitzRoom/characterBible.ts");
 const disclosure = loadTs("../lib/blitzRoom/disclosure.ts");
 const validateCopy = loadTs("../lib/commentary/validateCopy.ts", { "@/lib/blitzRoom/characterBible": bible });
 const showNotes = loadTs("../lib/blitzRoom/showNotes.ts", {
+  "../lib/blitzRoom/speechTags": speechTagsEarly,
   "@/lib/commentary/validateCopy": validateCopy,
   "./disclosure": disclosure,
 });
