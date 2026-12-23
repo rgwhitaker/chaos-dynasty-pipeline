@@ -185,3 +185,13 @@ test("missing logos fall back to initials badge without throwing", async () => {
   assert.equal(meta.width, 1200);
   assert.equal(meta.height, 900);
 });
+
+test("Daily Drive callout renders as a flat editorial note without a bordered button-like card rect", () => {
+  const input = sampleGameWeekInput();
+  const built = card.buildWeekAdvanceCardSvg(input, { hasLogo: () => false });
+  // Expect a hairline editorial divider line for Daily Drive
+  assert.match(built.svg, /<line x1="708" y1="[^"]+" x2="1156" y2="[^"]+" stroke="#273244"/);
+  // Only the 3 non-Daily-Drive callouts should render rx="14" cards in the right column (x="708")
+  const rightColCards = built.svg.match(/<rect x="708" y="[^"]+" width="448" height="[^"]+" rx="14"/g) ?? [];
+  assert.equal(rightColCards.length, 3);
+});

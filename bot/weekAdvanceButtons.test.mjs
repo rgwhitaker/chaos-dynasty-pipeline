@@ -25,7 +25,10 @@ function loadTs(relPath, deps = {}) {
 }
 
 const weekSchedule = loadTs("../lib/weekSchedule.ts");
-const dynastyMembers = loadTs("./dynastyMembers.ts");
+const coachName = loadTs("../lib/dynasty/coachName.ts");
+const dynastyMembers = loadTs("./dynastyMembers.ts", {
+  "@/lib/dynasty/coachName": coachName,
+});
 const dynastyReadiness = loadTs("./dynastyReadiness.ts", {
   "@/bot/dynastyMembers": dynastyMembers,
 });
@@ -61,6 +64,16 @@ function createHarness(overrides = {}) {
     "@/bot/dynastyMembers": dynastyMembers,
     "@/bot/dynastyWeekSync": dynastyWeekSync,
     "@/bot/logger": { logError: () => {} },
+    "@/bot/store/newsletterEditionStore": {
+      getNewsletterEditionStore: () => ({
+        getLatestPublished: async () => overrides.latestPublishedEdition,
+      }),
+    },
+    "@/bot/store/newsletterEditionStore": {
+      getNewsletterEditionStore: () => ({
+        getLatestPublished: async () => overrides.latestPublishedEdition,
+      }),
+    },
     "@/bot/store/dynastyAdvanceStore": { getDynastyAdvanceStore: () => advanceStore },
     "@/bot/statusDashboard": { updateStatusDashboard: async (...args) => dashboardCalls.push(args) },
     "@/bot/dynastyAdvanceNotifications": { checkAllReadyAfterDeclaration: async (...args) => allReadyCalls.push(args) },
@@ -130,6 +143,11 @@ function createHarness(overrides = {}) {
     },
     "@/bot/recruitingButtons": {
       buildRecruitingComponents: () => [{ type: "recruiting-row" }],
+    },
+    "@/bot/store/newsletterEditionStore": {
+      getNewsletterEditionStore: () => ({
+        getLatestPublished: async () => overrides.latestPublishedEdition,
+      }),
     },
     "@/bot/store/dynastyAdvanceStore": { getDynastyAdvanceStore: () => advanceStore },
     "@/bot/ui/recruitingPoster": {
@@ -307,4 +325,81 @@ test("Recruiting News replies ephemerally with poster + components, or friendly 
   const i404 = makeInteraction("week-advance:recruiting:5659488:2026:3");
   await h404.buttons.handleWeekAdvanceButton(i404);
   assert.match(i404.replies[0].content, /isn't available yet/i);
+});
+
+test("buildWeekAdvanceButtons includes 4th Daily Drive button and parses newsletter customId", () => {
+  const h = createHarness();
+  const row = h.buttons.buildWeekAdvanceButtons("5659488:2026:3");
+  const json = row.toJSON();
+  assert.equal(json.components.length, 4);
+  assert.equal(json.components[3].custom_id, "week-advance:newsletter:5659488:2026:3");
+  assert.equal(json.components[3].label, "Daily Drive");
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(h.buttons.parseWeekAdvanceCustomId("week-advance:newsletter:5659488:2026:3"))),
+    { action: "newsletter", leagueId: 5659488, season: 2026, periodId: 3 },
+  );
+});
+
+test("Daily Drive button returns stored published edition summary + link without calling Grok, and clean empty note in Preseason", async () => {
+  // Published edition exists
+  const hPublished = createHarness({
+    latestPublishedEdition: {
+      leagueId: 5659488,
+      season: 2026,
+      periodId: 3,
+      periodText: "2026 REG Wk 1",
+      editionKind: "weekly",
+      status: "published",
+      headline: "Ohio State Edges Oregon in Week 1 Thriller",
+      editorial: {
+        headline: "Ohio State Edges Oregon in Week 1 Thriller",
+        subhead: "Kevin climbs to #1 in Elo after a late stop.",
+        sections: { results: "Kevin knocked off Al 31-24 in the marquee opener." },
+        storylineCallouts: [],
+      },
+      channelId: "chan-news",
+      messageId: "msg-999",
+    },
+  });
+  const iPub = makeInteraction("week-advance:newsletter:5659488:2026:3");
+  iPub.guildId = "guild-1";
+  await hPublished.buttons.handleWeekAdvanceButton(iPub);
+  assert.equal(iPub.defers[0].ephemeral, true);
+  assert.match(iPub.replies[0].content, /Ohio State Edges Oregon in Week 1 Thriller/);
+  assert.match(iPub.replies[0].content, /Kevin knocked off Al 31-24/);
+  assert.ok(iPub.replies[0].content.includes("https://discord.com/channels/guild-1/chan-news/msg-999"));
+
+  // No edition exists yet (Preseason)
+  const hEmpty = createHarness({ latestPublishedEdition: undefined });
+  const iEmpty = makeInteraction("week-advance:newsletter:5659488:2026:1");
+  await hEmpty.buttons.handleWeekAdvanceButton(iEmpty);
+  assert.equal(iEmpty.defers[0].ephemeral, true);
+  assert.match(iEmpty.replies[0].content, /hasn't published its first edition yet/i);
+  assert.match(iEmpty.replies[0].content, /first week advance/i);
+});
+
+test("Matchup Previews button shows preferred display names in parentheses", async () => {
+  const h = createHarness({
+    snapshot: {
+      response: {
+        league_id: 5659488,
+        data_version: 12,
+        period: { id: 3, season: 2026, season_text: "2026 REG Wk 1", first_seen_at: "", last_seen_at: "" },
+        data: [
+          { user_id: 101, user_name: "Alonius38", team_key: 10, team_name: "Oregon", role: "Owner", ready_to_advance: false },
+          { user_id: 102, user_name: "Buckeye3333", team_key: 20, team_name: "Ohio State", role: "Member", ready_to_advance: true },
+        ],
+      },
+      links: [
+        { discordUserId: "u-oregon", leagueId: 5659488, memberUserId: 101, teamKey: 10, displayName: "Al" },
+        { discordUserId: "u-osu", leagueId: 5659488, memberUserId: 102, teamKey: 20, displayName: null },
+      ],
+      pulledAt: "2026-12-23T00:00:00Z",
+      periodDisplayName: "2026 REG Wk 1",
+    },
+  });
+  const i = makeInteraction("week-advance:matchups:5659488:2026:3");
+  await h.buttons.handleWeekAdvanceButton(i);
+  assert.match(i.replies[0].content, /\*\*Oregon\*\* \(Al\)/);
+  assert.match(i.replies[0].content, /\*\*Ohio State\*\* \(Buckeye3333\)/);
 });

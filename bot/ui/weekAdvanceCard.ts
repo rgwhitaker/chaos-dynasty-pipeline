@@ -63,6 +63,8 @@ export interface WeekAdvanceCallout {
   body: string;
   accent: WeekAdvanceCalloutAccent;
   logoTeamName?: string;
+  /** "note" renders as a flat, borderless editorial margin note (non-interactive). */
+  variant?: "card" | "note";
 }
 
 export interface WeekAdvanceCardInput {
@@ -815,37 +817,61 @@ export function buildWeekAdvanceCardSvg(
     callouts.forEach((callout, index) => {
       const y = cTop + index * (cH + cGap);
       const color = accentColor(callout.accent);
-      const showLogo = Boolean(callout.logoTeamName && hasLogo(callout.logoTeamName));
-      const textMaxWidth = RW - 26 - (showLogo ? 74 : 20);
+      const isEditorialNote =
+        callout.variant === "note" || callout.key.trim().toUpperCase() === "DAILY DRIVE";
+      const showLogo = !isEditorialNote && Boolean(callout.logoTeamName && hasLogo(callout.logoTeamName));
+      const textX = isEditorialNote ? RX + 18 : RX + 26;
+      const textMaxWidth = RW - (textX - RX) - (showLogo ? 74 : 16);
 
-      s.push(
-        `<rect x="${RX}" y="${y}" width="${RW}" height="${cH}" rx="14" fill="${COLORS.card}" stroke="${COLORS.cardStroke}" stroke-width="2"/>`,
-      );
-      s.push(
-        `<rect x="${RX}" y="${y + 16}" width="6" height="${cH - 32}" rx="3" fill="${color}"/>`,
-      );
+      if (isEditorialNote) {
+        // Non-interactive editorial margin note: hairline top rule + thin left rule, no button-like pill box.
+        s.push(
+          `<line x1="${RX}" y1="${y + 4}" x2="${RX + RW}" y2="${y + 4}" stroke="#273244" stroke-width="1.5"/>`,
+        );
+        s.push(
+          `<rect x="${RX}" y="${y + 18}" width="3" height="${Math.max(36, cH - 28)}" fill="${color}" fill-opacity="0.8"/>`,
+        );
+      } else {
+        s.push(
+          `<rect x="${RX}" y="${y}" width="${RW}" height="${cH}" rx="14" fill="${COLORS.card}" stroke="${COLORS.cardStroke}" stroke-width="2"/>`,
+        );
+        s.push(
+          `<rect x="${RX}" y="${y + 16}" width="6" height="${cH - 32}" rx="3" fill="${color}"/>`,
+        );
+      }
 
       // Center the 3-line text block vertically inside taller cards when < 4 callouts
       const baseOffset = Math.max(0, (cH - 117.5) / 2);
       s.push(
         renderGlyphText(
           callout.key,
-          RX + 26,
+          textX,
           y + 32 + baseOffset,
-          { size: 14, weight: 700, color, spacing: 1.8, maxWidth: textMaxWidth },
+          {
+            size: 14,
+            weight: 700,
+            color: isEditorialNote ? "#8fb5e8" : color,
+            spacing: 2,
+            maxWidth: textMaxWidth,
+          },
           renderedTexts,
         ),
       );
-      let titleSize = 22;
-      while (titleSize > 18 && measureCardText(callout.title, { size: titleSize, weight: 700 }) > textMaxWidth) {
+      let titleSize = isEditorialNote ? 20 : 22;
+      while (titleSize > 17 && measureCardText(callout.title, { size: titleSize, weight: 700 }) > textMaxWidth) {
         titleSize -= 0.5;
       }
       s.push(
         renderGlyphText(
           callout.title,
-          RX + 26,
+          textX,
           y + 62 + baseOffset,
-          { size: titleSize, weight: 700, color: COLORS.white, maxWidth: textMaxWidth },
+          {
+            size: titleSize,
+            weight: 700,
+            color: isEditorialNote ? "#dce4ee" : COLORS.white,
+            maxWidth: textMaxWidth,
+          },
           renderedTexts,
         ),
       );
@@ -856,7 +882,7 @@ export function buildWeekAdvanceCardSvg(
       s.push(
         renderGlyphText(
           callout.body,
-          RX + 26,
+          textX,
           y + 90 + baseOffset,
           { size: bodySize, weight: 400, color: COLORS.muted, maxWidth: textMaxWidth },
           renderedTexts,
@@ -933,5 +959,6 @@ export async function renderWeekAdvanceCard(input: WeekAdvanceCardInput): Promis
   if (overlays.length === 0) {
     return base;
   }
+
   return sharp(base).composite(overlays).png({ compressionLevel: 9 }).toBuffer();
 }

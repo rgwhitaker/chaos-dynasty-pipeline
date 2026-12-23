@@ -5,7 +5,13 @@ import {
   type ButtonInteraction,
 } from "discord.js";
 import type { Game, Standing } from "cfb27-dynasty";
-import { isDynastySyncAccount, listActiveHumanCoaches } from "@/bot/dynastyMembers";
+import {
+  buildCoachDisplayNameByTeamKey,
+  buildCoachDisplayNameMap,
+  coachDisplayNameForMember,
+  isDynastySyncAccount,
+  listActiveHumanCoaches,
+} from "@/bot/dynastyMembers";
 import { computeCoachReadiness } from "@/bot/dynastyReadiness";
 import {
   applyReadyDeclaration,
@@ -30,6 +36,7 @@ import {
 } from "@/bot/recruiting";
 import { buildRecruitingComponents } from "@/bot/recruitingButtons";
 import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
+import { getNewsletterEditionStore } from "@/bot/store/newsletterEditionStore";
 import { renderRecruitingClassPoster } from "@/bot/ui/recruitingPoster";
 import { normalizeScheduleWeekIndex } from "@/bot/weekAdvanceCardData";
 import { formatRecruitingSummary } from "@/lib/recruiting/news";
@@ -37,7 +44,7 @@ import { getWeekByIndex, getWeekName } from "@/lib/weekSchedule";
 
 export const WEEK_ADVANCE_BUTTON_PREFIX = "week-advance:";
 
-export type WeekAdvanceButtonAction = "ready" | "matchups" | "recruiting";
+export type WeekAdvanceButtonAction = "ready" | "matchups" | "recruiting" | "newsletter";
 
 export interface ParsedWeekAdvanceCustomId {
   action: WeekAdvanceButtonAction;
@@ -46,7 +53,7 @@ export interface ParsedWeekAdvanceCustomId {
   periodId: number;
 }
 
-const CUSTOM_ID_REGEX = /^week-advance:(ready|matchups|recruiting):(\d+):(\d+):(\d+)$/;
+const CUSTOM_ID_REGEX = /^week-advance:(ready|matchups|recruiting|newsletter):(\d+):(\d+):(\d+)$/;
 
 export function parseWeekAdvanceCustomId(
   customId: string,
@@ -90,6 +97,11 @@ export function buildWeekAdvanceButtons(
       .setLabel("Recruiting News")
       .setStyle(ButtonStyle.Secondary)
       .setEmoji("🎯"),
+    new ButtonBuilder()
+      .setCustomId(`week-advance:newsletter:${periodKey}`)
+      .setLabel("Daily Drive")
+      .setStyle(ButtonStyle.Secondary)
+      .setEmoji("📰"),
   );
 }
 
@@ -247,6 +259,8 @@ async function handleMatchupPreviewsClick(
     const standings = standingsRes.status === "fulfilled" ? standingsRes.value.data : [];
     const standingsByTeamKey = new Map(standings.map((s) => [s.team_key, s]));
 
+    const displayNameByMember = buildCoachDisplayNameMap(snapshot.links);
+    const displayNameByTeam = buildCoachDisplayNameByTeamKey(snapshot.links);
     const activeCoaches = listActiveHumanCoaches(response.data);
     const syncUserIds = new Set(
       response.data.filter((m) => isDynastySyncAccount(m)).map((m) => m.user_id),
@@ -264,8 +278,13 @@ async function handleMatchupPreviewsClick(
       const game = currentGames.find(
         (g) => g.home.team_key === coach.team_key || g.away.team_key === coach.team_key,
       );
+      const coachDisplayName = coachDisplayNameForMember(
+        coach,
+        displayNameByMember,
+        displayNameByTeam,
+      );
       if (!game) {
-        lines.push(`• **${coach.team_name}** (${coach.user_name}) — Bye`);
+        lines.push(`• **${coach.team_name}** (${coachDisplayName}) — Bye`);
         continue;
       }
       const isHome = game.home.team_key === coach.team_key;
@@ -275,7 +294,7 @@ async function handleMatchupPreviewsClick(
       const rankPrefix = rank && rank > 0 ? `#${rank} ` : "";
       const siteLabel = isHome ? "Home" : "Away";
       const sep = isHome ? "vs" : "@";
-      lines.push(`• **${coach.team_name}** (${coach.user_name}) ${sep} ${rankPrefix}${opp.team} — ${siteLabel}`);
+      lines.push(`• **${coach.team_name}** (${coachDisplayName}) ${sep} ${rankPrefix}${opp.team} — ${siteLabel}`);
     }
 
     const pvpGames: Game[] = [];
@@ -379,6 +398,58 @@ async function handleRecruitingNewsClick(interaction: ButtonInteraction): Promis
   }
 }
 
+async function handleDailyDriveClick(
+  interaction: ButtonInteraction,
+  parsed: ParsedWeekAdvanceCustomId,
+): Promise<void> {
+  await interaction.deferReply({ ephemeral: true });
+  try {
+    const edition = await getNewsletterEditionStore().getLatestPublished(parsed.leagueId);
+    if (!edition) {
+      await interaction.editReply({
+        content:
+          "📰 **The Daily Drive** hasn't published its first edition yet. The first issue drops after the first week advance.",
+        allowedMentions: { parse: [] },
+      });
+      return;
+    }
+
+    const headline = edition.headline?.trim() || edition.editorial?.headline?.trim() || edition.periodText;
+    const subhead = edition.editorial?.subhead?.trim();
+    const summary =
+      edition.editorial?.sections?.results?.trim() ||
+      edition.editorial?.sections?.slate?.trim() ||
+      edition.sections?.results?.trim() ||
+      edition.sections?.slate?.trim();
+    const lines: string[] = [`📰 **The Daily Drive** — **${headline}**`];
+    if (subhead) {
+      lines.push(`*${subhead}*`);
+    }
+    if (summary) {
+      lines.push("", summary.length > 900 ? `${summary.slice(0, 897).trimEnd()}...` : summary);
+    }
+    if (edition.channelId && edition.messageId && interaction.guildId) {
+      lines.push(
+        "",
+        `🔗 [Read the full edition](https://discord.com/channels/${interaction.guildId}/${edition.channelId}/${edition.messageId})`,
+      );
+    } else if (edition.channelId) {
+      lines.push("", `Posted in <#${edition.channelId}>.`);
+    }
+
+    await interaction.editReply({
+      content: lines.join("\n").slice(0, 1950),
+      allowedMentions: { parse: [] },
+    });
+  } catch (error) {
+    logError("Failed to load Daily Drive from week-advance button", error);
+    await interaction.editReply({
+      content: "I couldn't load The Daily Drive right now. Please try again in a moment.",
+      allowedMentions: { parse: [] },
+    });
+  }
+}
+
 export async function handleWeekAdvanceButton(
   interaction: ButtonInteraction,
 ): Promise<boolean> {
@@ -404,6 +475,9 @@ export async function handleWeekAdvanceButton(
       return true;
     case "recruiting":
       await handleRecruitingNewsClick(interaction);
+      return true;
+    case "newsletter":
+      await handleDailyDriveClick(interaction, parsed);
       return true;
   }
 }
