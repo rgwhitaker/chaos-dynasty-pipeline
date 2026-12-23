@@ -139,11 +139,18 @@ export const SPEECH_TAG_GUIDANCE =
 export const SHOW_OPEN_GUIDANCE =
   "Show open: start every episode with a real podcast and radio style open, not a cold jump into stat arguments. Big Moe opens by welcoming listeners to The Chaos Blitz Room, introduces himself and his cohost Dana Ice Reyes, and tees up that Vinny will join later for his segment and that Dev is in the booth. Moe briefly previews the 2 or 3 outline storylines they are covering today, for example saying they have a great show today and naming what they are getting into, and then naturally hands off or transitions into the first topic with Ice. A natural welcome like this is expected and allowed.";
 
+export const VINNY_CORNER_GUIDANCE =
+  "Vinny's corner: Vinny never dumps a list of odds or rattles off a string of numbers, and never runs through several teams' futures odds and win totals back to back. Instead Vinny picks just 2 or 3 sharp conversational angles, for example one favorite he trusts or wants to fade, one sleeper value he actually likes, and one bold take, and talks about them like a human bettor while Moe and Ice react or push back. Across the whole segment Vinny uses only a few numbers at most, woven naturally into his opinions, and every number must still match packet.vinny.";
+
+export const DEV_LOOKUP_GUIDANCE =
+  "Dev is the producer in the booth and does not need equal airtime. Dev lookups: only bring Dev in for deeper, non obvious stats from the league packet that settle a specific claim or disagreement between Moe and Ice, for example passing defense, the roster talent gap, an Elo versus AP disconnect, a recruiting or unit rating disparity, or an efficiency split. The pattern: Moe makes a claim about a team's weakness or mismatch, Ice pushes back, for example saying he does not think it is that bad and asking Dev to pull up the numbers, Dev checks and drops the specific stat, and then one host is proven right or wrong and gets roasted or vindicated. Never ask Dev for obvious surface facts like who is number 1, who is rated highest, or basic standings everyone already knows. Dev sounds like he is actually pulling it up in the booth: he opens with a brief natural lookup cadence such as 'Give me a sec... alright, yeah, got it right here', or Moe and Ice trade a quick beat while Dev checks.";
+
 export const HOST_ROLES_GUIDANCE: readonly string[] = Object.freeze([
   "Host roles, like a real sports talk show:",
   "Big Moe and Ice are the two main cohosts carrying the show, naturally most of the conversation. They actually talk to each other, stay on a topic for several back and forth turns, react directly to what the other just said, and mention a stat casually only when it supports a point. They do not read ratings like a spreadsheet.",
   "Vinny has his own dedicated segment marked segment vinny. Moe or Ice introduce Vinny's odds and picks corner, riff with him for a few natural exchanges, then wrap his segment. Vinny does not need to appear all through the show.",
-  "Dev is the producer in the booth and does not need equal airtime. Moe or Ice explicitly ask Dev to look something up now and then, for example asking Dev to pull up who actually has the toughest slate, Dev gives a crisp producer answer, and Moe and Ice react to it.",
+  VINNY_CORNER_GUIDANCE,
+  DEV_LOOKUP_GUIDANCE,
   "Write it like real people talking: natural turn lengths, real reactions, follow up questions, and disagreement. No rigid rotation where every host speaks in turn, and no forced rapid fire.",
 ]);
 
@@ -188,8 +195,8 @@ export function buildBlitzOutlineSystemPrompt(packet: BlitzEpisodePacket): strin
     "1. Use ONLY facts, names, ratings, and records present in the packet. Never invent anything.",
     "2. Pick 2 to 3 real storylines worth talking about. Do not list every coach's ratings like a spreadsheet.",
     "3. Name what Big Moe and Ice would genuinely disagree on, based on their personalities: Moe trusts toughness and gut, Ice trusts Elo and numbers.",
-    "4. Say what Vinny covers in his dedicated segment, matching packet.vinny.",
-    "5. Give 1 to 2 specific moments where Moe or Ice ask Dev to pull up a fact or number.",
+    "4. Plan Vinny's dedicated segment as 2 or 3 sharp conversational angles from packet.vinny, for example one favorite he trusts or wants to fade, one sleeper value he likes, and one bold take. Never plan a list of odds or a run of several teams' numbers.",
+    "5. Give 1 to 2 specific moments where Moe and Ice disagree on a claim and ask Dev to settle it with a deeper, non obvious stat from the packet, such as passing defense, roster talent gap, Elo versus AP disconnect, recruiting or unit rating disparity, or efficiency split. Never plan a Dev lookup for obvious surface facts like who is number 1 or basic standings.",
     "5b. Plan the show open: Moe welcomes listeners to The Chaos Blitz Room, introduces himself and cohost Dana Ice Reyes, tees up Vinny's later segment and Dev in the booth, previews the storylines, and hands off to Ice.",
     "6. Use coach names exactly as given in the packet. Never mention pc-sync-01. Use only in-game week labels.",
     "7. Never use em dashes or double hyphens, and never use folks or anti-slop phrases.",
@@ -276,24 +283,28 @@ export function buildFallbackBlitzOutline(packet: BlitzEpisodePacket): BlitzShow
   const firstPvp = packet.vinny.upcomingPvp[0];
   const future = packet.vinny.futures?.[0];
   const spotlight = packet.vinny.cpuSpotlight;
-  const vinnySegment = firstPvp
+  const vinnyAngles = " Vinny picks just 2 or 3 sharp angles, such as a favorite he trusts or wants to fade, a sleeper value he likes, and a bold take, uses only a few numbers, and Moe and Ice react.";
+  const vinnySegment = (firstPvp
     ? "Vinny lays out his board for " + firstPvp.awayTeamName + " at " + firstPvp.homeTeamName + " with " + firstPvp.spokenSpread + "."
     : future
       ? "Vinny opens his futures board, starting with " + future.coach + " and " + future.team + " at " + future.titleOddsLabel + "."
       : spotlight
         ? "Vinny spotlights the CPU trap game for " + spotlight.coachName + " against " + spotlight.cpuTeamName + "."
-        : "Vinny gives his read on the opening board for " + packet.seasonYear + ".";
+        : "Vinny gives his read on the opening board for " + packet.seasonYear + ".") + vinnyAngles;
 
   const devLookupMoments: string[] = [];
   if (packet.recruiting[0]) {
-    devLookupMoments.push("Ice asks Dev to pull up the latest recruiting note: " + packet.recruiting[0].fact);
+    devLookupMoments.push("Moe and Ice disagree on whether the recruiting gap matters, and Ice asks Dev to pull up the deeper recruiting numbers behind: " + packet.recruiting[0].fact);
   }
   const rated = byOvr[0];
-  if (rated && rated.ovr != null) {
-    devLookupMoments.push("Moe asks Dev to pull up which roster is rated highest right now.");
+  const topElo = byElo[0];
+  if (rated && rated.ovr != null && topElo && rated !== topElo) {
+    devLookupMoments.push("Moe claims " + coachLabel(topElo) + " is overrated, Ice pushes back, and Dev pulls up the roster talent gap between " + coachLabel(topElo) + " and " + coachLabel(rated) + " to settle it.");
+  } else if (rated && rated.ovr != null && coaches[1]) {
+    devLookupMoments.push("Moe claims a weakness in " + coachLabel(rated) + ", Ice says it is not that bad and asks Dev to pull up the roster talent gap against " + coachLabel(coaches[1]) + " to settle it.");
   }
   if (devLookupMoments.length === 0) {
-    devLookupMoments.push("Ice asks Dev to pull up where each coach stands heading into " + packet.weekLabel + ".");
+    devLookupMoments.push("Moe and Ice disagree on a team's hidden weakness, and Dev pulls up the deeper roster and Elo numbers to settle which cohost is right.");
   }
 
   return {
