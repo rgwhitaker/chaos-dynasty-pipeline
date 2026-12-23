@@ -102,7 +102,7 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
 function loadDynastyMembersUi(posterCalls = [], options = {}) {
   return loadModule("./ui/dynastyMembers.ts", {
     "discord.js": discord,
-    "@/bot/dynastyWeekSync": {
+    "@/bot/dynastyWeekSync": options.realWeekSync ?? {
       getApiPeriodKey: (response) =>
         `${response.league_id}:${response.period.season}:${response.period.id}`,
       getWeekIndexFromApiPeriod: () => options.weekNumber ?? 5,
@@ -389,4 +389,31 @@ test("Discord declarations are displayed separately and require the current link
   const buttons = message.components[0].toJSON().components;
   assert.equal(buttons[1].custom_id, "dynasty-ready:ready:123:2027:8");
   assert.equal(buttons[2].custom_id, "dynasty-ready:undo:123:2027:8");
+});
+
+test("a preseason API period shows the synchronized advance deadline", async () => {
+  const realWeekSync = loadModule("./dynastyWeekSync.ts", {
+    "@/bot/logger": { logBot() {}, logWarn() {}, logError() {} },
+    "@/bot/store/readyStore": { getReadyStore: () => ({}) },
+    "@/lib/weekSchedule": loadModule("../lib/weekSchedule.ts", {}),
+  });
+  const response = makeResponse();
+  response.period = { ...response.period, id: 3, season: 2026, season_text: "2026 PRE Wk 1" };
+  assert.equal(realWeekSync.getWeekIndexFromApiPeriod(response.period), 0);
+
+  const posterCalls = [];
+  const warnings = [];
+  await loadDynastyMembersUi(posterCalls, {
+    realWeekSync,
+    warnings,
+    weekState: { weekNumber: 0, apiPeriodKey: "123:2026:3", deadline: "2026-12-23T12:00:00.000Z" },
+  }).buildDynastyMembersMessage({
+    response,
+    periodDisplayName: "Preseason",
+    pulledAt: "2026-12-22T12:35:00.000Z",
+    links: [],
+  });
+
+  assert.equal(posterCalls[0].deadline, "2026-12-23T12:00:00.000Z");
+  assert.equal(warnings.length, 0);
 });

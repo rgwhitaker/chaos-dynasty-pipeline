@@ -252,6 +252,16 @@ test("the Week 0 report posts once per season, only in Preseason or Week 0", asy
   }
 });
 
+test("a fresh dynasty's preseason stage posts the season roster report", async () => {
+  const { state, load } = fixture();
+  const { posts } = recordingChannel(state);
+  const { processRosterAnalysis } = load("@/bot/rosterAnalysis");
+  await processRosterAnalysis({}, weekSnapshot("PRE Wk 1"));
+  assert.equal(posts.length, 1);
+  await processRosterAnalysis({}, weekSnapshot("PRE Wk 2", { id: 8 }));
+  assert.equal(posts.length, 1);
+});
+
 test("the Week 0 report waits for current rosters, then posts naming outdated teams", async () => {
   const players = rosters().map((item) => item.team_key === 2 ? { ...item, period_id: 6 } : item);
   const { state, load } = fixture({ players });

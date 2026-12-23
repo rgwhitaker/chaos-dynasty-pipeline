@@ -11,6 +11,12 @@ import { updateStatusDashboard } from "@/bot/statusDashboard";
 import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
 
 const MAX_AUTOCOMPLETE_RESULTS = 25;
+/** The Dynasty sync account is not a human member, so it can't be registered. */
+const SYNC_ACCOUNT = "pc-sync-01";
+
+function isSyncAccount(member: { user_name: string }): boolean {
+  return member.user_name.trim().toLowerCase() === SYNC_ACCOUNT;
+}
 
 export const registerCommand: BotCommand = {
   data: new SlashCommandBuilder()
@@ -76,6 +82,13 @@ export const registerCommand: BotCommand = {
     try {
       const response = await getDynastyMembersResponse();
       const member = response.data.find((candidate) => candidate.user_id === memberUserId);
+      if (member && isSyncAccount(member)) {
+        await interaction.editReply({
+          content: `**${member.user_name}** is the Dynasty sync account, not a league member, so it can't be registered.`,
+        });
+        return;
+      }
+
       if (!member) {
         await interaction.editReply({
           content: "That member is no longer in the latest Dynasty data. Run `/register` again and choose a current member.",
@@ -146,6 +159,7 @@ export const registerCommand: BotCommand = {
       });
       const query = String(focused.value).trim().toLowerCase();
       const choices = response.data
+        .filter((member) => !isSyncAccount(member))
         .filter((member) =>
           !query ||
           member.user_name.toLowerCase().includes(query) ||

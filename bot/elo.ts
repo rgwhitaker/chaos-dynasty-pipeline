@@ -1,3 +1,4 @@
+import { NotFoundError } from "cfb27-dynasty";
 import type { DynastyClient, Game, HistoryEntry } from "cfb27-dynasty";
 import type { Client } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
@@ -294,6 +295,17 @@ function toEloMembers(members: EloMember[]): EloMember[] {
     ({ user_id, user_name, team_key, team_name }));
 }
 
+const globalForEloSync = globalThis as typeof globalThis & {
+  eloSyncRunning?: boolean;
+  eloSyncedVersion?: string;
+  eloMissingHistoryLogged?: boolean;
+};
+
+/** A fresh league's /history returns 404 until the API has read league history. */
+function isHistoryNotReadYet(error: unknown): boolean {
+  return error instanceof NotFoundError && error.status === 404;
+}
+
 /** Fetch what is missing. A failure keeps the seasons read so far, so a backfill can resume. */
 async function fetchResults(api: DynastyClient, leagueId: number, syncedSeasons: number[]): Promise<{
   schedules: Map<number, Game[]>; history?: HistoryEntry[]; error?: unknown;
@@ -310,16 +322,22 @@ async function fetchResults(api: DynastyClient, leagueId: number, syncedSeasons:
       if (syncedSeasons.includes(season) && !live.includes(season)) continue;
       schedules.set(season, check(await api.listSchedule({ season, user_games: true })).data);
     }
-    return { schedules, history: check(await api.listLeagueHistory()).data };
+    let history: HistoryEntry[];
+    try {
+      history = check(await api.listLeagueHistory()).data;
+    } catch (historyError) {
+      if (!isHistoryNotReadYet(historyError)) throw historyError;
+      history = [];
+      if (!globalForEloSync.eloMissingHistoryLogged) {
+        globalForEloSync.eloMissingHistoryLogged = true;
+        logBot("Dynasty API has no league history yet; Elo uses schedule results only.");
+      }
+    }
+    return { schedules, history };
   } catch (error) {
     return { schedules, error };
   }
 }
-
-const globalForEloSync = globalThis as typeof globalThis & {
-  eloSyncRunning?: boolean;
-  eloSyncedVersion?: string;
-};
 
 /**
  * Backfill and live updates share this path: read any results that may have
