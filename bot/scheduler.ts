@@ -12,6 +12,7 @@ import { processScheduledNewsletter } from "@/bot/newsletter";
 import { processRecruitingNews } from "@/bot/recruiting";
 import { processRosterAnalysis } from "@/bot/rosterAnalysis";
 import { syncEloRankings } from "@/bot/elo";
+import { processLeagueRecordBook } from "@/bot/records";
 import { processWeekAnnouncements } from "@/bot/weekAnnouncementDelivery";
 import { MS_PER_MINUTE } from "@/bot/time";
 
@@ -28,6 +29,7 @@ const globalForScheduler = globalThis as typeof globalThis & {
   weekAnnouncementRunning?: boolean;
   matchupPreviewRunning?: boolean;
   newsletterRunning?: boolean;
+  recordBookRunning?: boolean;
 };
 
 async function runScheduledMatchups(client: Client): Promise<void> {
@@ -43,6 +45,26 @@ async function runScheduledMatchups(client: Client): Promise<void> {
     logError("Failed to process scheduled matchup previews", error);
   } finally {
     globalForScheduler.matchupPreviewRunning = false;
+  }
+}
+
+async function runEloThenRecordBook(
+  client: Client,
+  snapshot: DynastyStatusSnapshot,
+): Promise<void> {
+  try {
+    await syncEloRankings(client, snapshot);
+  } catch (error) {
+    logError("Failed to update Elo rankings from Dynasty API data", error);
+  }
+  if (globalForScheduler.recordBookRunning) return;
+  globalForScheduler.recordBookRunning = true;
+  try {
+    await processLeagueRecordBook(client, snapshot);
+  } catch (error) {
+    logError("Failed to process the League Record Book", error);
+  } finally {
+    globalForScheduler.recordBookRunning = false;
   }
 }
 
@@ -103,8 +125,7 @@ async function pollDynastyApi(client: Client): Promise<void> {
 
   await updateStatusDashboard(client, snapshot);
   // Not awaited: a first-time backfill must not hold up week detection.
-  void syncEloRankings(client, snapshot).catch((error) =>
-    logError("Failed to update Elo rankings from Dynasty API data", error));
+  void runEloThenRecordBook(client, snapshot);
 
   void runScheduledNewsletter(client, snapshot).catch((error) =>
     logError("Failed to process the weekly Daily Drive edition", error),

@@ -432,3 +432,29 @@ test("20261223000015_commissioner_override.sql is additive, updates sync_dynasty
   assert.match(schemaText, /create table if not exists public\.dynasty_commissioner_overrides/i);
   assert.match(schemaText, /override_paused boolean not null default false/i);
 });
+
+test("20261223000017_league_record_book.sql is additive, enables RLS, defines claim/complete/release RPCs, and has zero double-hyphen comments", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261223000017_league_record_book.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(sqlText, /create table if not exists public\.league_records/i);
+  assert.match(sqlText, /create table if not exists public\.league_record_events/i);
+  assert.match(sqlText, /create table if not exists public\.league_record_sync_state/i);
+  assert.match(sqlText, /alter table public\.league_records enable row level security/i);
+  assert.match(sqlText, /alter table public\.league_record_events enable row level security/i);
+  assert.match(sqlText, /alter table public\.league_record_sync_state enable row level security/i);
+  assert.match(sqlText, /revoke all on table public\.league_records, public\.league_record_events, public\.league_record_sync_state\s+from anon, authenticated/i);
+  assert.match(sqlText, /grant select, insert, update, delete on public\.league_records, public\.league_record_events, public\.league_record_sync_state\s+to service_role/i);
+  assert.match(sqlText, /create or replace function public\.claim_record_alert/i);
+  assert.match(sqlText, /create or replace function public\.complete_record_alert/i);
+  assert.match(sqlText, /create or replace function public\.release_record_alert/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, /--/);
+  assert.doesNotMatch(sqlText, /\u2014/);
+
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(schemaText, /create table if not exists public\.league_records/i);
+  assert.match(schemaText, /create table if not exists public\.league_record_events/i);
+  assert.match(schemaText, /create table if not exists public\.league_record_sync_state/i);
+});
