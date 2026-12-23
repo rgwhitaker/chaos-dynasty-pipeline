@@ -980,3 +980,21 @@ revoke all on function public.load_elo_rankings(integer, integer) from public, a
 grant execute on function public.load_elo_state(integer) to service_role;
 grant execute on function public.commit_elo_state(integer, bigint, jsonb, jsonb, jsonb, jsonb, jsonb) to service_role;
 grant execute on function public.load_elo_rankings(integer, integer) to service_role;
+
+-- Recruiting News state (added by 20261223000011_recruiting_news.sql)
+-- Recruiting News: per league + season record of announced commitment events,
+-- the last announced data version, and the previous class ranks (for movement).
+create table if not exists public.recruiting_news_state (
+  league_id integer not null,
+  season integer not null,
+  baselined_at timestamptz,
+  seen_event_keys text[] not null default '{}',
+  last_announced_data_version bigint,
+  last_announced_period_id integer,
+  previous_ranks jsonb not null default '{}'::jsonb,  -- { "<team_key>": <national rank> }
+  updated_at timestamptz not null default now(),
+  primary key (league_id, season)
+);
+
+alter table public.recruiting_news_state enable row level security;
+revoke all on table public.recruiting_news_state from anon, authenticated;
