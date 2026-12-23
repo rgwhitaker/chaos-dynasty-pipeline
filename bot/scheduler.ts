@@ -7,6 +7,7 @@ import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
 import { processDynastyEarlyAdvance } from "@/bot/dynastyEarlyAdvance";
+import { processRosterAnalysis } from "@/bot/rosterAnalysis";
 import { processWeekAnnouncements } from "@/bot/weekAnnouncementDelivery";
 import { MS_PER_MINUTE } from "@/bot/time";
 
@@ -56,6 +57,12 @@ async function pollDynastyApi(client: Client): Promise<void> {
     logError("Failed to process the Dynasty early-advance deadline", error);
   }
   await updateStatusDashboard(client, snapshot);
+
+  try {
+    await processRosterAnalysis(client, snapshot);
+  } catch (error) {
+    logError("Failed to post the preseason roster analysis", error);
+  }
 }
 
 async function runDynastyApiPoll(client: Client): Promise<void> {

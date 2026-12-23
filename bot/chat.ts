@@ -6,6 +6,7 @@ import { handleCoachHistoryMessage, loadCoachSeasons } from "@/bot/coachHistory"
 import { approvedMemoryChannels, formatSharedMemories, loadSharedMemories, withMemoryLock } from "@/bot/memory";
 import { handlePvpLedgerRequest, summarizePvpScores } from "@/bot/pvpLedger";
 import { handleScoreMessage, loadAllPvpScores } from "@/bot/pvpScores";
+import { handleRosterTalentRequest, sendRosterTalentVisual } from "@/bot/rosterTalentChat";
 import { getReadyStore } from "@/bot/store/readyStore";
 import { getRoastStore } from "@/bot/store/roastStore";
 import { generateNarrative } from "@/lib/grok/client";
@@ -127,6 +128,8 @@ export async function handleBotMention(message: Message): Promise<void> {
     return;
   }
 
+  // Work that doesn't touch memory runs after the lock so it can't stall other chats.
+  const followUps: Array<() => Promise<void>> = [];
   await withMemoryLock(async () => {
     try {
       const channelIds = approvedMemoryChannels(message.channelId);
@@ -149,6 +152,13 @@ export async function handleBotMention(message: Message): Promise<void> {
       const ledgerReply = await handlePvpLedgerRequest(message, prompt, teams.map((team) => team.name));
       if (ledgerReply !== undefined) {
         if (channelIds.length) await rememberConversation(message, prompt, ledgerReply);
+        return;
+      }
+      const rosterReply = await handleRosterTalentRequest(message, prompt, dynastySnapshot?.links ?? []);
+      if (rosterReply) {
+        if (channelIds.length) await rememberConversation(message, prompt, rosterReply.content);
+        const { visual } = rosterReply;
+        if (visual) followUps.push(() => sendRosterTalentVisual(message, visual));
         return;
       }
       if (await handleCoachHistoryMessage(message, prompt)) return;
@@ -231,4 +241,5 @@ export async function handleBotMention(message: Message): Promise<void> {
       }
     }
   });
+  for (const followUp of followUps) await followUp();
 }

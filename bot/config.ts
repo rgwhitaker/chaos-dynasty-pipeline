@@ -91,6 +91,14 @@ export function getAnnounceChannelId(): string | undefined {
 }
 
 /**
+ * The Discord channel id where the preseason / Week 0 roster talent report is
+ * posted. When unset, the automatic report is disabled.
+ */
+export function getRosterAnalysisChannelId(): string | undefined {
+  return process.env.ROSTER_ANALYSIS_CHANNEL_ID?.trim() || undefined;
+}
+
+/**
  * Whether the bot should attempt to start/log in. Defaults to disabled so the
  * Next.js app can run (build, preview, tests) without Discord credentials.
  */

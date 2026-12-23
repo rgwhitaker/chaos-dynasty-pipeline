@@ -31,6 +31,8 @@ It combines:
 - `bot/onedrive/monitor.ts` – OneDrive screenshot monitoring orchestration + background poller (delta poll → infer → vision → store)
 - `bot/scheduler.ts` / `bot/statusDashboard.ts` – periodic refresh of the persistent Dynasty API dashboard (`STATUS_CHANNEL_ID`)
 - `bot/dynastyWeekSync.ts` – map API period changes to the season calendar and announce new weeks
+- `bot/rosterTalent.ts` / `lib/roster/talent.ts` – cached roster talent comparisons (`getRosterTalentReport()`) and the aggregation behind them
+- `bot/rosterTalentChat.ts` / `bot/rosterAnalysis.ts` – roster questions in chat and the automatic Preseason / Week 0 report
 - `bot/ui/` – Discord message/embed + button builders
 - `lib/types/` – Core domain types
 - `lib/supabase/` – Supabase SSR/browser clients + service-role client (`service.ts`)
@@ -120,12 +122,14 @@ The core weekly coordination flow lives in `bot/`:
 | `DISCORD_TEAM_LINKS` | Legacy JSON team links used by the in-memory team-store fallback | none |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (web app) | none |
 | `XAI_API_KEY` | xAI Grok API key (required for bot chat and newspapers) | none |
+| `XAI_MODEL_IMAGE` | Grok Imagine model for roster talent visuals | `grok-imagine-image-2.0` |
 | `NEWSPAPER_CHANNEL_ID` | Discord channel id the Weekly Newspaper is posted to | none |
 | `NEWSPAPER_IMAGE_URL` | Optional image shown as the newspaper embed thumbnail | none |
 | `STATUS_CHANNEL_ID` | Channel for the persistent status dashboard | none |
 | `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log chat from approved memory channels (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
 | `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, legacy roast, logged-chat, reported-score, and coach-history context with each other | none |
 | `ANNOUNCE_CHANNEL_ID` | Channel for public API-detected week announcements | none; missing configuration counts as a delivery failure |
+| `ROSTER_ANALYSIS_CHANNEL_ID` | Channel for the automatic Preseason / Week 0 [roster talent report](#roster-talent-comparisons) | none (report disabled) |
 
 When `NEXT_PUBLIC_SUPABASE_URL` **and** `SUPABASE_SERVICE_ROLE_KEY` are set,
 `getReadyStore()` uses the persistent `SupabaseReadyStore`. Otherwise it falls
@@ -246,6 +250,44 @@ and ensure the bot can view and send messages
 in the channel. This does not require
 the privileged Message Content intent because Discord includes content for messages
 that mention the app.
+
+### Roster talent comparisons
+
+**Ask in chat.** Mention the bot in a channel listed in
+`DISCORD_MEMORY_CHANNEL_IDS`; it replies in that channel. There is no slash command.
+
+- `@bot compare rosters` or `@bot talent breakdown` – every team
+- `@bot who's deepest at WR?` or `@bot rank the offensive lines by strength` – one or more positions
+- `@bot compare Iowa and Oregon rosters` or `@bot how does my roster stack up?` –
+  selected teams ("my" needs a linked member)
+
+The numbers are calculated from the Dynasty API, not written by Grok. The full
+report is attached as a Markdown file. Ask for an image or graphic (for example,
+`@bot compare rosters with a graphic`) to also get a Grok Imagine illustration.
+Only the latest rosters are available, not past seasons.
+
+**Week 0 deep dive.** Set `ROSTER_ANALYSIS_CHANNEL_ID` to post one report per
+season when the Dynasty API reaches Preseason or Week 0, whichever the bot sees
+first. It contains the overall ranking, position-group rankings, and every
+team's breakdown; teams that don't fit in the Discord message are in the
+attached file. A Grok Imagine image follows as a reply if it can be generated.
+
+- The bot checks on each five-minute API poll. It waits up to 12 hours for every
+  team's roster to be read in the new period, then posts and names any outdated teams.
+- Failed posts are retried on the next poll. If the bot is first started during
+  Preseason or Week 0, it posts then.
+- Delivery is remembered in Supabase. With the in-memory fallback, a restart
+  during these weeks can post the report again.
+
+**How teams are measured.** Overall talent is the average rating of the best 22
+players (1 QB, 1 RB, 3 WR, 1 TE, 5 OL, 4 DL, 3 LB, 4 DB). Position groups rank by
+their starters' average; "deepest" ranks by the number of 85+, 80+, and 75+
+players, with better players counting more. Reports also include dev-trait
+counts and returning-talent notes from class year and career data.
+
+**Reuse in other features.** Call `getRosterTalentReport()` from
+`bot/rosterTalent.ts`. Results are cached for 10 minutes and concurrent callers
+share one request; pass `{ cacheMaxAgeMs: 0 }` for fresh data.
 
 **Shared memory**
 

@@ -56,6 +56,51 @@ async function requestGrok(model: string, messages: GrokMessage[]) {
   return content;
 }
 
+type ImageGenerationResponse = {
+  data?: Array<{ b64_json?: string }>;
+};
+
+const IMAGE_TIMEOUT_MS = 90_000;
+
+/** Generate one image with Grok Imagine and return its encoded bytes. */
+export async function generateImage(prompt: string, aspectRatio = "16:9"): Promise<Buffer> {
+  const apiKey = process.env.XAI_API_KEY;
+  if (!apiKey) {
+    throw new Error("Missing XAI_API_KEY");
+  }
+
+  // Resolves /v1/chat/completions to /v1/images/generations on the configured host.
+  const response = await fetch(new URL("../images/generations", GROK_API_URL), {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: process.env.XAI_MODEL_IMAGE?.trim() || "grok-imagine-image-2.0",
+      prompt,
+      n: 1,
+      aspect_ratio: aspectRatio,
+      response_format: "b64_json",
+    }),
+    signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(
+      `Grok image API error (${response.status} ${response.statusText}): ${errorBody}`,
+    );
+  }
+
+  const data = (await response.json()) as ImageGenerationResponse;
+  const encoded = data.data?.[0]?.b64_json;
+  if (!encoded) {
+    throw new Error("Grok image API response did not include an image.");
+  }
+  return Buffer.from(encoded, "base64");
+}
+
 export async function generateNarrative(prompt: string, systemPrompt?: string) {
   const messages: GrokMessage[] = [];
 
