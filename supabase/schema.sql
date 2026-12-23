@@ -16,7 +16,7 @@
 create table if not exists public.dynasty_ready_declarations (
   league_id integer not null,
   period_key text not null,
-  member_user_id integer not null,
+  member_user_id bigint not null,
   discord_user_id text not null,
   primary key (league_id, period_key, member_user_id)
 );
@@ -155,7 +155,7 @@ create index if not exists teams_dynasty_id_idx on public.teams (dynasty_id);
 create table if not exists public.dynasty_member_links (
   discord_user_id text primary key,
   league_id integer not null,
-  member_user_id integer not null,
+  member_user_id bigint not null,
   team_key integer not null,
   updated_at timestamptz not null default now(),
   unique (league_id, member_user_id)

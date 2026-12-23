@@ -15,6 +15,7 @@ const apiWeekIndexAlignment = readFileSync(new URL("../supabase/migrations/20261
 const apiReadinessAndAdvance = readFileSync(new URL("../supabase/migrations/20261222000005_api_readiness_and_advance.sql", import.meta.url), "utf8");
 const weekAnnouncementRetry = readFileSync(new URL("../supabase/migrations/20261222000006_week_announcement_retry.sql", import.meta.url), "utf8");
 const eloRankings = readFileSync(new URL("../supabase/migrations/20261222000009_elo_rankings.sql", import.meta.url), "utf8");
+const bigintMemberUserId = readFileSync(new URL("../supabase/migrations/20261223000010_bigint_member_user_id.sql", import.meta.url), "utf8");
 
 test("migrations preserve existing data and align the calendar with API week indices", { skip: !binDir }, () => {
   const root = mkdtempSync(path.join(process.env.TEST_MIGRATION_TMPDIR || tmpdir(), "chaos-migration-"));
@@ -295,6 +296,40 @@ test("migrations preserve existing data and align the calendar with API week ind
         end if;
         if has_function_privilege('anon', 'public.commit_elo_state(integer,bigint,jsonb,jsonb,jsonb,jsonb,jsonb)', 'execute') then
           raise exception 'anonymous user can change Elo ratings';
+        end if;
+      end;
+      $test$;
+      select 'MIGRATION_TEST_PASSED';
+    `);
+    sql(`
+      ${bigintMemberUserId}
+      ${bigintMemberUserId}
+      do $test$
+      declare
+        links_type text;
+        decl_type text;
+      begin
+        select data_type into links_type
+          from information_schema.columns
+          where table_schema = 'public' and table_name = 'dynasty_member_links' and column_name = 'member_user_id';
+        select data_type into decl_type
+          from information_schema.columns
+          where table_schema = 'public' and table_name = 'dynasty_ready_declarations' and column_name = 'member_user_id';
+        if links_type <> 'bigint' or decl_type <> 'bigint' then
+          raise exception 'member_user_id columns were not widened to bigint: %, %', links_type, decl_type;
+        end if;
+        insert into public.dynasty_member_links (discord_user_id, league_id, member_user_id, team_key)
+          values ('discord-clemson', 123, 1005453896963, 145);
+        insert into public.dynasty_ready_declarations (league_id, period_key, member_user_id, discord_user_id)
+          values (123, '123:2027:8', 1005453896963, 'discord-clemson');
+        if not exists (
+          select 1 from pg_constraint
+          where conrelid = 'public.dynasty_ready_declarations'::regclass and contype = 'p'
+        ) or not exists (
+          select 1 from pg_constraint
+          where conrelid = 'public.dynasty_member_links'::regclass and contype = 'u'
+        ) then
+          raise exception 'PK or unique constraints missing after bigint migration';
         end if;
       end;
       $test$;
