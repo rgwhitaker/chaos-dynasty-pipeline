@@ -44,6 +44,7 @@ export interface MatchupPreview {
 export interface MatchupRunResult {
   posted: number;
   skipped: number;
+  failed: number;
   total: number;
   channelId?: string;
 }
@@ -216,7 +217,7 @@ export async function generateAndPostMatchups(
   }
   const channelId = getMatchupChannelId();
   if (!channelId) {
-    throw new Error("MATCHUP_CHANNEL_ID or STATUS_CHANNEL_ID must be configured.");
+    throw new Error("MATCHUP_CHANNEL_ID or ANNOUNCE_CHANNEL_ID must be configured.");
   }
   const channel = await fetchSendableTextChannel(client, channelId);
   if (!channel) throw new Error(`Matchup channel ${channelId} is not a sendable text channel.`);
@@ -242,6 +243,7 @@ export async function generateAndPostMatchups(
   const store = getMatchupPreviewStore();
   let posted = 0;
   let skipped = 0;
+  let failed = 0;
 
   for (const game of userGames) {
     const week = game.week;
@@ -317,20 +319,16 @@ export async function generateAndPostMatchups(
       };
 
       const embed = buildEmbed(matchup);
-      let attachment: AttachmentBuilder | undefined;
-      try {
-        const image = await generateImage(buildPosterPrompt(matchup));
-        attachment = new AttachmentBuilder(image.buffer, {
-          name: `matchup-${season}-w${week}-${game.home.team_key}-vs-${game.away.team_key}.png`,
-        });
-      } catch (error) {
-        logError(`Grok Imagine poster failed for ${matchup.awayTeamName} @ ${matchup.homeTeamName}`, error);
-      }
+      const image = await generateImage(buildPosterPrompt(matchup));
+      const filename = `matchup-${season}-w${week}-${game.home.team_key}-vs-${game.away.team_key}.png`;
+      const attachment = new AttachmentBuilder(image.buffer, { name: filename });
+      embed.setImage(`attachment://${filename}`);
 
       try {
         await (channel as TextChannel).send({
           embeds: [embed],
-          ...(attachment ? { files: [attachment] } : {}),
+          files: [attachment],
+          allowedMentions: { parse: [] },
         });
         await store.markPosted({
           dynastyId: getLeagueConfig().dynastyId,
@@ -351,9 +349,11 @@ export async function generateAndPostMatchups(
         posted++;
         logBot(`Posted matchup preview: ${matchup.awayTeamName} @ ${matchup.homeTeamName}`);
       } catch (error) {
+        failed++;
         logError(`Failed to post matchup preview ${matchup.awayTeamName} @ ${matchup.homeTeamName}`, error);
       }
     } catch (error) {
+      failed++;
       logError(`Failed to build matchup preview for ${game.away.team} @ ${game.home.team}`, error);
     } finally {
       try {
@@ -364,5 +364,5 @@ export async function generateAndPostMatchups(
     }
   }
 
-  return { posted, skipped, total: userGames.length, channelId };
+  return { posted, skipped, failed, total: userGames.length, channelId };
 }

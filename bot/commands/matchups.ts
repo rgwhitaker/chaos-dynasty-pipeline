@@ -41,12 +41,13 @@ export const matchupsCommand: BotCommand = {
       await interaction.editReply({
         content:
           `🏈 Posted **${result.posted}** matchup preview(s)` +
-          `${result.skipped > 0 ? `; skipped **${result.skipped}** already-posted matchup(s)` : ""}.`,
+          `${result.skipped > 0 ? `; skipped **${result.skipped}** already-posted or in-progress matchup(s)` : ""}.` +
+          `${result.failed > 0 ? ` **${result.failed}** preview(s) failed. Check bot logs for image generation or delivery errors; retry after fixing the configuration.` : ""}`,
       });
     } catch (error) {
       logError("Failed to run /matchups", error);
       await interaction.editReply({
-        content: "Sorry, I couldn't post matchup previews right now. Check the matchup/status channel and Dynasty API configuration.",
+        content: "Sorry, I couldn't post matchup previews right now. Check MATCHUP_CHANNEL_ID (or ANNOUNCE_CHANNEL_ID), Dynasty API, and xAI configuration.",
       });
     }
   },

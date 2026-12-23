@@ -83,11 +83,11 @@ export function getStatusChannelId(): string | undefined {
 
 /**
  * The Discord channel used for weekly matchup previews. Falls back to the
- * persistent status channel for a single main-channel setup.
+ * public announcement channel, never the persistent status dashboard.
  */
 export function getMatchupChannelId(): string | undefined {
   return process.env.MATCHUP_CHANNEL_ID?.trim()
-    || process.env.STATUS_CHANNEL_ID?.trim()
+    || getAnnounceChannelId()
     || undefined;
 }
 
