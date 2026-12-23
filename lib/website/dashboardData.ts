@@ -35,7 +35,14 @@ import {
   type DataFeedStatus,
 } from "./dashboardHelpers";
 
+import {
+  buildHeadToHeadMatrix,
+  type H2hCell,
+  type RawH2hGame,
+} from "./compareHelpers";
+
 export * from "./dashboardHelpers";
+export * from "./compareHelpers";
 
 export const BLITZ_COVER_URL =
   "https://lgggkmoxyivodsbztcvm.supabase.co/storage/v1/object/public/chaos-blitz-room-episodes/assets/cbr-cover.png";
@@ -654,6 +661,7 @@ export interface TeamDetailPageData {
   recruits: RecruitWireItem[];
   recruitingSynced: boolean;
   records: LeagueRecordRow[];
+  h2hOpponents: Array<{ other: CoachPowerRow; wins: number; losses: number; ties: number }>;
 }
 
 export interface NewsletterArchivePageData {
@@ -677,12 +685,13 @@ export async function loadTeamDetailData(rawSlug: string): Promise<TeamDetailPag
   const coachByTeamKey = new Map(core.coaches.map((c) => [c.teamKey, c]));
   const coachByMemberId = new Map(core.coaches.map((c) => [c.memberUserId, c]));
 
-  const [scheduleResp, rostersResp, classesResp, recruitsResp, allRecords] = await Promise.all([
+  const [scheduleResp, rostersResp, classesResp, recruitsResp, allRecords, eloState] = await Promise.all([
     safe(() => getDynastyApiClient().listSchedule({ season: core.seasonYear }, { timeoutMs: 5_000 }), undefined),
     safe(() => getDynastyApiClient().listRosters({ scope: "user" }, { timeoutMs: 5_000 }), undefined),
     safe(() => getDynastyApiClient().listRecruitingClasses(undefined, { timeoutMs: 5_000 }), undefined),
     safe(() => getDynastyApiClient().listRecruits(undefined, { timeoutMs: 5_000 }), undefined),
     supaReady ? safe(() => getRecordBookStore().listRecords(core.leagueId), []) : Promise.resolve([]),
+    supaReady ? safe(() => getEloStore().load(core.leagueId), undefined) : Promise.resolve(undefined),
   ]);
 
   const rawGames = scheduleResp?.data ?? [];
@@ -786,6 +795,50 @@ export async function loadTeamDetailData(rawSlug: string): Promise<TeamDetailPag
       rec.holderTeamName?.trim().toLowerCase() === coach.teamName.trim().toLowerCase(),
   );
 
+  const rawH2hGames: RawH2hGame[] = [
+    ...(eloState?.games ?? []).map((eg) => ({
+      gameKey: eg.gameKey,
+      season: eg.season,
+      weekLabel: formatInGameWeekLabel(eg.weekLabel),
+      played: true,
+      homeTeamKey: eg.sideOne.teamKey,
+      homeMemberUserId: eg.sideOne.memberUserId,
+      homeUserName: eg.sideOne.userName,
+      homeScore: eg.sideOne.score,
+      awayTeamKey: eg.sideTwo.teamKey,
+      awayMemberUserId: eg.sideTwo.memberUserId,
+      awayUserName: eg.sideTwo.userName,
+      awayScore: eg.sideTwo.score,
+    })),
+    ...rawGames.map((g) => ({
+      gameKey: String(g.key),
+      season: g.season,
+      weekLabel: formatInGameWeekLabel(g.displayed_week || `Week ${g.week}`),
+      played: g.played,
+      homeTeamKey: g.home.team_key,
+      homeMemberUserId: g.home.user_id,
+      homeUserName: g.home.user_name,
+      homeScore: g.home.score,
+      awayTeamKey: g.away.team_key,
+      awayMemberUserId: g.away.user_id,
+      awayUserName: g.away.user_name,
+      awayScore: g.away.score,
+    })),
+  ];
+
+  const { matrix } = buildHeadToHeadMatrix({ coaches: core.coaches, games: rawH2hGames });
+  const h2hOpponents = core.coaches
+    .filter((other) => other.teamSlug !== coach.teamSlug)
+    .map((other) => {
+      const cell = matrix[coach.teamSlug]?.[other.teamSlug];
+      return {
+        other,
+        wins: cell?.wins ?? 0,
+        losses: cell?.losses ?? 0,
+        ties: cell?.ties ?? 0,
+      };
+    });
+
   return {
     nav: {
       weekLabel: core.weekLabel,
@@ -802,6 +855,7 @@ export async function loadTeamDetailData(rawSlug: string): Promise<TeamDetailPag
     recruits,
     recruitingSynced: rawClasses.length > 0 || rawRecruits.length > 0,
     records: teamRecords,
+    h2hOpponents,
   };
 }
 
@@ -820,5 +874,78 @@ export async function loadNewsletterArchiveData(): Promise<NewsletterArchivePage
       seasonYear: core.seasonYear,
     },
     editions,
+  };
+}
+
+export interface ComparePageData {
+  nav: NavMeta;
+  coaches: CoachPowerRow[];
+  matrix: Record<string, Record<string, H2hCell>>;
+  totalMeetings: number;
+}
+
+export async function loadCompareData(): Promise<ComparePageData> {
+  const core = await loadCoreLeagueBundle();
+  const supaReady = hasSupabaseServiceCredentials();
+  const [eloState, scheduleResp] = await Promise.all([
+    supaReady ? safe(() => getEloStore().load(core.leagueId), undefined) : Promise.resolve(undefined),
+    safe(() => getDynastyApiClient().listSchedule({ season: core.seasonYear }, { timeoutMs: 5_000 }), undefined),
+  ]);
+
+  const swingByGameKey = new Map<string, number>();
+  for (const h of core.eloHistory) {
+    if (!swingByGameKey.has(h.gameKey)) {
+      swingByGameKey.set(h.gameKey, Math.round(h.ratingAfter - h.ratingBefore));
+    }
+  }
+
+  const rawGames: RawH2hGame[] = [
+    ...(eloState?.games ?? []).map((eg) => ({
+      gameKey: eg.gameKey,
+      season: eg.season,
+      weekLabel: formatInGameWeekLabel(eg.weekLabel),
+      played: true,
+      homeTeamKey: eg.sideOne.teamKey,
+      homeMemberUserId: eg.sideOne.memberUserId,
+      homeUserName: eg.sideOne.userName,
+      homeScore: eg.sideOne.score,
+      awayTeamKey: eg.sideTwo.teamKey,
+      awayMemberUserId: eg.sideTwo.memberUserId,
+      awayUserName: eg.sideTwo.userName,
+      awayScore: eg.sideTwo.score,
+      homeEloSwing: swingByGameKey.get(eg.gameKey),
+    })),
+    ...(scheduleResp?.data ?? []).map((g) => ({
+      gameKey: String(g.key),
+      season: g.season,
+      weekLabel: formatInGameWeekLabel(g.displayed_week || `Week ${g.week}`),
+      played: g.played,
+      homeTeamKey: g.home.team_key,
+      homeMemberUserId: g.home.user_id,
+      homeUserName: g.home.user_name,
+      homeScore: g.home.score,
+      awayTeamKey: g.away.team_key,
+      awayMemberUserId: g.away.user_id,
+      awayUserName: g.away.user_name,
+      awayScore: g.away.score,
+      homeEloSwing: swingByGameKey.get(String(g.key)),
+    })),
+  ];
+
+  const { matrix, totalMeetings } = buildHeadToHeadMatrix({
+    coaches: core.coaches,
+    games: rawGames,
+  });
+
+  return {
+    nav: {
+      weekLabel: core.weekLabel,
+      syncKind: core.syncKind,
+      leagueName: core.league?.name ?? "ChaosTwo",
+      seasonYear: core.seasonYear,
+    },
+    coaches: core.coaches,
+    matrix,
+    totalMeetings,
   };
 }
