@@ -1,12 +1,45 @@
 import { randomUUID } from "node:crypto";
-import type { Client, MessageCreateOptions } from "discord.js";
+import { AttachmentBuilder, type Client, type MessageCreateOptions } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { notifyCommissioners } from "@/bot/commissionerNotifications";
 import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
 import { logBot, logError } from "@/bot/logger";
 import { getWeekAnnouncementStore, type ClaimedWeekAnnouncement } from "@/bot/store/weekAnnouncementStore";
+import {
+  formatEasternDeadline,
+  getDeadlineCaption,
+  renderWeekAdvanceCard,
+} from "@/bot/ui/weekAdvanceCard";
 import { formatDeadline } from "@/bot/ui/weekDeadline";
+import { buildWeekAdvanceButtons } from "@/bot/weekAdvanceButtons";
+import {
+  buildWeekAdvanceCardInput,
+  parseAnnouncementPeriodKey,
+} from "@/bot/weekAdvanceCardData";
 import { getWeekName } from "@/lib/weekSchedule";
+
+const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+
+function buildCardAttachmentFilename(periodKey: string): string {
+  const parsed = parseAnnouncementPeriodKey(periodKey);
+  if (parsed) {
+    return `week-advance-${parsed.season}-${parsed.periodId}.png`;
+  }
+  return "week-advance.png";
+}
+
+function buildCardAltText(announcement: ClaimedWeekAnnouncement): string {
+  const prevName = getWeekName(announcement.previousWeek);
+  const currName = getWeekName(announcement.currentWeek);
+  const formattedDeadline = formatEasternDeadline(announcement.deadline);
+  if (!formattedDeadline) {
+    return `Week advance: ${prevName} to ${currName}.`;
+  }
+  const caption = getDeadlineCaption(announcement.currentWeek, true).toLowerCase();
+  const normalizedCaption = caption.charAt(0).toUpperCase() + caption.slice(1);
+  const cleanDeadline = formattedDeadline.replace(/\s+·\s+/g, ", ");
+  return `Week advance: ${prevName} to ${currName}. ${normalizedCaption} ${cleanDeadline}.`;
+}
 
 async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnouncement): Promise<void> {
   const channelId = getAnnounceChannelId();
@@ -18,11 +51,41 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
   const allowedMentions: NonNullable<MessageCreateOptions["allowedMentions"]> = leagueRoleId
     ? { roles: [leagueRoleId] }
     : { parse: ["everyone"] };
+  const prevName = getWeekName(announcement.previousWeek);
+  const currName = getWeekName(announcement.currentWeek);
+  const components = [buildWeekAdvanceButtons(announcement.periodKey)];
+
+  let cardBuffer: Buffer | undefined;
+  try {
+    const cardInput = await buildWeekAdvanceCardInput(announcement);
+    const rendered = await renderWeekAdvanceCard(cardInput);
+    if (rendered.length > MAX_ATTACHMENT_BYTES) {
+      throw new Error(`Rendered week-advance card exceeds 8 MB (${rendered.length} bytes).`);
+    }
+    cardBuffer = rendered;
+  } catch (error) {
+    logError(`Failed to build or render week-advance card for ${announcement.periodKey}; falling back to text announcement`, error);
+  }
+
+  if (cardBuffer) {
+    const attachment = new AttachmentBuilder(cardBuffer, {
+      name: buildCardAttachmentFilename(announcement.periodKey),
+      description: buildCardAltText(announcement),
+    });
+    await channel.send({
+      content: `${mention}  📢 **${prevName} → ${currName}**`,
+      files: [attachment],
+      components,
+      allowedMentions,
+    });
+    return;
+  }
+
   const deadlineText = formatDeadline(announcement.deadline);
   const deadlineLine = deadlineText ? `\n🗓️ Deadline: ${deadlineText}` : "";
   await channel.send({
-    content: `${mention}\n📢 Dynasty API detected a new week: **${getWeekName(announcement.previousWeek)} → ` +
-      `${getWeekName(announcement.currentWeek)}**.${deadlineLine}`,
+    content: `${mention}\n📢 Dynasty API detected a new week: **${prevName} → ${currName}**.${deadlineLine}`,
+    components,
     allowedMentions,
   });
 }

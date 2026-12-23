@@ -4,8 +4,21 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import * as discord from "discord.js";
 
-function setup({ getWeekName = (index) => `Week ${index}` } = {}) {
+function setup({
+  getWeekName = (index) => `Week ${index}`,
+  renderCard = async () => Buffer.from("fake-png-bytes"),
+  buildCardInput = async (announcement) => ({
+    previousWeek: announcement.previousWeek,
+    currentWeek: announcement.currentWeek,
+    deadline: announcement.deadline,
+    pulseTiles: [],
+    bodyMode: "matchups",
+    matchups: [],
+    callouts: [],
+  }),
+} = {}) {
   let now = 1_800_000_000_000;
   class Clock extends Date {
     static now() { return now; }
@@ -16,7 +29,7 @@ function setup({ getWeekName = (index) => `Week ${index}` } = {}) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
     }).outputText;
     const exports = {};
-    vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console, Date: Clock })(exports, (name) => {
+    vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console, Date: Clock, Buffer })(exports, (name) => {
       if (name in deps) return deps[name];
       throw new Error(`Unexpected dependency: ${name}`);
     });
@@ -56,6 +69,7 @@ function setup({ getWeekName = (index) => `Week ${index}` } = {}) {
   });
   const delivery = load("./weekAnnouncementDelivery.ts", {
     "node:crypto": { randomUUID },
+    "discord.js": discord,
     "@/bot/channels": { fetchSendableTextChannel: async () => ({
       send: async (message) => {
         if (postFailures > 0) { postFailures--; throw new Error("channel unavailable"); }
@@ -65,7 +79,26 @@ function setup({ getWeekName = (index) => `Week ${index}` } = {}) {
     "@/bot/config": config, "@/bot/logger": logger,
     "@/bot/commissionerNotifications": helper,
     "@/bot/store/weekAnnouncementStore": { getWeekAnnouncementStore: () => store },
+    "@/bot/ui/weekAdvanceCard": {
+      formatEasternDeadline: (d) => (d === "2026-12-26T01:00:00.000Z" ? "Fri, Dec 25  ·  8:00 PM EST" : undefined),
+      getDeadlineCaption: () => "GAME WEEK ENDS",
+      renderWeekAdvanceCard: renderCard,
+    },
     "@/bot/ui/weekDeadline": { formatDeadline: (deadline) => deadline ? "tomorrow" : undefined },
+    "@/bot/weekAdvanceButtons": {
+      buildWeekAdvanceButtons: (periodKey) => new discord.ActionRowBuilder().addComponents(
+        new discord.ButtonBuilder().setCustomId(`week-advance:ready:${periodKey}`).setLabel("Declare Ready").setStyle(discord.ButtonStyle.Success),
+        new discord.ButtonBuilder().setCustomId(`week-advance:matchups:${periodKey}`).setLabel("Matchup Previews").setStyle(discord.ButtonStyle.Primary),
+        new discord.ButtonBuilder().setCustomId(`week-advance:recruiting:${periodKey}`).setLabel("Recruiting News").setStyle(discord.ButtonStyle.Secondary),
+      ),
+    },
+    "@/bot/weekAdvanceCardData": {
+      buildWeekAdvanceCardInput: buildCardInput,
+      parseAnnouncementPeriodKey: (pk) => {
+        const m = pk.match(/^(\d+):(\d+):(\d+)$/);
+        return m ? { leagueId: Number(m[1]), season: Number(m[2]), periodId: Number(m[3]) } : undefined;
+      },
+    },
     "@/lib/weekSchedule": { getWeekName },
   });
   return {
@@ -74,19 +107,47 @@ function setup({ getWeekName = (index) => `Week ${index}` } = {}) {
     failPosts: (count) => { postFailures = count; },
     advance: (milliseconds) => { now += milliseconds; },
     enqueue: () => store.enqueue({
-      dynastyId: "test", periodKey: "123:2027:9", previousWeek: 3, currentWeek: 4, deadline: "deadline",
+      dynastyId: "test", periodKey: "123:2027:9", previousWeek: 3, currentWeek: 4, deadline: "2026-12-26T01:00:00.000Z",
     }),
   };
 }
 
-test("first delivery posts the league mention and deadline only once", async () => {
+test("first delivery posts card attachment + 3 buttons with period key and no deadline line in content", async () => {
   const x = setup();
   await x.enqueue();
   await x.process();
   await x.process();
   assert.equal(x.sent.length, 1);
-  assert.match(x.sent[0][1].content, /<@&league>.*\n.*Week 3 → Week 4.*\n.*Deadline: tomorrow/);
-  assert.deepEqual(JSON.parse(JSON.stringify(x.sent[0][1].allowedMentions)), { roles: ["league"] });
+  const msg = x.sent[0][1];
+  assert.equal(msg.content, "<@&league>  📢 **Week 3 → Week 4**");
+  assert.doesNotMatch(msg.content, /Deadline:/i);
+  assert.equal(msg.files.length, 1);
+  assert.equal(msg.files[0].name, "week-advance-2027-9.png");
+  assert.equal(msg.components.length, 1);
+  const customIds = msg.components[0].toJSON().components.map((c) => c.custom_id);
+  assert.deepEqual(customIds, [
+    "week-advance:ready:123:2027:9",
+    "week-advance:matchups:123:2027:9",
+    "week-advance:recruiting:123:2027:9",
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(msg.allowedMentions)), { roles: ["league"] });
+});
+
+test("when card render throws, falls back to text announcement + buttons and marks sent", async () => {
+  const x = setup({
+    renderCard: async () => { throw new Error("sharp crashed"); },
+  });
+  await x.enqueue();
+  await x.process();
+  await x.process();
+  assert.equal(x.sent.length, 1);
+  assert.equal(x.errors.length, 1);
+  const msg = x.sent[0][1];
+  assert.match(msg.content, /<@&league>.*\n.*Week 3 → Week 4.*\n.*Deadline: tomorrow/);
+  assert.equal(msg.files, undefined);
+  assert.equal(msg.components.length, 1);
+  // Marked sent so a subsequent claim returns nothing
+  assert.equal(await x.store.claim("test", "check"), undefined);
 });
 
 test("a failed post is retried after one minute and a success stops retries", async () => {
@@ -155,7 +216,6 @@ test("pending row with previousWeek === currentWeek (0 -> 0) is finished as succ
   await x.process();
   assert.equal(x.sent.length, 0);
   assert.equal(x.errors.length, 0);
-  // Claiming again yields nothing because it was marked sent
   assert.equal(await x.store.claim("test", "check"), undefined);
 });
 
@@ -168,7 +228,6 @@ test("escalating row with previousWeek === currentWeek sends no commissioner DM"
     currentWeek: 0,
     deadline: "deadline",
   });
-  // Simulate a pre-existing escalating row (3 failed attempts before deploy)
   for (let i = 0; i < 3; i++) {
     const claimed = await x.store.claim("test", `attempt-${i}`);
     await x.store.finish(claimed, false);
@@ -180,16 +239,18 @@ test("escalating row with previousWeek === currentWeek sends no commissioner DM"
   assert.equal(await x.store.claim("test", "after"), undefined);
 });
 
-test("normal 0 -> 1 row still posts Preseason -> Week 0", async () => {
+test("normal 0 -> 1 row still posts Preseason -> Week 0 with card and buttons", async () => {
   const x = setup({ getWeekName: (index) => (index === 0 ? "Preseason" : `Week ${index - 1}`) });
   await x.store.enqueue({
     dynastyId: "test",
     periodKey: "123:2027:3",
     previousWeek: 0,
     currentWeek: 1,
-    deadline: "deadline",
+    deadline: "2026-12-26T01:00:00.000Z",
   });
   await x.process();
   assert.equal(x.sent.length, 1);
   assert.match(x.sent[0][1].content, /Preseason → Week 0/);
+  assert.equal(x.sent[0][1].files.length, 1);
+  assert.equal(x.sent[0][1].components.length, 1);
 });

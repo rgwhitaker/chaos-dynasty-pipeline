@@ -61,7 +61,17 @@ function getRecord(standing?: Standing): string {
   return standing?.record?.trim() || `${standing?.wins ?? 0}-${standing?.losses ?? 0}`;
 }
 
-function buildProjection(home: MatchupTeam, away: MatchupTeam) {
+export function calculateMatchupProjection(
+  home: { standing?: Standing; teamStats?: TeamStat },
+  away: { standing?: Standing; teamStats?: TeamStat },
+) {
+  return buildProjection(home, away);
+}
+
+function buildProjection(
+  home: { standing?: Standing; teamStats?: TeamStat },
+  away: { standing?: Standing; teamStats?: TeamStat },
+) {
   const homeRating = home.standing?.overall ?? 75;
   const awayRating = away.standing?.overall ?? 75;
   const ratingDifferential = homeRating - awayRating;

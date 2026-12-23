@@ -69,14 +69,21 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
     memberUserId: response.data[0]?.user_id ?? 2001,
     teamKey: response.data[0]?.team_key ?? 101,
   }];
-  const loadedModule = loadModule("./dynastyStatus.ts", {
-    "cfb27-dynasty": { DynastyClient: MockDynastyClient },
-    "@/bot/config": { getDynastyApiKey: () => apiKey },
+  const readinessActions = loadModule("./dynastyReadinessActions.ts", {
     "@/bot/dynastyMembers": loadModule("./dynastyMembers.ts", {}),
+    "@/bot/dynastyWeekSync": {
+      getApiPeriodKey: (resp) => `${resp.league_id}:${resp.period.season}:${resp.period.id}`,
+    },
     "@/bot/dynastyAdvanceNotifications": { checkAllReadyAfterDeclaration },
     "@/bot/logger": { logError: () => {} },
     "@/bot/store/dynastyAdvanceStore": { getDynastyAdvanceStore: () => advanceStore },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
+  });
+  const loadedModule = loadModule("./dynastyStatus.ts", {
+    "cfb27-dynasty": { DynastyClient: MockDynastyClient },
+    "@/bot/config": { getDynastyApiKey: () => apiKey },
+    "@/bot/dynastyReadinessActions": readinessActions,
+    "@/bot/logger": { logError: () => {} },
     "@/bot/store/dynastyMemberLinks": {
       getDynastyMemberLinkStore: () => ({
         listForLeague: async (leagueId) => {
