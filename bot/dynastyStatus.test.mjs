@@ -328,7 +328,13 @@ test("status pagination includes every member and retains the selected page on r
   assert.equal(firstPage.content, "");
   assert.equal(secondPage.content, "");
   assert.ok(posterCalls[0].members.some((member) => member.teamName === "Team 13"));
-  assert.equal(posterCalls[1].members[0].teamName, "Team 12");
+  // Elo-sorted (all equal here), so ties fall back to team name order.
+  const eloOrder = Array.from({ length: 13 }, (_, i) => `Team ${i + 1}`).sort((a, b) => a.localeCompare(b));
+  assert.equal(posterCalls[1].members[0].teamName, eloOrder[12]);
+  assert.deepEqual(
+    [...posterCalls[0].members, ...posterCalls[1].members].map((member) => member.teamName).sort(),
+    eloOrder,
+  );
 
   const buttons = secondPage.components[0].toJSON().components;
   assert.equal(buttons[0].custom_id, "dynasty-status:page:0");
@@ -561,4 +567,122 @@ test("status snapshot falls back to empty links when link store fails", async ()
   });
   const snap = await loadedModule.getDynastyStatusSnapshot();
   assert.deepEqual(JSON.parse(JSON.stringify(snap.links)), []);
+});
+
+function chaosCoach(index, team, gamertag, ready = false) {
+  return { ...makeMember(index), team_name: team, user_name: gamertag, ready_to_advance: ready };
+}
+
+const chaosCoaches = [
+  chaosCoach(1, "Ohio State", "rgtag", true),
+  chaosCoach(2, "Georgia", "derektag"),
+  chaosCoach(3, "Alabama", "kevintag", true),
+  chaosCoach(4, "Oregon", "altag"),
+  chaosCoach(5, "Texas", "tonytag"),
+  chaosCoach(6, "Penn State", "gricetag", true),
+  chaosCoach(7, "Miami", "jpatt-tag"),
+  { ...makeMember(8), user_name: "pc-sync-01", team_name: "CPU Team" },
+];
+const chaosLinks = [
+  ["Rob", 1], ["Derek", 2], ["Kevin", 3], ["Al", 4], ["Tony", 5], ["Grice", 6], ["JPATT", 7],
+].map(([displayName, i]) => ({
+  discordUserId: `discord-${i}`,
+  leagueId: 123,
+  memberUserId: 2000 + i,
+  teamKey: 100 + i,
+  displayName,
+}));
+const chaosDeps = {
+  listStandings: async () => ({
+    data: [
+      { team_key: 101, rank: 1, overall: 96, wins: 0, losses: 0 },
+      { team_key: 102, rank: 2, overall: 96, wins: 0, losses: 0 },
+      { team_key: 103, rank: 4, overall: 94, wins: 0, losses: 0 },
+      { team_key: 104, rank: 6, overall: 93, wins: 0, losses: 0 },
+      { team_key: 105, rank: 8, overall: 92, wins: 0, losses: 0 },
+      { team_key: 106, rank: 11, overall: 91, wins: 0, losses: 0 },
+      { team_key: 107, rank: 15, overall: 90, wins: 0, losses: 0 },
+    ],
+  }),
+  getEloRankings: async () => ({ rankings: [] }),
+  getLeagueName: async () => "Chaos Two",
+};
+
+test("status dashboard rows are Elo-sorted with preferred coach names and exclude pc-sync-01", async () => {
+  const posterCalls = [];
+  const ui = loadDynastyMembersUi(posterCalls, {
+    declarations: [{ memberUserId: 2002, discordUserId: "discord-2" }],
+  });
+  const response = makeResponse([...chaosCoaches].reverse());
+  response.period = { ...response.period, season: 2026, season_text: "2026 PRE Wk 1" };
+  await ui.buildDynastyMembersMessage(
+    { response, links: chaosLinks, pulledAt: "2026-12-23T12:35:00.000Z", periodDisplayName: "2026 PRE Wk 1" },
+    0,
+    chaosDeps,
+  );
+  const input = posterCalls[0];
+  assert.equal(input.members.length, 7, "all 7 human coaches render, no truncation");
+  assert.deepEqual(
+    input.members.map((m) => m.teamName),
+    ["Ohio State", "Georgia", "Alabama", "Oregon", "Texas", "Penn State", "Miami"],
+    "equal preseason Elo falls back to AP rank order",
+  );
+  assert.deepEqual(input.members.map((m) => m.eloPosition), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(
+    input.members.map((m) => m.userName),
+    ["Rob", "Derek", "Kevin", "Al", "Tony", "Grice", "JPATT"],
+  );
+  assert.ok(input.members.every((m) => m.userName !== "pc-sync-01" && m.teamName !== "CPU Team"));
+  assert.equal(input.members[0].apRank, 1);
+  assert.equal(input.members[0].overall, 96);
+  assert.ok(input.members.every((m) => m.record === undefined), "preseason with 0 games shows no record");
+  assert.equal(input.readyCount, 4, "3 in-game ready plus 1 Discord declaration");
+  assert.equal(input.coachCount, 7);
+  assert.equal(input.members[1].declaredReady, true);
+  assert.equal(input.periodDisplayName, "Preseason");
+  assert.equal(input.dynastyName, "Chaos Two");
+});
+
+test("status dashboard orders by Elo rating once ratings differ and shows records after games", async () => {
+  const posterCalls = [];
+  const ui = loadDynastyMembersUi(posterCalls);
+  await ui.buildDynastyMembersMessage(
+    { response: makeResponse(chaosCoaches), links: chaosLinks, pulledAt: "2026-12-23T12:35:00.000Z", periodDisplayName: "Week 3" },
+    0,
+    {
+      ...chaosDeps,
+      listStandings: async () => ({ data: [{ team_key: 107, rank: 15, overall: 90, wins: 3, losses: 1 }] }),
+      getEloRankings: async () => ({ rankings: [{ memberUserId: 2007, rating: 1580 }, { memberUserId: 2005, rating: 1540 }] }),
+    },
+  );
+  const input = posterCalls[0];
+  assert.equal(input.members[0].teamName, "Miami");
+  assert.equal(input.members[0].userName, "JPATT");
+  assert.equal(input.members[0].elo, 1580);
+  assert.equal(input.members[1].teamName, "Texas");
+  assert.equal(input.members[0].record, "3-1");
+});
+
+test("status dashboard survives standings and Elo outages", async () => {
+  const posterCalls = [];
+  const ui = loadDynastyMembersUi(posterCalls);
+  await ui.buildDynastyMembersMessage(
+    { response: makeResponse(chaosCoaches), links: chaosLinks, pulledAt: "2026-12-23T12:35:00.000Z", periodDisplayName: "Preseason" },
+    0,
+    {
+      listStandings: async () => { throw new Error("standings offline"); },
+      getEloRankings: async () => { throw new Error("elo offline"); },
+      getLeagueName: async () => { throw new Error("league offline"); },
+    },
+  );
+  assert.equal(posterCalls[0].members.length, 7);
+  assert.equal(posterCalls[0].dynastyName, undefined);
+});
+
+test("in-game week labels replace raw API period text", async () => {
+  const ui = loadDynastyMembersUi([]);
+  assert.equal(ui.toInGameWeekLabel("2026 PRE Wk 1", 2026), "Preseason");
+  assert.equal(ui.toInGameWeekLabel("2026 REG Wk 1", 2026), "Week 0");
+  assert.equal(ui.toInGameWeekLabel("2026 REG Wk 5", 2026), "Week 4");
+  assert.equal(ui.toInGameWeekLabel("Week 2"), "Week 2");
 });

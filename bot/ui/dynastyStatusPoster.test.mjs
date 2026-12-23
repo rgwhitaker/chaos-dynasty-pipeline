@@ -114,10 +114,10 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
     ],
   };
   const image = await poster.renderDynastyStatusPoster(input);
-  assert.ok(textRuns.includes("Advance deadline: Thu, Dec 24, 2026, 1:27 PM EST"));
-  assert.ok(textRuns.includes("Snapshot pulled Tue, Dec 22, 2026, 1:27 PM EST · API v7"));
+  assert.ok(textRuns.includes("Thu, Dec 24 \u00b7 1:27 PM EST"));
+  assert.ok(textRuns.some((text) => text.startsWith("Snapshot pulled Tue, Dec 22, 2026, 1:27 PM EST · API v7")));
   assert.ok(textRuns.every((text) => !text.includes("UTC")));
-  assert.ok(textRuns.includes("Discord ready"));
+  assert.ok(textRuns.includes("DISCORD READY"));
   assert.ok(!textRuns.includes("Online") && !textRuns.includes("Offline"));
   const metadata = await sharp(image).metadata();
   const { data: pixels, info } = await sharp(image)
@@ -125,15 +125,15 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
     .toBuffer({ resolveWithObject: true });
 
   assert.equal(metadata.format, "png");
-  assert.equal(metadata.width, 1000);
+  assert.equal(metadata.width, 1200);
   assert.ok(metadata.height >= 330);
-  assert.ok(metadata.height < 450, "two member cards share one poster row");
+  assert.ok(metadata.height < 700, "two coaches (featured slot plus one grid card) stay compact");
   assert.ok(image.length > 1000);
   const withoutDeadline = await poster.renderDynastyStatusPoster({ ...input, deadline: undefined });
-  assert.ok(textRuns.includes("Advance deadline: unavailable"));
+  assert.ok(textRuns.includes("Not set"));
   assert.notDeepEqual(image, withoutDeadline, "the deadline changes the rendered poster");
   await poster.renderDynastyStatusPoster({ ...input, deadline: "2026-07-04T18:27:00.000Z" });
-  assert.ok(textRuns.includes("Advance deadline: Sat, Jul 4, 2026, 2:27 PM EDT"));
+  assert.ok(textRuns.includes("Sat, Jul 4 \u00b7 2:27 PM EDT"));
   const withOnlineFields = await poster.renderDynastyStatusPoster({
     ...input,
     members: input.members.map((member) => ({ ...member, online: true })),
@@ -141,8 +141,9 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   assert.deepEqual(image, withOnlineFields, "online status does not affect the poster");
 
   let visibleHeaderPixels = 0;
-  for (let y = 18; y < 55; y += 1) {
-    for (let x = 25; x < 500; x += 1) {
+  // The big white in-game week label in the hero.
+  for (let y = 60; y < 116; y += 1) {
+    for (let x = 40; x < 560; x += 1) {
       const offset = (y * info.width + x) * info.channels;
       if (pixels[offset] > 200 && pixels[offset + 1] > 200 && pixels[offset + 2] > 200) {
         visibleHeaderPixels += 1;
@@ -152,8 +153,9 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   assert.ok(visibleHeaderPixels > 100, "poster text renders using bundled fonts without system fonts");
 
   let highlightedDeadlinePixels = 0;
-  for (let y = 77; y < 112; y += 1) {
-    for (let x = 34; x < 930; x += 1) {
+  // Gold deadline text inside the hero deadline box (y 172 to 272).
+  for (let y = 215; y < 258; y += 1) {
+    for (let x = 60; x < 560; x += 1) {
       const offset = (y * info.width + x) * info.channels;
       if (pixels[offset] > 200 && pixels[offset + 1] > 150 && pixels[offset + 2] < 160) {
         highlightedDeadlinePixels += 1;
@@ -163,8 +165,8 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   assert.ok(highlightedDeadlinePixels > 200, "the deadline is visibly highlighted");
 
   let yellowLogoPixels = 0;
-  for (let y = 200; y < 260; y += 1) {
-    for (let x = 36; x < 96; x += 1) {
+  for (let y = 386; y < 454; y += 1) {
+    for (let x = 210; x < 278; x += 1) {
       const offset = (y * info.width + x) * info.channels;
       if (pixels[offset] > 180 && pixels[offset + 1] > 120 && pixels[offset + 2] < 80) {
         yellowLogoPixels += 1;
@@ -173,12 +175,13 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
   }
   assert.ok(yellowLogoPixels > 20, "the supplied Iowa logo is composited into the poster");
 
-  for (let y = 260; y < 275; y += 1) {
-    for (let x = 36; x < 96; x += 1) {
+  // Below the featured card (ends at 472) is the grid row, which has no Iowa logo.
+  for (let y = 476; y < 484; y += 1) {
+    for (let x = 210; x < 278; x += 1) {
       const offset = (y * info.width + x) * info.channels;
       assert.ok(
         !(pixels[offset] > 180 && pixels[offset + 1] > 120 && pixels[offset + 2] < 80),
-        "the logo stays above the card divider",
+        "the featured logo stays inside the featured card",
       );
     }
   }
@@ -188,7 +191,7 @@ test("status poster renders supplied WebP logos as a Discord-ready PNG", async (
     members: Array.from({ length: 7 }, (_, index) => input.members[index % 2]),
   });
   const fullRosterMetadata = await sharp(fullRoster).metadata();
-  assert.ok(fullRosterMetadata.height <= 770, "seven members fit in a compact one-page poster");
+  assert.ok(fullRosterMetadata.height <= 860, "seven members fit in a compact one-page poster");
 });
 
 test("status poster composites logos for all FBS teams including aliases and converted PNGs", async () => {
@@ -244,7 +247,7 @@ test("status poster composites logos for all FBS teams including aliases and con
     ...baseInput,
     members: [makeMember("Unknown U", "CoachX")],
   });
-  assert.equal(unknownRuns.includes("UNK"), true, "unknown team falls back to initials badge");
+  assert.equal(unknownRuns.includes("UU"), true, "unknown team falls back to initials badge");
 
   // Verify the first card's logo box (x=36..96, y=200..260) does not use the #26313d badge fill.
   const { data: knownPixels, info } = await sharp(knownImage).raw().toBuffer({ resolveWithObject: true });
@@ -259,4 +262,133 @@ test("status poster composites logos for all FBS teams including aliases and con
   }
   assert.equal(badgeBgPixels, 0, "Ohio State logo box should not contain initials badge background");
   assert.notDeepEqual(knownImage, unknownImage);
+});
+
+function makeStatusMember(index, overrides = {}) {
+  return {
+    teamName: `Team ${index}`,
+    userName: `Coach ${index}`,
+    role: "User",
+    ready: false,
+    declaredReady: false,
+    gameResult: "",
+    opponent: "",
+    recruitingHours: 0,
+    autoPilot: "Off",
+    elo: 1500,
+    eloPosition: index,
+    apRank: index <= 25 ? index : undefined,
+    overall: 95 - index,
+    ...overrides,
+  };
+}
+
+const statusBaseInput = {
+  leagueId: 582658,
+  periodDisplayName: "Preseason",
+  season: 2026,
+  dataVersion: 7,
+  pulledAt: "2026-12-23T18:27:00.000Z",
+  firstSeenAt: "2026-12-22T17:22:00.000Z",
+  lastSeenAt: "2026-12-23T18:27:00.000Z",
+  weekIndex: 0,
+  dynastyName: "Chaos Two",
+};
+
+test("status card renders all 7+ Elo-ranked coaches with per-coach ready badges and a ready summary", async () => {
+  const textRuns = [];
+  const poster = loadPosterModule(textRuns);
+  const members = Array.from({ length: 8 }, (_, i) => makeStatusMember(i + 1, {
+    ready: i % 3 === 0,
+    declaredReady: i === 1,
+  }));
+  const image = await poster.renderDynastyStatusPoster({
+    ...statusBaseInput,
+    deadline: "2026-12-26T01:00:00.000Z",
+    readyCount: 4,
+    coachCount: 8,
+    members,
+  });
+  for (let pos = 1; pos <= 8; pos += 1) {
+    assert.ok(textRuns.includes(`ELO #${pos}`), `ELO #${pos} is rendered (no truncation)`);
+    assert.ok(textRuns.includes(`Team ${pos}`), `Team ${pos} is rendered`);
+  }
+  assert.ok(textRuns.includes("READY"));
+  assert.ok(textRuns.includes("DISCORD READY"));
+  assert.ok(textRuns.includes("NOT READY"));
+  assert.ok(textRuns.includes("4 / 8 READY"));
+  assert.ok(textRuns.includes("4 waiting \u00b7 1 Discord ready"));
+  assert.ok(textRuns.includes("SORTED BY ELO \u00b7 AP RANK \u00b7 TEAM OVR \u00b7 ELO RATING"));
+  const metadata = await sharp(image).metadata();
+  assert.equal(metadata.width, 1200);
+  // Featured slot plus three grid rows for 8 coaches.
+  assert.ok(metadata.height > 860, "8 coaches expand the card instead of being cut off");
+});
+
+test("status card shows the active deadline and the commissioner DEADLINE PAUSED state", async () => {
+  const textRuns = [];
+  const poster = loadPosterModule(textRuns);
+  const members = Array.from({ length: 7 }, (_, i) => makeStatusMember(i + 1));
+  await poster.renderDynastyStatusPoster({
+    ...statusBaseInput,
+    deadline: "2026-12-26T01:00:00.000Z",
+    readyCount: 0,
+    coachCount: 7,
+    members,
+  });
+  assert.ok(textRuns.includes("PRESEASON ENDS"));
+  assert.ok(textRuns.includes("Fri, Dec 25 \u00b7 8:00 PM EST"));
+  assert.ok(!textRuns.includes("DEADLINE PAUSED"));
+
+  const pausedRuns = [];
+  const pausedPoster = loadPosterModule(pausedRuns);
+  await pausedPoster.renderDynastyStatusPoster({
+    ...statusBaseInput,
+    deadline: "2026-12-26T01:00:00.000Z",
+    deadlinePaused: true,
+    readyCount: 0,
+    coachCount: 7,
+    members,
+  });
+  assert.ok(pausedRuns.includes("DEADLINE PAUSED"));
+  assert.ok(pausedRuns.includes("Clock held by commissioner"));
+  assert.ok(!pausedRuns.includes("Fri, Dec 25 \u00b7 8:00 PM EST"));
+
+  const commissionerRuns = [];
+  await loadPosterModule(commissionerRuns).renderDynastyStatusPoster({
+    ...statusBaseInput,
+    periodDisplayName: "Week 3",
+    weekIndex: 4,
+    deadline: "2026-12-26T01:00:00.000Z",
+    deadlineByCommissioner: true,
+    members,
+  });
+  assert.ok(commissionerRuns.includes("GAME WEEK ENDS \u00b7 SET BY COMMISSIONER"));
+});
+
+test("status card mirrors the in-game week label and never renders dashes", async () => {
+  const textRuns = [];
+  const poster = loadPosterModule(textRuns);
+  await poster.renderDynastyStatusPoster({
+    ...statusBaseInput,
+    periodDisplayName: "2026 PRE Wk 1",
+    deadline: "2026-12-26T01:00:00.000Z",
+    members: Array.from({ length: 7 }, (_, i) => makeStatusMember(i + 1)),
+  });
+  assert.ok(textRuns.includes("PRESEASON"));
+  assert.ok(!textRuns.some((text) => /PRE Wk/i.test(text)));
+  assert.ok(textRuns.includes("PRESEASON ENDS"));
+  for (const text of textRuns) {
+    assert.ok(!text.includes("-" + "-"), `no double hyphen in "${text}"`);
+    assert.ok(!text.includes("\u2014"), `no em dash in "${text}"`);
+  }
+  assert.equal(poster.toInGameWeekLabel("2026 PRE Wk 1"), "Preseason");
+  assert.equal(poster.toInGameWeekLabel("Preseason"), "Preseason");
+
+  const source = readFileSync(new URL("./dynastyStatusPoster.ts", import.meta.url), "utf8");
+  const membersSource = readFileSync(new URL("./dynastyMembers.ts", import.meta.url), "utf8");
+  for (const file of [source, membersSource]) {
+    assert.ok(!file.includes("-" + "-"), "source has no double hyphen");
+    assert.ok(!file.includes("\u2014"), "source has no em dash");
+  }
 });
