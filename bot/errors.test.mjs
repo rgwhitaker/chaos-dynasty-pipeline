@@ -94,6 +94,7 @@ test("stopScheduler and stopOnedriveMonitor clear their intervals when stopDisco
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => ({ response: {} }) },
     "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => {} },
+    "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
     "@/bot/recruiting": { processRecruitingNews: async () => {} },

@@ -6,6 +6,7 @@ import {
 } from "discord.js";
 import type { MessageMentionOptions } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
+import { listActiveHumanCoaches } from "@/bot/dynastyMembers";
 import { getApiPeriodKey, getWeekIndexFromApiPeriod } from "@/bot/dynastyWeekSync";
 import { logError, logWarn } from "@/bot/logger";
 import { getReadyStore } from "@/bot/store/readyStore";
@@ -18,7 +19,6 @@ import {
 
 export const DYNASTY_STATUS_PAGE_SIZE = 12;
 const BUTTON_PREFIX = "dynasty-status";
-const EXCLUDED_MEMBER_NAME = "pc-sync-01";
 const POSTER_FILE_NAME = "dynasty-status.png";
 
 export interface DynastyMembersMessage {
@@ -27,10 +27,6 @@ export interface DynastyMembersMessage {
   components: ActionRowBuilder<ButtonBuilder>[];
   files: AttachmentBuilder[];
   allowedMentions: MessageMentionOptions;
-}
-
-function isExcludedMember(member: MembersResponse["data"][number]): boolean {
-  return member.user_name.trim().toLowerCase() === EXCLUDED_MEMBER_NAME;
 }
 
 function toPosterMember(
@@ -62,7 +58,7 @@ export async function buildDynastyMembersMessage(
     snapshot.links.some((link) => link.memberUserId === declaration.memberUserId &&
       link.discordUserId === declaration.discordUserId),
   ).map((declaration) => declaration.memberUserId));
-  const visibleMembers = response.data.filter((member) => !isExcludedMember(member));
+  const visibleMembers = listActiveHumanCoaches(response.data);
   const sortedMembers = [...visibleMembers].sort(
     (left, right) => Number(right.ready_to_advance) - Number(left.ready_to_advance) ||
       Number(validDeclarations.has(right.user_id)) - Number(validDeclarations.has(left.user_id)),

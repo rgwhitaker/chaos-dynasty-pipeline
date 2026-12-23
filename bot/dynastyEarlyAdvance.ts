@@ -4,6 +4,7 @@ import { fetchSendableTextChannel } from "@/bot/channels";
 import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
 import { notifyCommissioners } from "@/bot/commissionerNotifications";
 import { getDynastyApiClient, type DynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import { listActiveHumanCoaches } from "@/bot/dynastyMembers";
 import { getApiPeriodKey } from "@/bot/dynastyWeekSync";
 import { logError, logWarn } from "@/bot/logger";
 import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
@@ -16,7 +17,7 @@ export function allMemberGamesPlayed(
   periodName: string,
   schedule: ScheduleResponse,
 ): boolean {
-  const members = response.data.filter((member) => member.user_name.trim().toLowerCase() !== "pc-sync-01");
+  const members = listActiveHumanCoaches(response.data);
   if (!members.length || schedule.league_id !== response.league_id || schedule.season !== response.period.season) return false;
   const games = schedule.data.filter((game) =>
     game.displayed_week.trim().toLowerCase() === periodName.trim().toLowerCase(),
