@@ -16,7 +16,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
   let fetchCount = 0;
   const snapshot = { response: {} };
   const deps = {
-    "@/bot/config": { getDynastyApiKey: () => "configured" },
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: (...args) => calls.push(["error", ...args]) },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async (_client, value) => calls.push(["dashboard", value]) },
@@ -65,7 +65,7 @@ test("announcement retries run independently of failed API polls and do not over
   let deliveryCalls = 0;
   const blocked = new Promise((resolve) => { release = resolve; });
   const deps = {
-    "@/bot/config": { getDynastyApiKey: () => "configured" },
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: () => {} },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
@@ -98,4 +98,51 @@ test("announcement retries run independently of failed API polls and do not over
   retry();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(deliveryCalls, 2);
+});
+
+test("enabled matchup previews run without blocking early-advance and dashboard updates", async () => {
+  const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const callbacks = [];
+  const calls = [];
+  let releasePreview;
+  const blockedPreview = new Promise((resolve) => { releasePreview = resolve; });
+  const snapshot = { response: {} };
+  const deps = {
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => true },
+    "@/bot/logger": { logBot: () => {}, logError: (...args) => calls.push(["error", ...args]) },
+    "@/bot/memory": { pruneExpiredMemories: async () => {} },
+    "@/bot/statusDashboard": { updateStatusDashboard: async () => calls.push(["dashboard"]) },
+    "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => snapshot },
+    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
+    "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => calls.push(["advance"]) },
+    "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
+    "@/bot/matchups": { generateAndPostMatchups: async () => {
+      calls.push(["matchups"]);
+      await blockedPreview;
+      return { posted: 1 };
+    } },
+    "@/bot/time": { MS_PER_MINUTE: 60_000 },
+  };
+  const exports = {};
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
+    console,
+    setInterval: (callback, interval) => {
+      callbacks.push({ callback, interval });
+      return { unref() {} };
+    },
+  })(exports, (name) => {
+    if (name in deps) return deps[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  });
+
+  exports.startScheduler({});
+  await new Promise((resolve) => setImmediate(resolve));
+  const completedCalls = calls.map(([name]) => name);
+  assert.ok(completedCalls.includes("matchups"));
+  assert.ok(completedCalls.includes("advance"));
+  assert.ok(completedCalls.includes("dashboard"));
+  releasePreview();
 });

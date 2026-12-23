@@ -1,5 +1,5 @@
 import type { Client } from "discord.js";
-import { getDynastyApiKey } from "@/bot/config";
+import { areMatchupPreviewsEnabled, getDynastyApiKey } from "@/bot/config";
 import { logBot, logError } from "@/bot/logger";
 import { pruneExpiredMemories } from "@/bot/memory";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
@@ -21,7 +21,24 @@ const globalForScheduler = globalThis as typeof globalThis & {
   apiStatusPollRunning?: boolean;
   weekAnnouncementTimer?: ReturnType<typeof setInterval>;
   weekAnnouncementRunning?: boolean;
+  matchupPreviewRunning?: boolean;
 };
+
+async function runScheduledMatchups(client: Client): Promise<void> {
+  if (!areMatchupPreviewsEnabled() || globalForScheduler.matchupPreviewRunning) return;
+  globalForScheduler.matchupPreviewRunning = true;
+  try {
+    const { generateAndPostMatchups } = await import("@/bot/matchups");
+    const result = await generateAndPostMatchups(client);
+    if (result.posted > 0) {
+      logBot(`Posted ${result.posted} scheduled matchup preview(s).`);
+    }
+  } catch (error) {
+    logError("Failed to process scheduled matchup previews", error);
+  } finally {
+    globalForScheduler.matchupPreviewRunning = false;
+  }
+}
 
 async function runWeekAnnouncements(client: Client): Promise<void> {
   if (globalForScheduler.weekAnnouncementRunning) return;
@@ -46,6 +63,9 @@ async function pollDynastyApi(client: Client): Promise<void> {
   try {
     await syncDynastyWeekFromSnapshot(client, snapshot);
     await runWeekAnnouncements(client);
+    void runScheduledMatchups(client).catch((error) =>
+      logError("Failed to process scheduled matchup previews", error),
+    );
   } catch (error) {
     logError("Failed to synchronize the calendar from Dynasty API data", error);
   }

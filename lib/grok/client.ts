@@ -17,6 +17,75 @@ type ChatCompletionResponse = {
 };
 
 const GROK_API_URL = process.env.XAI_API_BASE_URL ?? "https://api.x.ai/v1/chat/completions";
+const GROK_IMAGE_API_URL =
+  process.env.XAI_IMAGE_API_URL ?? "https://api.x.ai/v1/images/generations";
+
+export interface GeneratedGrokImage {
+  buffer: Buffer;
+  model: string;
+  revisedPrompt?: string;
+}
+
+async function fetchImageBuffer(url: string): Promise<Buffer> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to download generated Grok image (${response.status} ${response.statusText}).`);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
+/**
+ * Generate an image through xAI's Grok Imagine image endpoint.
+ *
+ * The API may return a hosted URL or base64 image data depending on the
+ * selected model/response format.
+ */
+export async function generateImage(prompt: string): Promise<GeneratedGrokImage> {
+  const apiKey = process.env.XAI_API_KEY;
+  if (!apiKey) throw new Error("Missing XAI_API_KEY");
+
+  const model = process.env.XAI_MODEL_IMAGE ?? "grok-2-image-1212";
+  const response = await fetch(GROK_IMAGE_API_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      prompt,
+      n: 1,
+      response_format: "b64_json",
+    }),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Grok image API error (${response.status} ${response.statusText}): ${errorBody}`);
+  }
+
+  const data = await response.json() as {
+    data?: Array<{ b64_json?: string; url?: string; revised_prompt?: string }>;
+  };
+  const image = data.data?.[0];
+  if (!image) throw new Error("Grok image API response did not include image data.");
+
+  if (image.b64_json) {
+    return {
+      buffer: Buffer.from(image.b64_json, "base64"),
+      model,
+      revisedPrompt: image.revised_prompt,
+    };
+  }
+  if (image.url) {
+    return {
+      buffer: await fetchImageBuffer(image.url),
+      model,
+      revisedPrompt: image.revised_prompt,
+    };
+  }
+  throw new Error("Grok image API response did not include a URL or base64 image.");
+}
 
 /** The vision model used for screenshot/frame analysis. */
 export function visionModel(): string {
