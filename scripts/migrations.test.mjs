@@ -339,3 +339,14 @@ test("migrations preserve existing data and align the calendar with API week ind
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("20261223000012_newsletter_editions.sql is present, additive, and enables RLS", () => {
+  const migrationPath = path.join(process.cwd(), "supabase/migrations/20261223000012_newsletter_editions.sql");
+  const sqlText = readFileSync(migrationPath, "utf8");
+  assert.match(sqlText, /create table if not exists public\.newsletter_editions/i);
+  assert.match(sqlText, /alter table public\.newsletter_editions enable row level security/i);
+  assert.match(sqlText, /revoke all on table public\.newsletter_editions from anon, authenticated/i);
+  assert.match(sqlText, /create or replace function public\.claim_newsletter_edition/i);
+  assert.match(sqlText, /create or replace function public\.release_newsletter_edition_claim/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+});
