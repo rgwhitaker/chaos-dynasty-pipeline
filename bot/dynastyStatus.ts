@@ -74,7 +74,12 @@ export async function getDynastyStatusSnapshot(options?: {
 }): Promise<DynastyStatusSnapshot> {
   const response = await getDynastyMembersResponse(options);
   const pulledAt = new Date().toISOString();
-  const links = await getDynastyMemberLinkStore().listForLeague(response.league_id);
+  let links: DynastyMemberLink[] = [];
+  try {
+    links = await getDynastyMemberLinkStore().listForLeague(response.league_id);
+  } catch (error) {
+    logError("Failed to load Dynasty member links; falling back to gamertags", error);
+  }
   return {
     response,
     links,

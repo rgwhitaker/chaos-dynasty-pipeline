@@ -1,11 +1,12 @@
 import type { MembersResponse } from "cfb27-dynasty";
-import { listActiveHumanCoaches } from "@/bot/dynastyMembers";
+import { listActiveHumanCoaches, resolveCoachDisplayName } from "@/bot/dynastyMembers";
 import type { ReadyDeclaration } from "@/bot/store/dynastyAdvanceStore";
 import type { DynastyMemberLink } from "@/bot/store/dynastyMemberLinks";
 
 export interface CoachReadiness {
   memberUserId: number;
   userName: string;
+  displayName?: string;
   teamName: string;
   discordUserId?: string;
   readyInGame: boolean;
@@ -34,6 +35,10 @@ export function computeCoachReadiness(
     return {
       memberUserId: member.user_id,
       userName: member.user_name,
+      displayName: resolveCoachDisplayName({
+        displayName: link?.displayName,
+        userName: member.user_name,
+      }),
       teamName: member.team_name,
       discordUserId: link?.discordUserId,
       readyInGame,

@@ -70,7 +70,7 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
     teamKey: response.data[0]?.team_key ?? 101,
   }];
   const readinessActions = loadModule("./dynastyReadinessActions.ts", {
-    "@/bot/dynastyMembers": loadModule("./dynastyMembers.ts", {}),
+    "@/bot/dynastyMembers": loadModule("./dynastyMembers.ts", { "@/lib/dynasty/coachName": loadModule("../lib/dynasty/coachName.ts", {}) }),
     "@/bot/dynastyWeekSync": {
       getApiPeriodKey: (resp) => `${resp.league_id}:${resp.period.season}:${resp.period.id}`,
     },
@@ -111,7 +111,7 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
 function loadDynastyMembersUi(posterCalls = [], options = {}) {
   return loadModule("./ui/dynastyMembers.ts", {
     "discord.js": discord,
-    "@/bot/dynastyMembers": loadModule("./dynastyMembers.ts", {}),
+    "@/bot/dynastyMembers": loadModule("./dynastyMembers.ts", { "@/lib/dynasty/coachName": loadModule("../lib/dynasty/coachName.ts", {}) }),
     "@/bot/dynastyWeekSync": options.realWeekSync ?? {
       getApiPeriodKey: (response) =>
         `${response.league_id}:${response.period.season}:${response.period.id}`,
@@ -531,4 +531,32 @@ test("a stale-period Declare ready click does not trigger the all-ready check", 
   assert.equal(handled, true);
   assert.equal(replies[0], "The week changed. Refresh the dashboard and try again.");
   assert.equal(checkCalls.length, 0);
+});
+
+test("status snapshot falls back to empty links when link store fails", async () => {
+  const loadedModule = loadModule("./dynastyStatus.ts", {
+    "cfb27-dynasty": {
+      DynastyClient: class {
+        async listMembers() { return makeResponse(); }
+      },
+    },
+    "@/bot/config": { getDynastyApiKey: () => "test-key" },
+    "@/bot/dynastyReadinessActions": { applyReadyDeclaration: async () => {}, refreshAfterDeclaration: async () => {} },
+    "@/bot/logger": { logError: () => {} },
+    "@/bot/store/dynastyMemberLinks": {
+      getDynastyMemberLinkStore: () => ({
+        listForLeague: async () => { throw new Error("db down"); },
+      }),
+    },
+    "@/bot/dynastyWeekSync": {
+      getApiPeriodDisplayName: () => "2026 REG Wk 1",
+      syncDynastyWeekFromSnapshot: async () => {},
+    },
+    "@/bot/ui/dynastyMembers": {
+      buildDynastyMembersMessage: async () => ({}),
+      getDynastyStatusPageFromCustomId: () => undefined,
+    },
+  });
+  const snap = await loadedModule.getDynastyStatusSnapshot();
+  assert.deepEqual(JSON.parse(JSON.stringify(snap.links)), []);
 });

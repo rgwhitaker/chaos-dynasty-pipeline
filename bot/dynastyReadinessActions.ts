@@ -1,5 +1,5 @@
 import type { Client } from "discord.js";
-import { isDynastySyncAccount } from "@/bot/dynastyMembers";
+import { isDynastySyncAccount, resolveCoachDisplayName } from "@/bot/dynastyMembers";
 import type { CoachReadiness } from "@/bot/dynastyReadiness";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { getApiPeriodKey } from "@/bot/dynastyWeekSync";
@@ -37,6 +37,10 @@ export async function applyReadyDeclaration(
     coach: {
       memberUserId: member.user_id,
       userName: member.user_name,
+      displayName: resolveCoachDisplayName({
+        displayName: link.displayName,
+        userName: member.user_name,
+      }),
       teamName: member.team_name,
       discordUserId,
       readyInGame,
