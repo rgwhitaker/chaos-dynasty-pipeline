@@ -28,20 +28,30 @@ export default async function TeamDetailPage(props: {
     recruits,
     recruitingSynced,
     records,
+    h2hOpponents,
   } = data;
+  const topOpponent = h2hOpponents[0]?.other;
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
 
       <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 py-6 sm:px-8">
-        <div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/"
             className="text-xs font-semibold text-[var(--accent-secondary)] hover:underline"
           >
             ← Back to Dashboard
           </Link>
+          {topOpponent ? (
+            <Link
+              href={`/compare?a=${coach.teamSlug}&b=${topOpponent.teamSlug}`}
+              className="rounded-full border border-[var(--accent-stroke)] bg-[var(--accent-tint)] px-3.5 py-1.5 text-xs font-bold text-[var(--accent-primary)] transition hover:opacity-90"
+            >
+              Compare Program →
+            </Link>
+          ) : null}
         </div>
 
         {/* Team Hero Banner */}
@@ -306,6 +316,47 @@ export default async function TeamDetailPage(props: {
             )}
           </section>
         </div>
+
+        {/* Head-to-Head vs Active Coaches */}
+        <section className="cd-card flex flex-col gap-3 p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-xl font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+              Head-to-Head vs Active Coaches
+            </h2>
+            <Link
+              href={`/compare?a=${coach.teamSlug}`}
+              className="text-xs font-semibold text-[var(--accent-secondary)] hover:underline"
+            >
+              Open Full Matrix →
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {h2hOpponents.map(({ other, wins, losses, ties }) => (
+              <Link
+                key={other.teamSlug}
+                href={`/compare?a=${coach.teamSlug}&b=${other.teamSlug}`}
+                style={{ borderLeft: `3px solid ${other.accentColor}` }}
+                className="cd-elevated flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 transition hover:border-[var(--accent-stroke)]"
+              >
+                <div className="flex items-center gap-2.5">
+                  <TeamMedallion slug={other.logoSlug} teamName={other.teamName} size={30} />
+                  <div>
+                    <div className="text-sm font-bold text-[var(--text-primary)]">
+                      {other.coachName}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {other.teamName} · Elo {other.elo.toLocaleString("en-US")}
+                    </div>
+                  </div>
+                </div>
+                <span className="font-mono-tabular text-xs font-bold text-[var(--accent-primary)]">
+                  {wins}-{losses}
+                  {ties > 0 ? `-${ties}` : ""}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
       </main>
     </div>
   );

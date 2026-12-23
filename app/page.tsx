@@ -8,6 +8,8 @@ import {
   formatDurationSeconds,
   formatEtTimestamp,
   loadDashboardData,
+  resolveSeasonPhase,
+  SEASON_PHASES,
 } from "@/lib/website/dashboardData";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +17,16 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const data = await loadDashboardData();
   const { nav, clock, coaches, latestEpisode, latestNewsletter, recentRecords, feeds } = data;
+
+  const currentPhase = resolveSeasonPhase(clock.weekLabel);
+  const currentPhaseIdx = SEASON_PHASES.findIndex((p) => p.id === currentPhase);
+  const unlockModules = [
+    { label: "Rosters", href: "/rosters", live: feeds.find((f) => f.name === "Rosters")?.live ?? false },
+    { label: "Schedule", href: "/schedule", live: feeds.find((f) => f.name === "Schedule")?.live ?? false },
+    { label: "Recruiting", href: "/recruiting", live: feeds.find((f) => f.name === "Recruits")?.live ?? false },
+    { label: "Daily Drive", href: "/newsletter", live: Boolean(latestNewsletter) },
+    { label: "Record Book", href: "/records", live: feeds.find((f) => f.name === "Record Book")?.live ?? false },
+  ];
 
   const readyPct =
     clock.totalCoaches > 0 ? Math.round((clock.readyCount / clock.totalCoaches) * 100) : 0;
@@ -90,6 +102,74 @@ export default async function DashboardPage() {
               />
             </div>
             <div className="text-[11.5px] text-[var(--text-secondary)]">{notReadyNote}</div>
+          </div>
+        </section>
+
+        {/* Season Phase Stepper & Unlock Tracker */}
+        <section className="cd-card flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-2">
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+              Season {clock.seasonYear} Lifecycle · {clock.readyCount}/{clock.totalCoaches} Ready
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SEASON_PHASES.map((phase, idx) => {
+                const isCurrent = phase.id === currentPhase;
+                const isDone = idx < currentPhaseIdx;
+                return (
+                  <div key={phase.id} className="flex items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                        isCurrent
+                          ? "border-[var(--accent-stroke)] bg-[var(--accent-tint)] text-[var(--accent-primary)]"
+                          : isDone
+                            ? "border-[var(--border-main)] bg-[var(--status-ready-bg)] text-[var(--status-ready)]"
+                            : "border-[var(--border-main)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{
+                          background: isCurrent
+                            ? "var(--accent-primary)"
+                            : isDone
+                              ? "var(--status-ready)"
+                              : "var(--text-muted)",
+                        }}
+                      />
+                      {phase.label}
+                    </span>
+                    {idx < SEASON_PHASES.length - 1 ? (
+                      <span className="text-[10px] text-[var(--text-muted)]">›</span>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5 lg:items-end">
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+              {currentPhase === "preseason"
+                ? "Unlocks on First Weekly Deep Sync"
+                : "Deep Sync Modules"}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {unlockModules.map((m) => (
+                <Link
+                  key={m.label}
+                  href={m.href}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-main)] bg-[var(--bg-elevated)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-stroke)] hover:text-[var(--text-primary)]"
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{
+                      background: m.live ? "var(--status-ready)" : "var(--status-discord)",
+                    }}
+                  />
+                  {m.label}
+                </Link>
+              ))}
+            </div>
           </div>
         </section>
 

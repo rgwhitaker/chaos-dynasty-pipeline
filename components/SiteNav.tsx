@@ -7,6 +7,7 @@ import { ThemeToggle } from "./ThemeToggle";
 const NAV_LINKS = [
   { href: "/", label: "Dashboard" },
   { href: "/standings", label: "Standings & Elo" },
+  { href: "/compare", label: "Compare" },
   { href: "/schedule", label: "Schedule" },
   { href: "/rosters", label: "Rosters" },
   { href: "/recruiting", label: "Recruiting" },
