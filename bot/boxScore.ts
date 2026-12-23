@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { UserFacingError } from "@/bot/errors";
 import { logBot } from "@/bot/logger";
 import { getBoxScoreStore } from "@/bot/store/boxScoreStore";
 import { generateBoxScore } from "@/lib/grok/boxScore";
@@ -18,6 +19,20 @@ import type { BoxScoreRecord } from "@/lib/types";
 
 /** Upper bound on downloaded video size (bytes). Guards memory + API usage. */
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB
+const DEFAULT_VIDEO_DOWNLOAD_TIMEOUT_MS = 30_000;
+
+function getVideoDownloadTimeoutMs(): number {
+  const raw = process.env.VIDEO_DOWNLOAD_TIMEOUT_MS?.trim();
+  if (!raw) return DEFAULT_VIDEO_DOWNLOAD_TIMEOUT_MS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_VIDEO_DOWNLOAD_TIMEOUT_MS;
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const name = (error as { name?: unknown }).name;
+  return name === "TimeoutError" || name === "AbortError";
+}
 
 /** Inputs to a single video-processing run. */
 export interface ProcessVideoInput {
@@ -52,24 +67,42 @@ export function isLikelyVideo(input: {
 }
 
 /** Download the video to a temp file, enforcing the size guard. */
-async function downloadVideo(
+export async function downloadVideo(
   videoUrl: string,
   filename: string | undefined,
   dir: string,
 ): Promise<string> {
-  const response = await fetch(videoUrl);
+  let response: Response;
+  try {
+    response = await fetch(videoUrl, {
+      signal: AbortSignal.timeout(getVideoDownloadTimeoutMs()),
+    });
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      throw new UserFacingError("Downloading the video timed out. Please try again.");
+    }
+    throw error;
+  }
   if (!response.ok) {
     throw new Error(
       `Could not download the video (HTTP ${response.status} ${response.statusText}).`,
     );
   }
 
-  const buffer = Buffer.from(await response.arrayBuffer());
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(await response.arrayBuffer());
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      throw new UserFacingError("Downloading the video timed out. Please try again.");
+    }
+    throw error;
+  }
   if (buffer.byteLength === 0) {
-    throw new Error("The downloaded video was empty.");
+    throw new UserFacingError("The downloaded video was empty.");
   }
   if (buffer.byteLength > MAX_VIDEO_BYTES) {
-    throw new Error(
+    throw new UserFacingError(
       `The video is too large to process (${Math.round(buffer.byteLength / (1024 * 1024))} MB; ` +
         `limit is ${MAX_VIDEO_BYTES / (1024 * 1024)} MB).`,
     );
@@ -90,7 +123,7 @@ export async function processVideoBoxScore(
   input: ProcessVideoInput,
 ): Promise<ProcessVideoResult> {
   if (!isLikelyVideo(input)) {
-    throw new Error(
+    throw new UserFacingError(
       "That attachment does not look like a video. Please upload an MP4/MOV recording.",
     );
   }
@@ -99,7 +132,7 @@ export async function processVideoBoxScore(
     typeof input.sizeBytes === "number" &&
     input.sizeBytes > MAX_VIDEO_BYTES
   ) {
-    throw new Error(
+    throw new UserFacingError(
       `The video is too large to process (${Math.round(input.sizeBytes / (1024 * 1024))} MB; ` +
         `limit is ${MAX_VIDEO_BYTES / (1024 * 1024)} MB).`,
     );

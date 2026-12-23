@@ -134,6 +134,7 @@ The core weekly coordination flow lives in `bot/`:
 | `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, legacy roast, logged-chat, reported-score, and coach-history context with each other | none |
 | `ANNOUNCE_CHANNEL_ID` | Channel for public API-detected week announcements | none; missing configuration counts as a delivery failure |
 | `ROSTER_ANALYSIS_CHANNEL_ID` | Channel for the automatic Preseason / Week 0 [roster talent report](#roster-talent-comparisons) | none (report disabled) |
+| `RECRUITING_NEWS_CHANNEL_ID` | Channel for automated recruiting highlights & commitment posters (falls back to `ROSTER_ANALYSIS_CHANNEL_ID`, then `STATUS_CHANNEL_ID`) | none (automated posts disabled; buttons & `@bot` still work) |
 | `ELO_K_FACTOR` | How far one game can move an Elo rating; must be positive | `24` |
 | `ELO_MOVEMENT_NOTES_ENABLED` | Post ranking movement in `ANNOUNCE_CHANNEL_ID` after each week of user games | `false` |
 
@@ -509,8 +510,12 @@ periods; and `20261222000004_api_week_index_alignment.sql` keeps the calendar
 aligned when API week labels map differently from a previously stored period.
 `20261222000005_api_readiness_and_advance.sql` adds ready declarations and
 early-advance notifications; `20261222000006_week_announcement_retry.sql`
-adds the durable week-announcement queue; `20261222000009_elo_rankings.sql` adds
-coach mappings, rated games, and Elo ratings.
+adds the durable week-announcement queue; `20261222000007_matchup_previews.sql`
+and `20261222000008_matchup_preview_claims.sql` add matchup previews and claim
+tracking; `20261222000009_elo_rankings.sql` adds coach mappings, rated games,
+and Elo ratings; `20261223000010_bigint_member_user_id.sql` widens EA member
+user IDs to `bigint`; and `20261223000011_recruiting_news.sql` adds
+`recruiting_news_state` for recruiting event deduplication and rank tracking.
 The baseline intentionally refuses to run on a database with existing
 application objects so it cannot overwrite live functions or silently assume
 its schema matches.
