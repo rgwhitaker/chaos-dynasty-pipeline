@@ -2,9 +2,8 @@ import { DynastyClient } from "cfb27-dynasty";
 import type { MembersResponse } from "cfb27-dynasty";
 import type { ButtonInteraction } from "discord.js";
 import { getDynastyApiKey } from "@/bot/config";
-import { isDynastySyncAccount } from "@/bot/dynastyMembers";
+import { applyReadyDeclaration, refreshAfterDeclaration } from "@/bot/dynastyReadinessActions";
 import { logError } from "@/bot/logger";
-import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
 import type { DynastyMemberLink } from "@/bot/store/dynastyMemberLinks";
 import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
 import {
@@ -92,28 +91,21 @@ export async function handleDynastyStatusButton(
     await interaction.deferReply({ ephemeral: true });
     try {
       const snapshot = await getDynastyStatusSnapshot();
-      const { response, links } = snapshot;
+      const { response } = snapshot;
       if (`${response.league_id}:${response.period.season}:${response.period.id}` !== declaration.slice(2).join(":")) {
         await interaction.editReply("The week changed. Refresh the dashboard and try again.");
         return true;
       }
-      const link = links.find((candidate) => candidate.discordUserId === interaction.user.id);
-      const member = link && response.data.find((candidate) => candidate.user_id === link.memberUserId);
-      if (!member || isDynastySyncAccount(member)) {
+      const ready = declaration[1] === "ready";
+      const result = await applyReadyDeclaration(snapshot, interaction.user.id, ready);
+      if (result.status === "unlinked") {
         await interaction.editReply("You must be registered to a current Dynasty member before declaring ready.");
         return true;
       }
-      const periodKey = `${response.league_id}:${response.period.season}:${response.period.id}`;
-      const ready = declaration[1] === "ready";
-      await getDynastyAdvanceStore().setDeclaration(response.league_id, periodKey, member.user_id, interaction.user.id, ready);
       await interaction.editReply(ready
         ? "You declared ready in Discord. This does not change your in-game status."
         : "Your Discord ready declaration was removed.");
-      const { updateStatusDashboard } = await import("@/bot/statusDashboard");
-      await updateStatusDashboard(interaction.client, snapshot);
-      void import("@/bot/dynastyAdvanceNotifications")
-        .then((module) => module.checkAllReadyAfterDeclaration(interaction.client))
-        .catch((error) => logError("Failed to run post-declaration all-ready check", error));
+      await refreshAfterDeclaration(interaction.client, snapshot);
     } catch (error) {
       logError("Failed to update Discord readiness declaration", error);
       await interaction.editReply("Could not update your readiness declaration. Please try again.");
