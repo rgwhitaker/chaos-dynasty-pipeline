@@ -9,8 +9,8 @@ export type BlitzTtsProviderId = "xai" | "elevenlabs" | "google_chirp3";
  * https://docs.x.ai/developers/model-capabilities/audio/text-to-speech
  *
  * Built-in xAI voice IDs verified live:
- * - helix: Bold, dynamic, and adrenaline-fueled (Commentary, Podcast) -> moe
- * - rex: Confident and clear -> ice
+ * - rex: Confident and clear -> moe
+ * - helix: Bold, dynamic, and adrenaline-fueled (Commentary, Podcast) -> ice
  * - zagan: Powerful, dramatic, and unmistakable (Characters, Narration) -> vinny
  * - sirius: Quick-witted, clever, and playful (Commentary, Characters) -> dev
  *
@@ -18,8 +18,8 @@ export type BlitzTtsProviderId = "xai" | "elevenlabs" | "google_chirp3";
  */
 export const BLITZ_VOICE_IDS = Object.freeze({
   xai: Object.freeze({
-    moe: "helix",
-    ice: "rex",
+    moe: "rex",
+    ice: "helix",
     vinny: "zagan",
     dev: "sirius",
   }),

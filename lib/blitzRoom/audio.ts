@@ -14,6 +14,36 @@ export const INTRO_DELAY_MS = 5500;
 export const DEFAULT_SPEAKER_CHANGE_PAUSE_MS = 150;
 export const DEFAULT_SAME_SPEAKER_PAUSE_MS = 150;
 export const DEFAULT_SEGMENT_TRANSITION_PAUSE_MS = 400;
+/** Realistic beat while Dev pulls something up in the booth before answering a lookup. */
+export const DEV_LOOKUP_PAUSE_MS = 1_050;
+
+export interface PauseTurnRef {
+  speaker: BlitzSpeaker;
+  segment?: BlitzSegment;
+}
+
+/**
+ * Pause placed between two consecutive turns.
+ * A non Dev to Dev transition (Dev answering a lookup) gets the lookup pause,
+ * even across a segment change. Otherwise a segment change gets the segment
+ * transition pause, and everything else gets the standard turn gap.
+ */
+export function pauseBetweenTurnsMs(
+  turn: PauseTurnRef,
+  next: PauseTurnRef,
+  speakerChangePauseMs: number = DEFAULT_SPEAKER_CHANGE_PAUSE_MS,
+): number {
+  if (next.speaker === "dev" && turn.speaker !== "dev") {
+    return DEV_LOOKUP_PAUSE_MS;
+  }
+  if (turn.segment && next.segment && turn.segment !== next.segment) {
+    return DEFAULT_SEGMENT_TRANSITION_PAUSE_MS;
+  }
+  if (turn.speaker !== next.speaker) {
+    return speakerChangePauseMs;
+  }
+  return DEFAULT_SAME_SPEAKER_PAUSE_MS;
+}
 
 export function resolveFfmpegBinaries(): { ffmpegPath: string; ffprobePath: string } {
   return {
@@ -234,14 +264,7 @@ export async function stitchBlitzAudio(
 
       if (i < options.turns.length - 1) {
         const next = options.turns[i + 1];
-        let pauseMs: number;
-        if (turn.segment && next.segment && turn.segment !== next.segment) {
-          pauseMs = DEFAULT_SEGMENT_TRANSITION_PAUSE_MS;
-        } else if (turn.speaker !== next.speaker) {
-          pauseMs = speakerChangePauseMs;
-        } else {
-          pauseMs = DEFAULT_SAME_SPEAKER_PAUSE_MS;
-        }
+        const pauseMs = pauseBetweenTurnsMs(turn, next, speakerChangePauseMs);
 
         const silencePath = join(tempDir, "pause-" + i + ".wav");
         await execFileAsync(ffmpegPath, [
