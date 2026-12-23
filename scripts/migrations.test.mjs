@@ -397,3 +397,38 @@ test("20261223000016_discord_feedback_intake.sql creates dynasty_feedback_intake
   const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
   assert.match(schemaText, /create table if not exists public\.dynasty_feedback_intake/i);
 });
+
+test("20261223000015_commissioner_override.sql is additive, updates sync_dynasty_api_period, and protects dynasty_commissioner_overrides with RLS", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261223000015_commissioner_override.sql", import.meta.url),
+    "utf8",
+  );
+  for (const col of [
+    "override_api_period_key",
+    "override_week_set",
+    "override_deadline_set",
+    "override_paused",
+    "override_by_discord_id",
+    "override_at",
+    "override_reason",
+    "override_prev_week",
+    "override_prev_deadline",
+    "override_prev_started_at",
+  ]) {
+    assert.ok(sqlText.includes(col), `Missing column ${col} in 20261223000015_commissioner_override.sql`);
+  }
+  assert.match(sqlText, /create table if not exists public\.dynasty_commissioner_overrides/i);
+  assert.match(sqlText, /check \(action in \('apply','pause','reset','clear','undo','expire_sync','rebind_sync'\)\)/i);
+  assert.match(sqlText, /alter table public\.dynasty_commissioner_overrides enable row level security/i);
+  assert.match(sqlText, /revoke all on table public\.dynasty_commissioner_overrides from anon, authenticated/i);
+  assert.match(sqlText, /grant select, insert on public\.dynasty_commissioner_overrides to service_role/i);
+  assert.match(sqlText, /create or replace function public\.sync_dynasty_api_period/i);
+  assert.match(sqlText, /create or replace function public\.apply_commissioner_override/i);
+  assert.match(sqlText, /create or replace function public\.clear_commissioner_override/i);
+  assert.match(sqlText, /create or replace function public\.undo_commissioner_override/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(schemaText, /create table if not exists public\.dynasty_commissioner_overrides/i);
+  assert.match(schemaText, /override_paused boolean not null default false/i);
+});

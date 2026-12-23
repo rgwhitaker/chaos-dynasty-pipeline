@@ -170,6 +170,7 @@ async function createDiscordClient(): Promise<DiscordClient> {
   const { handleRecruitingButton, handleRecruitingSelectMenu } = await import("@/bot/recruitingButtons");
   const { handleNewsletterButton } = await import("@/bot/newsletterButtons");
   const { handleWeekAdvanceButton } = await import("@/bot/weekAdvanceButtons");
+  const { handleCommissionerOverrideButton } = await import("@/bot/commissionerOverrideButtons");
   const { withMemoryLock } = await import("@/bot/memory");
 
   const client = new Client({
@@ -255,6 +256,9 @@ async function createDiscordClient(): Promise<DiscordClient> {
           return;
         }
         if (await handleWeekAdvanceButton(interaction)) {
+          return;
+        }
+        if (await handleCommissionerOverrideButton(interaction)) {
           return;
         }
         return;

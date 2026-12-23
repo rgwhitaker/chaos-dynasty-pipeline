@@ -52,6 +52,7 @@ const cardData = loadTs("./weekAdvanceCardData.ts", {
   "@/bot/store/newsletterEditionStore": {
     getNewsletterEditionStore: () => ({ getLatestPublished: async () => undefined }),
   },
+  "@/bot/store/readyStore": { getReadyStore: () => ({ getWeekState: async () => undefined }) },
   "@/bot/ui/weekAdvanceCard": card,
   "@/lib/weekSchedule": weekSchedule,
 });
