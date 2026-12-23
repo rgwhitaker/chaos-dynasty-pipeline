@@ -33,6 +33,7 @@ function makeFakeDiscord() {
     setCustomId(v) { this.customId = v; return this; }
     setLabel(v) { this.label = v; return this; }
     setStyle(v) { this.style = v; return this; }
+    setURL(v) { this.url = v; return this; }
     addComponents(v) { this.components = v; return this; }
     setColor(v) { this.color = v; return this; }
     setTitle(v) { this.title = v; return this; }
@@ -183,6 +184,7 @@ function buildHarness(overrides = {}) {
     "@/lib/recruiting/news": { formatRecruitingNewsletterSection: () => "" },
   };
 
+  deps["@/lib/website/siteLinks"] = { siteUrl: (p = "/") => "https://chaos-dynasty-pipeline-production.up.railway.app" + (p === "/" ? "" : p) };
   const mod = loadTs("./newsletter.ts", deps);
   mod.resetNewsletterStateForTests();
 

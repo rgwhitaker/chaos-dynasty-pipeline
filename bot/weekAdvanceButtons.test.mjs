@@ -119,6 +119,7 @@ function createHarness(overrides = {}) {
   };
 
   const buttons = loadTs("./weekAdvanceButtons.ts", {
+    "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://chaos-dynasty-pipeline-production.up.railway.app" + (p === "/" ? "" : p) },
     "discord.js": discord,
     "@/bot/dynastyMembers": dynastyMembers,
     "@/bot/dynastyReadiness": dynastyReadiness,
@@ -331,9 +332,10 @@ test("buildWeekAdvanceButtons includes 4th Daily Drive button and parses newslet
   const h = createHarness();
   const row = h.buttons.buildWeekAdvanceButtons("5659488:2026:3");
   const json = row.toJSON();
-  assert.equal(json.components.length, 4);
+  assert.equal(json.components.length, 5);
   assert.equal(json.components[3].custom_id, "week-advance:newsletter:5659488:2026:3");
   assert.equal(json.components[3].label, "Daily Drive");
+  assert.equal(json.components[4].label, "View Dashboard");
   assert.deepEqual(
     JSON.parse(JSON.stringify(h.buttons.parseWeekAdvanceCustomId("week-advance:newsletter:5659488:2026:3"))),
     { action: "newsletter", leagueId: 5659488, season: 2026, periodId: 3 },

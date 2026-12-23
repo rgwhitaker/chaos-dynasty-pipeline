@@ -108,6 +108,7 @@ function makeFakeDiscordJs() {
     setCustomId(v) { this.data.customId = v; return this; }
     setLabel(v) { this.data.label = v; return this; }
     setStyle(v) { this.data.style = v; return this; }
+    setURL(v) { this.data.url = v; return this; }
     setDisabled(v) { this.data.disabled = v; return this; }
     setTitle(v) { this.data.title = v; return this; }
     setColor(v) { this.data.color = v; return this; }
@@ -748,6 +749,7 @@ test("Primary JPATT workflow: pause in Preseason -> zero reminders & PAUSED post
   // Step 4: #week-advances poster receives deadlinePaused=true (never unavailable)
   const posterInputs = [];
   const membersUi = loadTsModule("./ui/dynastyMembers.ts", {
+    "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://chaos-dynasty-pipeline-production.up.railway.app" + (p === "/" ? "" : p) },
     "discord.js": {
       ActionRowBuilder: makeFakeDiscordJs().ActionRowBuilder,
       AttachmentBuilder: class { constructor(buf, opts) { this.buf = buf; this.opts = opts; } },
@@ -908,6 +910,7 @@ test("Dashboard & Option C card: week override shows in-game label & valid deadl
 
   const posterInputs = [];
   const membersUi = loadTsModule("./ui/dynastyMembers.ts", {
+    "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://chaos-dynasty-pipeline-production.up.railway.app" + (p === "/" ? "" : p) },
     "discord.js": {
       ActionRowBuilder: makeFakeDiscordJs().ActionRowBuilder,
       AttachmentBuilder: class { constructor(buf, opts) { this.buf = buf; this.opts = opts; } },
