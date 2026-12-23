@@ -119,3 +119,38 @@ test("register autocomplete searches API team names and user names", async () =>
     [{ name: "Team Two — Coach Two (2002)", value: "2002" }],
   );
 });
+
+const syncAccount = { user_id: 2009, user_name: "PC-Sync-01", team_key: 109, team_name: "Sync Team" };
+
+test("register autocomplete omits the pc-sync-01 sync account", async () => {
+  const { command } = loadRegisterCommand({ league_id: 123, data: [member, syncAccount] });
+  const results = [];
+  for (const value of ["", "sync", "PC-Sync"]) {
+    await command.autocomplete({
+      options: { getFocused: () => ({ name: "member", value }) },
+      respond: async (choices) => results.push(JSON.parse(JSON.stringify(choices))),
+    });
+  }
+  assert.deepEqual(results[0], [{ name: "Team One — Coach One (2001)", value: "2001" }]);
+  assert.deepEqual(results[1], []);
+  assert.deepEqual(results[2], []);
+});
+
+test("register rejects the pc-sync-01 sync account without linking it", async () => {
+  const { command, calls } = loadRegisterCommand({ league_id: 123, data: [member, syncAccount] });
+  const replies = [];
+  await command.execute({
+    options: {
+      getUser: () => ({ id: "discord-1", toString: () => "<@discord-1>" }),
+      getString: (name) => name === "member" ? "2009" : null,
+      getBoolean: () => null,
+    },
+    deferReply: async () => {},
+    editReply: async (reply) => replies.push(reply),
+    client: {},
+  });
+  assert.equal(calls.links.length, 0);
+  assert.equal(calls.elo.length, 0);
+  assert.equal(calls.dashboardUpdates, 0);
+  assert.match(replies[0].content, /sync account/);
+});

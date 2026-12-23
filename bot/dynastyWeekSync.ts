@@ -10,7 +10,15 @@ export function getWeekIndexFromApiPeriod(
   const yearPrefix = new RegExp(`^${period.season}\\s*[-:]?\\s*`, "i");
   const label = period.season_text
     .trim()
-    .replace(yearPrefix, "");
+    .replace(yearPrefix, "")
+    .trim()
+    .replace(/\s+/g, " ");
+  // Fresh dynasties report preseason stages as "PRE", "PRE Wk N", or "Preseason".
+  if (/^pre(?:season|[-\s]?season)?(?:\s*(?:wk\.?|week)\s*\d+)?$/i.test(label)) {
+    const preseasonIndex = findWeekIndexByName("Preseason");
+    return preseasonIndex >= 0 ? preseasonIndex : undefined;
+  }
+
   const numberedWeek = label.match(/^(?:wk\.?|week)\s*(\d+)$/i);
   if (numberedWeek) {
     const apiWeekNumber = Number(numberedWeek[1]);
@@ -33,6 +41,10 @@ export function getApiPeriodKey(response: MembersResponse): string {
   return `${response.league_id}:${response.period.season}:${response.period.id}`;
 }
 
+const globalForWeekSync = globalThis as typeof globalThis & {
+  lastUnmatchedApiPeriodText?: string;
+};
+
 export async function syncDynastyWeekFromSnapshot(
   _client: Client,
   snapshot: { response: MembersResponse },
@@ -40,12 +52,17 @@ export async function syncDynastyWeekFromSnapshot(
   const { response } = snapshot;
   const weekNumber = getWeekIndexFromApiPeriod(response.period);
   if (weekNumber === undefined) {
-    logWarn(
-      `Dynasty API period "${response.period.season_text}" does not match the season schedule; ` +
-        "the calendar was not changed.",
-    );
+    // Polls, /status, and dashboard refreshes all sync, so warn once per unmatched label.
+    if (globalForWeekSync.lastUnmatchedApiPeriodText !== response.period.season_text) {
+      globalForWeekSync.lastUnmatchedApiPeriodText = response.period.season_text;
+      logWarn(
+        `Dynasty API period "${response.period.season_text}" does not match the season schedule; ` +
+          "the calendar was not changed.",
+      );
+    }
     return;
   }
+  globalForWeekSync.lastUnmatchedApiPeriodText = undefined;
 
   const periodKey = getApiPeriodKey(response);
   const result = await getReadyStore().syncWeekFromApi(periodKey, weekNumber);

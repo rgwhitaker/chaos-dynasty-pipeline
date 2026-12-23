@@ -125,3 +125,77 @@ test("a changed API period synchronizes without posting directly", async () => {
   assert.equal(calls.sent.length, 0);
   assert.equal(calls.logs.length, 1);
 });
+
+test("preseason API period labels map to Preseason", () => {
+  const { module } = loadWeekSync();
+  for (const season_text of [
+    "2026 PRE Wk 1",
+    "2026 PRE Wk 2",
+    "2026 Preseason",
+    "2026 PRE",
+    "2026 pre wk 3",
+    "2026  PRE   Wk  1 ",
+    "2026 Pre-Season",
+    "2026 PRESEASON WEEK 2",
+    "2026: PRE Wk 1",
+  ]) {
+    assert.equal(module.getWeekIndexFromApiPeriod({ season: 2026, season_text }), 0, season_text);
+  }
+  assert.equal(module.getApiPeriodDisplayName({ season: 2026, season_text: "2026 PRE Wk 1" }), "Preseason");
+});
+
+test("numbered and unknown API period labels keep their existing mapping", () => {
+  const { module } = loadWeekSync();
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Wk 1" }), 1);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Wk 16" }), 16);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Offseason X" }), undefined);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 PREVIEW" }), undefined);
+  assert.equal(module.getWeekIndexFromApiPeriod({ season: 2027, season_text: "2027 Preseason Bowl" }), undefined);
+});
+
+const preseasonSnapshot = (season_text, id = 1) => ({
+  response: { league_id: 123, period: { id, season: 2026, season_text } },
+});
+
+test("a preseason API period synchronizes the calendar to Preseason without warning", async () => {
+  const { module, calls } = loadWeekSync({
+    syncResult: {
+      initialized: true,
+      changed: false,
+      previousWeekNumber: 0,
+      weekState: { weekName: "Preseason" },
+    },
+  });
+  await module.syncDynastyWeekFromSnapshot({}, preseasonSnapshot("2026 PRE Wk 1"));
+
+  assert.deepEqual(calls.sync, [{ periodKey: "123:2026:1", weekNumber: 0 }]);
+  assert.equal(calls.warnings.length, 0);
+});
+
+test("an unmatched API period warns once per label until a period matches again", async () => {
+  const { module, calls } = loadWeekSync({
+    syncResult: {
+      initialized: false,
+      changed: false,
+      previousWeekNumber: 0,
+      weekState: { weekName: "Preseason" },
+    },
+  });
+  const sync = (season_text) => module.syncDynastyWeekFromSnapshot({}, preseasonSnapshot(season_text));
+
+  await sync("2026 Offseason X");
+  await sync("2026 Offseason X");
+  assert.equal(calls.warnings.length, 1);
+  await sync("2026 Offseason Y");
+  await sync("2026 Offseason Y");
+  assert.equal(calls.warnings.length, 2);
+
+  await sync("2026 PRE Wk 1");
+  assert.equal(calls.warnings.length, 2);
+  assert.equal(calls.sync.length, 1);
+
+  await sync("2026 Offseason Y");
+  assert.equal(calls.warnings.length, 3);
+  assert.equal(calls.sync.length, 1);
+  assert.match(calls.warnings[0][0], /"2026 Offseason X" does not match/);
+});

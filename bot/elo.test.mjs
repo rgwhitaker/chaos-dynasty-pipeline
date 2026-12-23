@@ -1,3 +1,4 @@
+import { NotFoundError, ServerError } from "cfb27-dynasty";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -55,12 +56,16 @@ function fixture({ seasons, schedules, history = [], links, notes = false }) {
     "@/lib/supabase/service": {},
   });
   const advance = new InMemoryDynastyAdvanceStore();
-  const data = { seasons, schedules, history, links, notes, kFactor: 24, version: 1, failSeason: undefined };
+  const data = {
+    seasons, schedules, history, links, notes, kFactor: 24, version: 1, failSeason: undefined,
+    failHistory: undefined, failSeasons: undefined,
+  };
   const requests = [];
   const sent = [];
   const logs = [];
   const wrap = (value) => ({ league_id: LEAGUE, data: value });
   const service = loadModule("./elo.ts", {
+    "cfb27-dynasty": { NotFoundError },
     "@/lib/elo": elo,
     "@/bot/eloLedger": ledger,
     "@/bot/channels": { fetchSendableTextChannel: async () => ({ send: async (value) => sent.push(value) }) },
@@ -70,14 +75,20 @@ function fixture({ seasons, schedules, history = [], links, notes = false }) {
       getAnnounceChannelId: () => "announce",
     },
     "@/bot/dynastyStatus": { getDynastyApiClient: () => ({
-      listSeasons: async () => wrap(data.seasons),
+      listSeasons: async () => {
+        if (data.failSeasons) throw data.failSeasons;
+        return wrap(data.seasons);
+      },
       listSchedule: async ({ season, user_games }) => {
         assert.equal(user_games, true);
         if (season === data.failSeason) throw new Error("offline");
         requests.push(season);
         return wrap(data.schedules[season] ?? []);
       },
-      listLeagueHistory: async () => wrap(data.history),
+      listLeagueHistory: async () => {
+        if (data.failHistory) throw data.failHistory;
+        return wrap(data.history);
+      },
     }) },
     "@/bot/logger": {
       logBot: (value) => logs.push(value), logWarn: () => {}, logError: (_text, error) => { throw error; },
@@ -320,4 +331,48 @@ test("coach-name mentions register only the speaker", async () => {
   assert.equal(calls[0].coachName, "T. O'Neil Jr");
   assert.equal(calls[1].coachName, undefined);
   assert.match(replies[2].content, /just your in-game coach name/);
+});
+
+const HISTORY_MISSING_LOG = "Dynasty API has no league history yet; Elo uses schedule results only.";
+
+test("a fresh league without league history still backfills Elo from schedules", async () => {
+  const { service, sync, data, logs } = fixture({
+    seasons: [2030], schedules: { 2030: [] }, links: [link("a", 1), link("b", 2)],
+  });
+  data.failHistory = new NotFoundError(404, "not_found", "no league history read yet");
+  await sync();
+  const rankings = await service.getEloRankings(LEAGUE);
+  assert.ok(rankings);
+  assert.equal(rating(rankings, "a"), 1500);
+  assert.equal(rating(rankings, "b"), 1500);
+  assert.equal(logs.filter((entry) => entry === HISTORY_MISSING_LOG).length, 1);
+  await sync();
+  assert.equal(logs.filter((entry) => entry === HISTORY_MISSING_LOG).length, 1);
+  assert.equal(logs.some((entry) => /Elo backfill rated 0/.test(entry)), true);
+
+  // History is read later: titles are ingested and ratings update.
+  data.failHistory = undefined;
+  data.history = [title(2029, [1, 28], [2, 21])];
+  await sync();
+  const updated = await service.getEloRankings(LEAGUE);
+  assert.equal(rating(updated, "a"), 1512);
+  assert.equal(rating(updated, "b"), 1488);
+  assert.equal(logs.filter((entry) => entry === HISTORY_MISSING_LOG).length, 1);
+});
+
+test("a league history error other than 404 still fails the Elo sync", async () => {
+  for (const failure of [new ServerError(503, "unavailable", "history down"), new Error("offline")]) {
+    const { service, sync, data } = fixture({ seasons: [2030], schedules: { 2030: [] }, links: [link("a", 1)] });
+    data.failHistory = failure;
+    await assert.rejects(sync(), (error) => error === failure);
+    assert.equal(await service.getEloRankings(LEAGUE), undefined);
+  }
+});
+
+test("a seasons failure still fails the Elo sync on a fresh league", async () => {
+  const { service, sync, data } = fixture({ seasons: [2030], schedules: {}, links: [link("a", 1)] });
+  data.failSeasons = new Error("seasons offline");
+  data.failHistory = new NotFoundError(404, "not_found", "no league history read yet");
+  await assert.rejects(sync(), /seasons offline/);
+  assert.equal(await service.getEloRankings(LEAGUE), undefined);
 });
