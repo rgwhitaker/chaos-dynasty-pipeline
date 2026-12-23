@@ -417,3 +417,38 @@ test("a preseason API period shows the synchronized advance deadline", async () 
   assert.equal(posterCalls[0].deadline, "2026-12-23T12:00:00.000Z");
   assert.equal(warnings.length, 0);
 });
+
+test("status dashboard counts 64-bit member user ID ready declarations as valid", async () => {
+  const memberUserIdMod = loadModule("./store/memberUserId.ts", {});
+  const { InMemoryDynastyAdvanceStore } = loadModule("./store/dynastyAdvanceStore.ts", {
+    "@/lib/supabase/service": { getSupabaseServiceClient: () => ({}), hasSupabaseServiceCredentials: () => false },
+    "@/bot/store/memberUserId": memberUserIdMod,
+  });
+  const advanceStore = new InMemoryDynastyAdvanceStore();
+  await advanceStore.setDeclaration(123, "123:2027:8", 1005453896963, "discord-tony", true);
+  const declarations = await advanceStore.listDeclarations(123, "123:2027:8");
+
+  const bigMember = {
+    ...makeMember(1),
+    user_id: 1005453896963,
+    user_name: "vAutoBoard",
+    team_key: 145,
+    team_name: "Clemson",
+    ready_to_advance: false,
+  };
+  const posterCalls = [];
+  const ui = loadDynastyMembersUi(posterCalls, { declarations });
+  await ui.buildDynastyMembersMessage({
+    response: makeResponse([bigMember]),
+    periodDisplayName: "Week 4",
+    pulledAt: "2026-03-20T12:35:00.000Z",
+    links: [{
+      discordUserId: "discord-tony",
+      leagueId: 123,
+      memberUserId: 1005453896963,
+      teamKey: 145,
+    }],
+  });
+  assert.equal(posterCalls[0].members[0].teamName, "Clemson");
+  assert.equal(posterCalls[0].members[0].declaredReady, true);
+});

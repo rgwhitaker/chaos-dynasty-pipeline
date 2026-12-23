@@ -4,7 +4,7 @@ import { getRosterAnalysisChannelId } from "@/bot/config";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { getWeekIndexFromApiPeriod } from "@/bot/dynastyWeekSync";
 import { logBot, logError } from "@/bot/logger";
-import { getRosterTalentReport } from "@/bot/rosterTalent";
+import { getRosterTalentReport, isDynastyNotSyncedError } from "@/bot/rosterTalent";
 import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
 import { MS_PER_HOUR } from "@/bot/time";
 import { buildRosterAnalysisMessage } from "@/bot/ui/rosterTalentMessage";
@@ -14,6 +14,7 @@ import { findWeekIndexByName } from "@/lib/weekSchedule";
 const NOTIFICATION_KEY = "roster-analysis";
 /** How long to wait for every roster to be read in the new period before posting anyway. */
 const ROSTER_WAIT_MS = 12 * MS_PER_HOUR;
+const globalForRoster = globalThis as typeof globalThis & { rosterNotSyncedLogged?: boolean };
 
 /**
  * Post one league-wide talent report per season once the API reaches Preseason
@@ -33,7 +34,18 @@ export async function processRosterAnalysis(client: Client, snapshot: DynastySta
   const seasonKey = `${leagueId}:${response.period.season}`;
   if (await store.notificationSent(leagueId, seasonKey, NOTIFICATION_KEY)) return;
 
-  const report = await getRosterTalentReport({ cacheMaxAgeMs: 0 });
+  let report;
+  try {
+    report = await getRosterTalentReport({ cacheMaxAgeMs: 0 });
+  } catch (error) {
+    if (!isDynastyNotSyncedError(error)) throw error;
+    if (!globalForRoster.rosterNotSyncedLogged) {
+      globalForRoster.rosterNotSyncedLogged = true;
+      logBot("Dynasty API rosters aren't synced yet; the roster analysis will post after the first roster sync.");
+    }
+    return;
+  }
+  globalForRoster.rosterNotSyncedLogged = false;
   // The period can change before its rosters are read; don't present last season's as current.
   const outdated = report.teams.filter((team) => team.rosterPeriodId !== response.period.id);
   if ((outdated.length || report.teamsWithoutRoster.length || !report.teams.length) &&

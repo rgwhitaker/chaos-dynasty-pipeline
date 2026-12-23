@@ -154,3 +154,36 @@ test("register rejects the pc-sync-01 sync account without linking it", async ()
   assert.equal(calls.dashboardUpdates, 0);
   assert.match(replies[0].content, /sync account/);
 });
+
+test("register supports 64-bit Dynasty member user IDs in autocomplete and execute", async () => {
+  const bigMember = {
+    user_id: 1005453896963,
+    user_name: "vAutoBoard",
+    team_key: 145,
+    team_name: "Clemson",
+  };
+  const { command, calls } = loadRegisterCommand({ league_id: 123, data: [member, bigMember] });
+  let choices;
+  await command.autocomplete({
+    options: { getFocused: () => ({ name: "member", value: "Clemson" }) },
+    respond: async (value) => { choices = value; },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(choices)), [
+    { name: "Clemson — vAutoBoard (1005453896963)", value: "1005453896963" },
+  ]);
+
+  const replies = [];
+  await command.execute({
+    options: {
+      getUser: () => ({ id: "discord-tony", toString: () => "<@discord-tony>" }),
+      getString: (name) => name === "member" ? "1005453896963" : null,
+      getBoolean: () => null,
+    },
+    deferReply: async () => {},
+    editReply: async (reply) => replies.push(reply),
+    client: {},
+  });
+  assert.equal(calls.links.length, 1);
+  assert.equal(calls.links[0].memberUserId, 1005453896963);
+  assert.equal(calls.links[0].teamKey, 145);
+});

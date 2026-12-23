@@ -54,6 +54,7 @@ function fixture({ seasons, schedules, history = [], links, notes = false }) {
   }).InMemoryEloStore)();
   const { InMemoryDynastyAdvanceStore } = loadModule("./store/dynastyAdvanceStore.ts", {
     "@/lib/supabase/service": {},
+    "@/bot/store/memberUserId": loadModule("./store/memberUserId.ts", {}),
   });
   const advance = new InMemoryDynastyAdvanceStore();
   const data = {
