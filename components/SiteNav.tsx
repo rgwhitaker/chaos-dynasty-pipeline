@@ -11,6 +11,7 @@ const NAV_LINKS = [
   { href: "/rosters", label: "Rosters" },
   { href: "/recruiting", label: "Recruiting" },
   { href: "/records", label: "Record Book" },
+  { href: "/newsletter", label: "Daily Drive" },
   { href: "/blitz-room", label: "Blitz Room" },
 ] as const;
 

@@ -151,21 +151,24 @@ export default async function DashboardPage() {
                           {coach.rank}
                         </td>
                         <td className="px-3 py-2.5">
-                          <div className="flex items-center gap-3">
+                          <Link
+                            href={`/teams/${coach.teamSlug}`}
+                            className="group flex items-center gap-3"
+                          >
                             <TeamMedallion
                               slug={coach.logoSlug}
                               teamName={coach.teamName}
                               size={38}
                             />
                             <div className="min-w-0">
-                              <div className="text-[15px] font-bold leading-tight text-[var(--text-primary)]">
+                              <div className="text-[15px] font-bold leading-tight text-[var(--text-primary)] group-hover:text-[var(--accent-primary)]">
                                 {coach.coachName}
                               </div>
                               <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                                 {coach.teamName} · {coach.conference}
                               </div>
                             </div>
-                          </div>
+                          </Link>
                         </td>
                         <td className="px-2 py-2.5 text-center font-mono-tabular text-[12.5px] font-semibold text-[var(--text-primary)]">
                           {coach.apRank ? `#${coach.apRank}` : "NR"}
@@ -272,8 +275,16 @@ export default async function DashboardPage() {
             {/* Daily Drive + Record Book Card */}
             <section className="cd-card grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5 sm:border-r sm:border-[var(--border-main)] sm:pr-3">
-                <div className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-[var(--accent-primary)]">
-                  The Daily Drive
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-[var(--accent-primary)]">
+                    The Daily Drive
+                  </span>
+                  <Link
+                    href="/newsletter"
+                    className="text-[11px] font-semibold text-[var(--accent-secondary)] hover:underline"
+                  >
+                    Archive
+                  </Link>
                 </div>
                 <div className="text-[13.5px] font-bold leading-snug text-[var(--text-primary)]">
                   {latestNewsletter?.headline ?? "First edition coming after the Preseason advance"}
