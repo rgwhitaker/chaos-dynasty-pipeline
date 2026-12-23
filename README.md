@@ -121,12 +121,12 @@ The core weekly coordination flow lives in `bot/`:
 | `DISCORD_TEAM_LINKS` | Legacy JSON team links used by the in-memory team-store fallback | none |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (web app) | none |
 | `XAI_API_KEY` | xAI Grok API key (required for bot chat and newspapers) | none |
-| `XAI_MODEL_IMAGE` | Grok Imagine image generation model | `grok-2-image-1212` |
+| `XAI_MODEL_IMAGE` | Grok Imagine image generation model | `grok-imagine-image` |
 | `XAI_IMAGE_API_URL` | Grok Imagine image generations endpoint | `https://api.x.ai/v1/images/generations` |
 | `NEWSPAPER_CHANNEL_ID` | Discord channel id the Weekly Newspaper is posted to | none |
 | `NEWSPAPER_IMAGE_URL` | Optional image shown as the newspaper embed thumbnail | none |
 | `STATUS_CHANNEL_ID` | Channel for the persistent status dashboard | none |
-| `MATCHUP_CHANNEL_ID` | Discord channel for weekly matchup previews | Falls back to `STATUS_CHANNEL_ID` |
+| `MATCHUP_CHANNEL_ID` | Main Discord channel for weekly matchup previews | Falls back to `ANNOUNCE_CHANNEL_ID`, never `STATUS_CHANNEL_ID` |
 | `MATCHUP_PREVIEW_ENABLED` | Set `true` to automatically post previews when the Dynasty API week advances | `false` |
 | `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log chat from approved memory channels (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
 | `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, legacy roast, logged-chat, reported-score, and coach-history context with each other | none |
@@ -249,7 +249,14 @@ The preview includes team records, polls, overall/offense/defense ratings,
 points-per-game, recent form, key roster players and abilities, historical
 head-to-head results when available, a simple projected score, and win
 probability. Set `MATCHUP_CHANNEL_ID` for a dedicated channel; otherwise previews
-fall back to `STATUS_CHANNEL_ID`. Set `MATCHUP_PREVIEW_ENABLED=true` to post
+fall back to `ANNOUNCE_CHANNEL_ID`, never the persistent dashboard channel.
+Set `MATCHUP_CHANNEL_ID` explicitly if the main chat differs from announcements.
+Posters use `grok-imagine-image`; the retired `grok-2-image-1212` setting is
+upgraded with a warning. Failed image generation does not post a text-only preview
+or mark it delivered, so it can be retried. After correcting the deployment
+configuration, a commissioner can use `/matchups force:true` to repost an
+already-recorded text-only preview with its poster (the old message is not deleted).
+Set `MATCHUP_PREVIEW_ENABLED=true` to post
 automatically after the Dynasty API detects a week advance.
 
 The formula is deliberately documented in each embed:

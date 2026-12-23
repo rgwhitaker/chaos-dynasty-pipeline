@@ -44,7 +44,13 @@ export async function generateImage(prompt: string): Promise<GeneratedGrokImage>
   const apiKey = process.env.XAI_API_KEY;
   if (!apiKey) throw new Error("Missing XAI_API_KEY");
 
-  const model = process.env.XAI_MODEL_IMAGE ?? "grok-2-image-1212";
+  const configuredModel = process.env.XAI_MODEL_IMAGE?.trim();
+  const model = !configuredModel || configuredModel === "grok-2-image-1212"
+    ? "grok-imagine-image"
+    : configuredModel;
+  if (configuredModel === "grok-2-image-1212") {
+    console.warn("[grok] XAI_MODEL_IMAGE=grok-2-image-1212 is retired; using grok-imagine-image. Update the environment variable.");
+  }
   const response = await fetch(GROK_IMAGE_API_URL, {
     method: "POST",
     headers: {

@@ -4,20 +4,20 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-function load(path, deps = {}) {
+function load(path, deps = {}, globals = {}) {
   const source = readFileSync(new URL(path, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
   const exports = {};
-  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console })(exports, (name) => {
+  vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console, ...globals })(exports, (name) => {
     if (name in deps) return deps[name];
     throw new Error(`Unexpected dependency: ${name}`);
   });
   return exports;
 }
 
-function setup(seasonText = "2033 Wk 1") {
+function setup(seasonText = "2033 Wk 1", imageFails = false) {
   const posted = [];
   const checked = [];
   const saved = [];
@@ -42,6 +42,7 @@ function setup(seasonText = "2033 Wk 1") {
     setDescription() { return this; }
     addFields() { return this; }
     setFooter(footer) { this.footer = footer; return this; }
+    setImage(url) { this.image = url; return this; }
   }
   const weekSchedule = load("../lib/weekSchedule.ts");
   const weekSync = load("./dynastyWeekSync.ts", {
@@ -68,9 +69,12 @@ function setup(seasonText = "2033 Wk 1") {
       listForWeek: async () => [],
       markPosted: async (record) => saved.push(record),
     }) },
-    "@/lib/grok/client": { generateImage: async () => { throw new Error("unavailable"); } },
+    "@/lib/grok/client": { generateImage: async () => {
+      if (imageFails) throw new Error("unavailable");
+      return { buffer: Buffer.from("poster"), model: "grok-imagine-image" };
+    } },
   });
-  return { matchups, posted, checked, saved };
+  return { matchups, posted, checked, saved, claims };
 }
 
 test("current period resolves through its display label, not its ID", async () => {
@@ -81,6 +85,8 @@ test("current period resolves through its display label, not its ID", async () =
   assert.deepEqual(checked[0], [2033, 1, 10, 20]);
   assert.equal(saved[0].week, 1);
   assert.match(posted[0].embeds[0].footer.text, /Week 0/);
+  assert.equal(posted[0].files.length, 1);
+  assert.match(posted[0].embeds[0].image, /^attachment:\/\/matchup-/);
 });
 
 test("explicit week uses the displayed zero-based number", async () => {
@@ -112,4 +118,43 @@ test("overlapping preview runs claim each pairing before generating or posting",
   ]);
   assert.equal(posted.length, 1);
   assert.deepEqual(results.map((result) => result.posted).sort(), [0, 1]);
+});
+
+test("poster failure is reported without posting or recording delivery and releases the claim", async () => {
+  const { matchups, posted, saved, claims } = setup("2033 Wk 1", true);
+  const result = await matchups.generateAndPostMatchups({});
+  assert.equal(result.failed, 1);
+  assert.equal(result.posted, 0);
+  assert.equal(posted.length, 0);
+  assert.equal(saved.length, 0);
+  assert.equal(claims.size, 0);
+});
+
+test("matchups use the explicit main channel or announcements, never the status fallback", () => {
+  const env = { MATCHUP_CHANNEL_ID: "main", ANNOUNCE_CHANNEL_ID: "announcements", STATUS_CHANNEL_ID: "dashboard" };
+  const config = load("./config.ts", {}, { process: { env } });
+  assert.equal(config.getMatchupChannelId(), "main");
+  env.MATCHUP_CHANNEL_ID = " ";
+  assert.equal(config.getMatchupChannelId(), "announcements");
+  env.ANNOUNCE_CHANNEL_ID = "";
+  assert.equal(config.getMatchupChannelId(), undefined);
+});
+
+test("image generation uses Grok Imagine for defaults and retired configuration", async () => {
+  for (const configuredModel of [undefined, "grok-2-image-1212", "custom-image-model"]) {
+    let requestBody;
+    const client = load("../lib/grok/client.ts", {}, {
+      Buffer,
+      process: { env: { XAI_API_KEY: "test-key", XAI_MODEL_IMAGE: configuredModel } },
+      console: { warn() {} },
+      fetch: async (_url, options) => {
+        requestBody = JSON.parse(options.body);
+        return { ok: true, json: async () => ({ data: [{ b64_json: Buffer.from("poster").toString("base64") }] }) };
+      },
+    });
+    const result = await client.generateImage("test poster prompt");
+    assert.equal(requestBody.model, configuredModel === "custom-image-model" ? configuredModel : "grok-imagine-image");
+    assert.equal(requestBody.response_format, "b64_json");
+    assert.equal(result.buffer.toString(), "poster");
+  }
 });
