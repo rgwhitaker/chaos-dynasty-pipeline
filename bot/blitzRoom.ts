@@ -1,0 +1,749 @@
+import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import type { Client } from "discord.js";
+import { getDynastyApiClient, getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import { getEloRankings } from "@/bot/elo";
+import { logBot, logError, logWarn } from "@/bot/logger";
+import { getWeeklyRecruitingHighlights } from "@/bot/recruiting";
+import { getBlitzMemoryStore, type BlitzMemoryStore } from "@/bot/store/blitzMemoryStore";
+import { getBlitzRoomStore, type BlitzRoomStore } from "@/bot/store/blitzRoomStore";
+import { parseAnnouncementPeriodKey } from "@/bot/weekAdvanceCardData";
+import { normalizeScheduleWeekIndex } from "@/bot/weekAdvanceCardData";
+import { postBlitzEpisodeToLobby } from "@/bot/blitzRoomDelivery";
+import { sendCommissionerHoldNotice } from "@/bot/blitzRoomReview";
+import { stitchBlitzAudio, type StitchBlitzAudioResult } from "@/lib/blitzRoom/audio";
+import { runScriptWithQualityGate, type CriticCallFn } from "@/lib/blitzRoom/continuityCritic";
+import { buildFallbackBlitzScript } from "@/lib/blitzRoom/fallbackScript";
+import { computeSeasonRecord, gradePvpPick } from "@/lib/blitzRoom/lines";
+import { buildEpisodeKey, formatBlitzWeekLabel, isOffseasonWeek, selectBlitzMode, stageIndexForWeek } from "@/lib/blitzRoom/mode";
+import { buildBlitzEpisodePacket, type PacketGameInput } from "@/lib/blitzRoom/packet";
+import { formatTranscriptText } from "@/lib/blitzRoom/showNotes";
+import { getBlitzTtsProvider, type TtsProvider } from "@/lib/blitzRoom/tts";
+import type {
+  BlitzEpisodePacket,
+  BlitzEpisodeRow,
+  BlitzGradedPickSummary,
+  BlitzMemoryVinnyLedger,
+  BlitzScript,
+  QualityGateReport,
+} from "@/lib/blitzRoom/types";
+import { callGrokContinuityCritic } from "@/lib/grok/blitzCritic";
+import { extractEpisodeMemoryWithGrok } from "@/lib/grok/blitzMemory";
+import { generateBlitzEpisodeScript } from "@/lib/grok/blitzScript";
+
+let loggedDisabledOnce = false;
+
+export function isBlitzRoomEnabled(): boolean {
+  return process.env.BLITZ_ROOM_ENABLED === "true";
+}
+
+export function isBlitzTextFallbackEnabled(): boolean {
+  return process.env.BLITZ_TEXT_FALLBACK_ENABLED !== "false";
+}
+
+export function isBlitzOffseasonEnabled(): boolean {
+  return process.env.BLITZ_OFFSEASON_ENABLED === "true";
+}
+
+export function logBlitzDisabledOnce(): void {
+  if (!loggedDisabledOnce) {
+    loggedDisabledOnce = true;
+    logBot("Chaos Blitz Room disabled");
+  }
+}
+
+export interface EnqueueAnnouncementInput {
+  dynastyId: string;
+  periodKey: string;
+  previousWeek: number;
+  currentWeek: number;
+  triggerSource?: "week_advance" | "reconcile";
+}
+
+export async function enqueueBlitzEpisode(
+  announcement: EnqueueAnnouncementInput,
+  store: BlitzRoomStore = getBlitzRoomStore(),
+): Promise<boolean> {
+  if (!isBlitzRoomEnabled()) {
+    logBlitzDisabledOnce();
+    return false;
+  }
+
+  const parsed = parseAnnouncementPeriodKey(announcement.periodKey);
+  const seasonYear = parsed?.season ?? new Date().getFullYear();
+  const leagueId = parsed?.leagueId ?? null;
+  const stageIndex = stageIndexForWeek(announcement.currentWeek);
+  const weekLabel = formatBlitzWeekLabel(announcement.currentWeek);
+
+  const offseason = isOffseasonWeek(announcement.currentWeek);
+  const mode = selectBlitzMode({
+    weekIndex: announcement.currentWeek,
+    completedPriorGames: announcement.currentWeek > 1 ? 1 : 0,
+  });
+  const episodeKey = buildEpisodeKey({
+    seasonYear,
+    stageIndex,
+    weekIndex: announcement.currentWeek,
+    mode,
+  });
+
+  const status = offseason && !isBlitzOffseasonEnabled() ? "skipped_offseason" : "queued";
+  return store.enqueueEpisode({
+    dynastyId: announcement.dynastyId,
+    leagueId,
+    episodeKey,
+    periodKey: announcement.periodKey,
+    seasonYear,
+    stageIndex,
+    weekIndex: announcement.currentWeek,
+    episodeType: mode,
+    previousWeekIndex: announcement.previousWeek,
+    weekLabel,
+    triggerSource: announcement.triggerSource ?? "week_advance",
+    status,
+  });
+}
+
+function buildStoragePath(episode: BlitzEpisodeRow): string {
+  if (episode.isDryRun) {
+    return "pilot/dry-run/" + episode.seasonYear + "-pilot-" + episode.id + ".mp3";
+  }
+  const rev = episode.episodeRevision > 1 ? "-r" + episode.episodeRevision : "";
+  return (
+    episode.seasonYear +
+    "/" +
+    episode.episodeType +
+    "/" +
+    episode.seasonYear +
+    "-w" +
+    episode.weekIndex +
+    "-" +
+    episode.episodeType +
+    rev +
+    ".mp3"
+  );
+}
+
+async function synthesizeAndStitchEpisode(
+  script: BlitzScript,
+  tts: TtsProvider,
+  stitchOptions?: { minDurationSec?: number; maxDurationSec?: number },
+): Promise<StitchBlitzAudioResult> {
+  const turnBuffers: Buffer[] = [];
+  for (const turn of script.turns) {
+    const buf = await tts.synthesizeTurn({ speaker: turn.speaker, text: turn.text });
+    turnBuffers.push(buf);
+  }
+
+  return stitchBlitzAudio({
+    turns: script.turns.map((turn, idx) => ({
+      speaker: turn.speaker,
+      segment: turn.segment,
+      pauseAfterMs: turn.pause_after_ms,
+      mp3Buffer: turnBuffers[idx],
+    })),
+    minDurationSec: stitchOptions?.minDurationSec,
+    maxDurationSec: stitchOptions?.maxDurationSec,
+  });
+}
+
+export async function buildLivePacketForEpisode(
+  episode: {
+    dynastyId: string;
+    seasonYear: number;
+    weekIndex: number;
+    previousWeekIndex: number | null;
+    isPilot?: boolean;
+  },
+  store: BlitzRoomStore = getBlitzRoomStore(),
+  memoryStore: BlitzMemoryStore = getBlitzMemoryStore(),
+): Promise<BlitzEpisodePacket> {
+  const snapshot = await getDynastyStatusSnapshot();
+  const api = getDynastyApiClient();
+
+  const [standingsRes, scheduleRes, eloRes, recruitingRes, seasonPicks] = await Promise.all([
+    api.listStandings({ period: "current" }).then((r) => r.data).catch(() => []),
+    api.listSchedule({ season: episode.seasonYear }).then((r) => r.data).catch(() => []),
+    getEloRankings(snapshot.response.league_id).catch(() => undefined),
+    getWeeklyRecruitingHighlights().catch(() => null),
+    store.listSeasonPvpPicks(episode.dynastyId, episode.seasonYear).catch(() => []),
+  ]);
+
+  const mapGame = (g: (typeof scheduleRes)[number]): PacketGameInput => ({
+    key: String(g.key),
+    season: g.season,
+    weekIndex: normalizeScheduleWeekIndex(g.displayed_week, g.season) ?? g.week,
+    bowl_name: g.bowl_name,
+    played: g.played,
+    home: {
+      team: g.home.team,
+      team_key: g.home.team_key,
+      score: g.home.score,
+      user_id: g.home.user_id,
+      user_name: g.home.user_name,
+      rank_at_game: g.home.rank_at_game,
+    },
+    away: {
+      team: g.away.team,
+      team_key: g.away.team_key,
+      score: g.away.score,
+      user_id: g.away.user_id,
+      user_name: g.away.user_name,
+      rank_at_game: g.away.rank_at_game,
+    },
+    box_score: (g.box_score as Record<string, unknown> | null) ?? null,
+  });
+
+  const mappedGames = scheduleRes.map(mapGame);
+  const gameByKey = new Map(mappedGames.map((g) => [g.key, g]));
+
+  /* Grade any ungraded prior picks idempotently */
+  const gradedPicks: BlitzGradedPickSummary[] = [];
+  for (const pick of seasonPicks) {
+    if (pick.gradedAt) continue;
+    const g = gameByKey.get(pick.gameId);
+    if (!g || !g.played || g.home.score == null || g.away.score == null) continue;
+    const graded = gradePvpPick(
+      {
+        spreadHome: pick.spreadHome,
+        overUnder: pick.overUnder,
+        pickedSide: pick.pickedSide,
+        pickedOu: pick.pickedOu,
+      },
+      { played: g.played, homeScore: g.home.score, awayScore: g.away.score },
+    );
+    await store.updateGradedPick({
+      id: pick.id,
+      homeScore: g.home.score,
+      awayScore: g.away.score,
+      atsResult: graded.ats,
+      ouResult: graded.ou,
+      blownCoverBy: graded.blownCoverBy,
+    });
+    pick.atsResult = graded.ats;
+    pick.ouResult = graded.ou;
+    pick.homeScore = g.home.score;
+    pick.awayScore = g.away.score;
+    pick.blownCoverBy = graded.blownCoverBy;
+
+    gradedPicks.push({
+      matchup: pick.homeTeamName + " vs " + pick.awayTeamName,
+      spreadHome: pick.spreadHome,
+      overUnder: pick.overUnder,
+      pickedSide: pick.pickedSide,
+      pickedOu: pick.pickedOu,
+      finalScore: pick.homeTeamName + " " + g.home.score + ", " + pick.awayTeamName + " " + g.away.score,
+      atsResult: graded.ats,
+      ouResult: graded.ou,
+      blownCoverBy: graded.blownCoverBy,
+      blownCoverOwner:
+        graded.ats === "loss"
+          ? "Vinny's own miss"
+          : pick.pickedSide === "home"
+            ? pick.awayCoachName
+            : pick.homeCoachName,
+    });
+  }
+
+  const seasonRecord = computeSeasonRecord(seasonPicks);
+  const vinnyLedger: BlitzMemoryVinnyLedger = {
+    seasonRecord,
+    lockOfTheWeekHistory: seasonPicks
+      .filter((p) => p.isBestBet && p.atsResult !== "pending" && p.atsResult !== "void")
+      .map((p) => ({
+        weekLabel: formatBlitzWeekLabel(p.weekIndex),
+        pick: p.vinnyNote ?? p.homeTeamName + " vs " + p.awayTeamName,
+        result: p.atsResult,
+      })),
+    recentBlownCovers: seasonPicks
+      .filter((p) => p.blownCoverBy != null && p.blownCoverBy >= 7 && p.homeScore != null && p.awayScore != null)
+      .slice(-3)
+      .map((p) => ({
+        weekLabel: formatBlitzWeekLabel(p.weekIndex),
+        matchup: p.homeTeamName + " vs " + p.awayTeamName,
+        line: String(p.spreadHome),
+        finalScore: p.homeScore + " to " + p.awayScore,
+        missedBy: p.blownCoverBy!,
+        coach: p.pickedSide === "home" ? p.awayCoachName : p.homeCoachName,
+      })),
+  };
+
+  const priorityCoaches = new Set(
+    snapshot.links.map((l) => l.displayName).filter((n): n is string => Boolean(n)),
+  );
+  const memory = await memoryStore.loadBoundedMemory({
+    dynastyId: episode.dynastyId,
+    seasonYear: episode.seasonYear,
+    priorityCoaches,
+    vinnyLedger,
+  });
+
+  const prevWeekIdx = episode.previousWeekIndex ?? Math.max(0, episode.weekIndex - 1);
+  const completedLastWeek = mappedGames.filter((g) => g.played && g.weekIndex === prevWeekIdx);
+  const upcomingGames = mappedGames.filter((g) => !g.played && g.weekIndex === episode.weekIndex);
+
+  const recruitingFacts: string[] = [];
+  if (recruitingRes?.leader) {
+    recruitingFacts.push(
+      (recruitingRes.leader.ownerName ?? recruitingRes.leader.teamName) + " (" + recruitingRes.leader.teamName + ") leads the recruiting rankings.",
+    );
+  }
+  for (const commit of (recruitingRes?.topCommits ?? []).slice(0, 2)) {
+    recruitingFacts.push(
+      commit.name + " (" + commit.stars + "-star " + commit.position + ") committed to " + (commit.teamName ?? "a league program") + ".",
+    );
+  }
+
+  return buildBlitzEpisodePacket({
+    seasonYear: episode.seasonYear,
+    weekIndex: episode.weekIndex,
+    previousWeekIndex: episode.previousWeekIndex,
+    isPilot: episode.isPilot,
+    members: snapshot.response.data,
+    links: snapshot.links.map((l) => ({
+      memberUserId: l.memberUserId,
+      teamKey: l.teamKey,
+      displayName: l.displayName,
+    })),
+    standings: standingsRes,
+    eloRankings: (eloRes?.rankings ?? []).map((r) => ({
+      memberUserId: r.memberUserId,
+      name: r.name,
+      rating: r.rating,
+      games: r.games,
+      rank: r.rank,
+      ratingChange: r.ratingChange,
+    })),
+    completedLastWeekGames: completedLastWeek,
+    upcomingGames,
+    allCompletedSeasonGames: mappedGames.filter((g) => g.played),
+    gradedPicks,
+    seasonPicksForRecord: seasonPicks,
+    recruitingFacts,
+    memory,
+  });
+}
+
+export interface ProcessEpisodeDeps {
+  store?: BlitzRoomStore;
+  memoryStore?: BlitzMemoryStore;
+  tts?: TtsProvider;
+  buildPacket?: (ep: BlitzEpisodeRow) => Promise<BlitzEpisodePacket>;
+  generateScript?: (packet: BlitzEpisodePacket, priorFailures: readonly import("@/lib/blitzRoom/types").QualityGateFailure[]) => Promise<BlitzScript | null>;
+  callCritic?: CriticCallFn | null;
+  synthesizeAudio?: (script: BlitzScript, tts: TtsProvider) => Promise<StitchBlitzAudioResult>;
+  postToLobby?: typeof postBlitzEpisodeToLobby;
+  notifyHold?: typeof sendCommissionerHoldNotice;
+}
+
+export async function processSingleClaimedEpisode(
+  client: Client | null,
+  episode: BlitzEpisodeRow,
+  claimToken: string,
+  deps: ProcessEpisodeDeps = {},
+): Promise<{ status: BlitzEpisodeRow["status"]; report?: QualityGateReport }> {
+  const store = deps.store ?? getBlitzRoomStore();
+  const memoryStore = deps.memoryStore ?? getBlitzMemoryStore();
+  const tts = deps.tts ?? getBlitzTtsProvider();
+
+  if (!tts.isConfigured()) {
+    logWarn("Chaos Blitz Room TTS provider (" + tts.id + ") is not configured; skipping episode " + episode.episodeKey);
+    await store.finishEpisode({
+      id: episode.id,
+      claimToken,
+      status: "skipped_no_tts",
+      errorMessage: "TTS provider not configured",
+    });
+    return { status: "skipped_no_tts" };
+  }
+
+  await store.updateEpisodeFields(episode.id, { status: "generating" });
+
+  const packet = deps.buildPacket
+    ? await deps.buildPacket(episode)
+    : await buildLivePacketForEpisode(
+        {
+          dynastyId: episode.dynastyId,
+          seasonYear: episode.seasonYear,
+          weekIndex: episode.weekIndex,
+          previousWeekIndex: episode.previousWeekIndex,
+          isPilot: episode.episodeType === "preseason_pilot",
+        },
+        store,
+        memoryStore,
+      );
+
+  const hasXaiKey = Boolean(process.env.XAI_API_KEY?.trim());
+  const gateResult = await runScriptWithQualityGate({
+    packet,
+    generateScript: async (_attempt, priorFailures) => {
+      if (deps.generateScript) return deps.generateScript(packet, priorFailures);
+      if (!hasXaiKey) return buildFallbackBlitzScript(packet);
+      return generateBlitzEpisodeScript(packet, priorFailures);
+    },
+    callCritic: deps.callCritic !== undefined ? deps.callCritic : hasXaiKey ? callGrokContinuityCritic : null,
+  });
+
+  await store.updateEpisodeFields(episode.id, {
+    packetJson: packet,
+    scriptJson: gateResult.script,
+    qualityGateReport: gateResult.report,
+    scriptAttempts: gateResult.report.attempts.length,
+    title: gateResult.script?.title ?? null,
+    summary: gateResult.script?.summary ?? null,
+    showNotes: gateResult.script ? gateResult.script.showNotes.join("\n") : null,
+    transcriptText: gateResult.script ? formatTranscriptText(gateResult.script) : null,
+  });
+
+  if (!gateResult.passed || !gateResult.script) {
+    await store.finishEpisode({
+      id: episode.id,
+      claimToken,
+      status: "needs_commissioner_review",
+      errorMessage: "Failed pre-publish quality gate after " + gateResult.report.attempts.length + " attempts.",
+    });
+    if (client && !episode.isDryRun) {
+      const notifyHold = deps.notifyHold ?? sendCommissionerHoldNotice;
+      await notifyHold(client, episode, gateResult.report);
+    }
+    return { status: "needs_commissioner_review", report: gateResult.report };
+  }
+
+  return renderAndDeliverApprovedEpisode(client, episode, claimToken, packet, gateResult.script, deps);
+}
+
+export async function renderAndDeliverApprovedEpisode(
+  client: Client | null,
+  episode: BlitzEpisodeRow,
+  claimToken: string,
+  packet: BlitzEpisodePacket,
+  script: BlitzScript,
+  deps: ProcessEpisodeDeps = {},
+): Promise<{ status: BlitzEpisodeRow["status"] }> {
+  const store = deps.store ?? getBlitzRoomStore();
+  const memoryStore = deps.memoryStore ?? getBlitzMemoryStore();
+  const tts = deps.tts ?? getBlitzTtsProvider();
+  const postToLobby = deps.postToLobby ?? postBlitzEpisodeToLobby;
+
+  let audioResult: StitchBlitzAudioResult | null = null;
+  let ttsError: string | null = null;
+  try {
+    audioResult = deps.synthesizeAudio
+      ? await deps.synthesizeAudio(script, tts)
+      : await synthesizeAndStitchEpisode(script, tts);
+  } catch (error) {
+    ttsError = error instanceof Error ? error.message : String(error);
+    logError("Chaos Blitz Room TTS/audio synthesis failed for " + episode.episodeKey, error);
+  }
+
+  if (!audioResult) {
+    const isFinalAttempt = episode.attempts >= 3;
+    if (isFinalAttempt && isBlitzTextFallbackEnabled() && client && !episode.discordMessageId) {
+      const posted = await postToLobby(client, {
+        episodeId: episode.id,
+        script,
+        packet,
+        mp3Buffer: null,
+        isTextFallback: true,
+      });
+      await store.updateEpisodeFields(episode.id, {
+        discordChannelId: posted.channelId,
+        discordMessageId: posted.messageId,
+        errorMessage: "Posted text-only Show Notes fallback after TTS outage: " + ttsError,
+      });
+      await store.finishEpisode({
+        id: episode.id,
+        claimToken,
+        status: "delivered",
+        errorMessage: "TTS outage fallback: " + ttsError,
+      });
+      return { status: "delivered" };
+    }
+
+    await store.finishEpisode({
+      id: episode.id,
+      claimToken,
+      status: "failed",
+      errorMessage: ttsError,
+      nextAttemptAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    return { status: "failed" };
+  }
+
+  const storagePath = buildStoragePath(episode);
+  let audioUrl: string | null = null;
+  let storageError: string | null = null;
+  try {
+    const uploaded = await store.uploadEpisodeAudio(storagePath, audioResult.mp3Buffer);
+    audioUrl = uploaded.publicUrl;
+  } catch (error) {
+    storageError = error instanceof Error ? error.message : String(error);
+    logError("Chaos Blitz Room storage upload failed (will still post to Discord)", error);
+  }
+
+  await store.updateEpisodeFields(episode.id, {
+    durationSec: audioResult.durationSec,
+    audioBytes: audioResult.bytes,
+    ttsProvider: tts.id,
+    storagePath,
+    audioUrl,
+    storageError,
+  });
+
+  if (client && !episode.isDryRun && !episode.discordMessageId) {
+    const posted = await postToLobby(client, {
+      episodeId: episode.id,
+      script,
+      packet,
+      mp3Buffer: audioResult.mp3Buffer,
+      durationSec: audioResult.durationSec,
+    });
+    await store.updateEpisodeFields(episode.id, {
+      discordChannelId: posted.channelId,
+      discordMessageId: posted.messageId,
+    });
+  }
+
+  const linesToSave = packet.vinny.upcomingPvp.length > 0
+    ? packet.vinny.upcomingPvp
+    : packet.vinny.cpuSpotlight
+      ? [packet.vinny.cpuSpotlight.line]
+      : [];
+  if (linesToSave.length > 0 && !episode.isDryRun) {
+    await store.savePvpPicks({
+      episodeId: episode.id,
+      dynastyId: episode.dynastyId,
+      seasonYear: episode.seasonYear,
+      stageIndex: episode.stageIndex,
+      weekIndex: episode.weekIndex,
+      lines: linesToSave,
+    });
+  }
+
+  await store.finishEpisode({
+    id: episode.id,
+    claimToken,
+    status: episode.isDryRun ? "preview_ready" : "delivered",
+  });
+
+  /* Post-episode memory extraction (never for dry runs or held episodes) */
+  if (!episode.isDryRun && process.env.XAI_API_KEY?.trim()) {
+    try {
+      const extraction = await extractEpisodeMemoryWithGrok(script, packet);
+      if (extraction) {
+        await memoryStore.persistExtraction({
+          episodeId: episode.id,
+          dynastyId: episode.dynastyId,
+          seasonYear: episode.seasonYear,
+          stageIndex: episode.stageIndex,
+          weekIndex: episode.weekIndex,
+          extraction,
+        });
+      }
+    } catch (error) {
+      logError("Chaos Blitz Room memory extraction failed (non-fatal)", error);
+    }
+  }
+
+  return { status: episode.isDryRun ? "preview_ready" : "delivered" };
+}
+
+export async function processBlitzEpisodes(
+  client: Client,
+  dynastyId = "default",
+  deps: ProcessEpisodeDeps = {},
+): Promise<{ processed: number }> {
+  if (!isBlitzRoomEnabled()) {
+    logBlitzDisabledOnce();
+    return { processed: 0 };
+  }
+
+  const store = deps.store ?? getBlitzRoomStore();
+
+  /* Reconcile any sent announcements in the last 24h missing an episode row */
+  try {
+    const missing = await store.listSentAnnouncementsMissingEpisodes(dynastyId);
+    for (const ann of missing) {
+      await enqueueBlitzEpisode(
+        {
+          dynastyId,
+          periodKey: ann.periodKey,
+          previousWeek: ann.previousWeek,
+          currentWeek: ann.currentWeek,
+          triggerSource: "reconcile",
+        },
+        store,
+      );
+    }
+  } catch (error) {
+    logError("Chaos Blitz Room reconcile failed", error);
+  }
+
+  const claimToken = randomUUID();
+  const claimed = await store.claimNextEpisode(dynastyId, claimToken);
+  if (!claimed) return { processed: 0 };
+
+  await processSingleClaimedEpisode(client, claimed, claimToken, deps);
+  return { processed: 1 };
+}
+
+export interface RunPilotDryRunOptions {
+  dynastyId?: string;
+  seasonYear?: number;
+  weekIndex?: number;
+  outputAudioPath?: string;
+  store?: BlitzRoomStore;
+  memoryStore?: BlitzMemoryStore;
+  tts?: TtsProvider;
+  buildPacket?: () => Promise<BlitzEpisodePacket>;
+  generateScript?: ProcessEpisodeDeps["generateScript"];
+  callCritic?: CriticCallFn | null;
+  synthesizeAudio?: ProcessEpisodeDeps["synthesizeAudio"];
+}
+
+export interface RunPilotDryRunResult {
+  episodeId: string;
+  passedGate: boolean;
+  report: QualityGateReport;
+  script: BlitzScript | null;
+  packet: BlitzEpisodePacket;
+  audioBuffer: Buffer | null;
+  durationSec: number | null;
+  audioUrl: string | null;
+  savedPath: string | null;
+}
+
+/**
+ * Commissioner-only private Preseason Pilot Episode dry run.
+ * Generates the episode, runs the full two-stage quality gate, synthesizes audio,
+ * uploads under pilot/dry-run/ (or saves to outputAudioPath), and NEVER posts to #lobby.
+ * Row is marked is_dry_run = true so it is excluded from /blitz-room and RSS.
+ */
+export async function runPilotDryRun(
+  options: RunPilotDryRunOptions = {},
+): Promise<RunPilotDryRunResult> {
+  const store = options.store ?? getBlitzRoomStore();
+  const memoryStore = options.memoryStore ?? getBlitzMemoryStore();
+  const tts = options.tts ?? getBlitzTtsProvider();
+  const dynastyId = options.dynastyId ?? "default";
+  const seasonYear = options.seasonYear ?? new Date().getFullYear();
+  const weekIndex = options.weekIndex ?? 0;
+
+  const dryRunId = randomUUID().slice(0, 8);
+  const episodeKey = buildEpisodeKey({
+    seasonYear,
+    stageIndex: 0,
+    weekIndex,
+    mode: "preseason_pilot",
+    isDryRun: true,
+    dryRunId,
+  });
+
+  await store.enqueueEpisode({
+    dynastyId,
+    episodeKey,
+    seasonYear,
+    stageIndex: 0,
+    weekIndex,
+    episodeType: "preseason_pilot",
+    isDryRun: true,
+    triggerSource: "commissioner_pilot",
+    weekLabel: formatBlitzWeekLabel(weekIndex),
+    status: "generating",
+  });
+
+  const row = await store.getEpisodeByKey(dynastyId, episodeKey);
+  if (!row) throw new Error("Failed to create pilot dry-run episode row.");
+
+  const packet = options.buildPacket
+    ? await options.buildPacket()
+    : await buildLivePacketForEpisode(
+        { dynastyId, seasonYear, weekIndex, previousWeekIndex: null, isPilot: true },
+        store,
+        memoryStore,
+      );
+
+  const hasXaiKey = Boolean(process.env.XAI_API_KEY?.trim());
+  const gateResult = await runScriptWithQualityGate({
+    packet,
+    generateScript: async (_attempt, priorFailures) => {
+      if (options.generateScript) return options.generateScript(packet, priorFailures);
+      if (!hasXaiKey) return buildFallbackBlitzScript(packet);
+      return generateBlitzEpisodeScript(packet, priorFailures);
+    },
+    callCritic: options.callCritic !== undefined ? options.callCritic : hasXaiKey ? callGrokContinuityCritic : null,
+  });
+
+  await store.updateEpisodeFields(row.id, {
+    packetJson: packet,
+    scriptJson: gateResult.script,
+    qualityGateReport: gateResult.report,
+    scriptAttempts: gateResult.report.attempts.length,
+    title: gateResult.script?.title ?? null,
+    summary: gateResult.script?.summary ?? null,
+    showNotes: gateResult.script ? gateResult.script.showNotes.join("\n") : null,
+    transcriptText: gateResult.script ? formatTranscriptText(gateResult.script) : null,
+    status: gateResult.passed ? "preview_ready" : "needs_commissioner_review",
+  });
+
+  if (!gateResult.passed || !gateResult.script) {
+    return {
+      episodeId: row.id,
+      passedGate: false,
+      report: gateResult.report,
+      script: gateResult.script,
+      packet,
+      audioBuffer: null,
+      durationSec: null,
+      audioUrl: null,
+      savedPath: null,
+    };
+  }
+
+  let audioBuffer: Buffer | null = null;
+  let durationSec: number | null = null;
+  let audioUrl: string | null = null;
+  let savedPath: string | null = null;
+
+  if (tts.isConfigured()) {
+    const stitched = options.synthesizeAudio
+      ? await options.synthesizeAudio(gateResult.script, tts)
+      : await synthesizeAndStitchEpisode(gateResult.script, tts);
+    audioBuffer = stitched.mp3Buffer;
+    durationSec = stitched.durationSec;
+
+    const storagePath = buildStoragePath(row);
+    try {
+      const uploaded = await store.uploadEpisodeAudio(storagePath, audioBuffer);
+      audioUrl = uploaded.publicUrl;
+    } catch (error) {
+      logError("Pilot dry-run storage upload failed", error);
+    }
+
+    if (options.outputAudioPath) {
+      await writeFile(options.outputAudioPath, audioBuffer);
+      savedPath = options.outputAudioPath;
+    }
+
+    await store.updateEpisodeFields(row.id, {
+      durationSec,
+      audioBytes: stitched.bytes,
+      ttsProvider: tts.id,
+      storagePath,
+      audioUrl,
+      status: "preview_ready",
+    });
+  }
+
+  return {
+    episodeId: row.id,
+    passedGate: true,
+    report: gateResult.report,
+    script: gateResult.script,
+    packet,
+    audioBuffer,
+    durationSec,
+    audioUrl,
+    savedPath,
+  };
+}
