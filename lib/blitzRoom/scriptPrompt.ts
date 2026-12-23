@@ -446,7 +446,7 @@ export function formatOutlineForPrompt(outline: BlitzShowOutline): string[] {
 export const PLAYER_WEAVING_GUIDANCE = [
   "Player takes: Moe and Ice must naturally weave 2 to 4 real player names from packet.players into their football takes, together with the standout trait, speed comparison, unit matchup, or usage stat that makes that player matter. For example, talk about a quarterback's speed making a team dangerous, a fast receiver room testing a slower secondary, or a high rated weapon barely getting touches.",
   "Never rattle off a roster list or read a wall of player ratings. Talk like real sports radio hosts who actually know the players on these rosters, dropping a name only when it supports a point.",
-  "Dev may pull up a specific player rating, player speed comparison, or player usage stat from packet.players to settle a genuine disagreement between Moe and Ice, including in Week 0 when player ratings and speed splits exist.",
+  "Dev may pull up a specific player rating, player speed comparison, or player usage stat from packet.players to settle a genuine disagreement between Moe and Ice, including in Preseason when player ratings and speed splits exist.",
   "Never name a player, or cite a player rating, speed, or stat, that is not present in packet.players.",
 ].join("\n");
 

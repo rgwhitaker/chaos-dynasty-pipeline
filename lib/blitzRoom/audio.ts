@@ -57,13 +57,62 @@ export interface MusicAssetResolution {
   stingPath: string | null;
 }
 
-export async function resolveMusicAssets(
-  publicDir: string,
-  musicEnabled = process.env.BLITZ_MUSIC_ENABLED !== "false",
-): Promise<MusicAssetResolution> {
-  if (!musicEnabled) {
-    return { introPath: null, stingPath: null };
+export type MusicAssetName = "cbr_intro.mp3" | "cbr_sting.mp3";
+
+export const MUSIC_ASSET_BUCKET = "chaos-blitz-room-episodes";
+export const MUSIC_ASSET_CACHE_DIR = "/tmp";
+/** Project public storage base used when neither NEXT_PUBLIC_SUPABASE_URL nor SUPABASE_URL is set. */
+export const DEFAULT_SUPABASE_PUBLIC_URL = "https://lgggkmoxyivodsbztcvm.supabase.co";
+
+export interface MusicAssetResolverOptions {
+  cacheDir?: string;
+  fetchFn?: typeof fetch;
+  /** Synthesize a fallback asset to the given path and return it, or null on failure. */
+  synthesize?: (name: MusicAssetName, outPath: string) => Promise<string | null>;
+  supabaseUrl?: string;
+  fetchTimeoutMs?: number;
+}
+
+export function musicAssetPublicUrl(name: MusicAssetName, supabaseUrl?: string): string {
+  const base = (supabaseUrl ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? DEFAULT_SUPABASE_PUBLIC_URL)
+    .trim()
+    .replace(/\/+$/, "");
+  return (base || DEFAULT_SUPABASE_PUBLIC_URL) + "/storage/v1/object/public/" + MUSIC_ASSET_BUCKET + "/assets/" + name;
+}
+
+function looksLikeMp3(buf: Buffer): boolean {
+  if (buf.length < 4) return false;
+  if (buf.subarray(0, 3).toString("latin1") === "ID3") return true;
+  return buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+}
+
+/** Synthesized last resort: a short plucked chord bed for the intro, a quick two note hit for the sting. */
+export async function synthesizeMusicAsset(name: MusicAssetName, outPath: string): Promise<string | null> {
+  const { ffmpegPath } = resolveFfmpegBinaries();
+  const isIntro = name === "cbr_intro.mp3";
+  const expr = isIntro
+    ? "0.25*(sin(2*PI*110*t)+sin(2*PI*165*t)+sin(2*PI*220*t))*exp(-1.2*mod(t\,0.5))"
+    : "0.35*(sin(2*PI*220*t)+sin(2*PI*330*t))*exp(-3*t)";
+  try {
+    await execFileAsync(ffmpegPath, [
+      "-y", "-f", "lavfi", "-i", "aevalsrc=" + expr + ":s=44100:d=" + (isIntro ? "6" : "1.5"),
+      "-ac", "2", "-c:a", "libmp3lame", "-b:a", "128k", outPath,
+    ]);
+    return outPath;
+  } catch {
+    return null;
   }
+}
+
+/**
+ * Resolve one music asset in order: local public/audio file, cached /tmp copy,
+ * Supabase Storage public object (then cached in /tmp), synthesized fallback.
+ */
+export async function resolveMusicAsset(
+  name: MusicAssetName,
+  publicDir: string,
+  options: MusicAssetResolverOptions = {},
+): Promise<string | null> {
   const checkReadable = async (filePath: string): Promise<string | null> => {
     try {
       await access(filePath);
@@ -73,10 +122,49 @@ export async function resolveMusicAssets(
       return null;
     }
   };
+  const local = await checkReadable(join(publicDir, "audio", name));
+  if (local) return local;
 
+  const cacheDir = options.cacheDir ?? MUSIC_ASSET_CACHE_DIR;
+  const cachedPath = join(cacheDir, name);
+  const cached = await checkReadable(cachedPath);
+  if (cached) return cached;
+
+  try {
+    const fetchFn = options.fetchFn ?? fetch;
+    const res = await fetchFn(musicAssetPublicUrl(name, options.supabaseUrl), {
+      signal: AbortSignal.timeout(options.fetchTimeoutMs ?? 10_000),
+    });
+    if (res.ok) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 0 && looksLikeMp3(buf)) {
+        await writeFile(cachedPath, buf);
+        return cachedPath;
+      }
+    }
+  } catch {
+    // Remote fetch failed; fall through to synthesized audio.
+  }
+
+  const synthesize = options.synthesize ?? synthesizeMusicAsset;
+  try {
+    return await synthesize(name, join(cacheDir, "synth_" + name));
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveMusicAssets(
+  publicDir: string,
+  musicEnabled = process.env.BLITZ_MUSIC_ENABLED !== "false",
+  options: MusicAssetResolverOptions = {},
+): Promise<MusicAssetResolution> {
+  if (!musicEnabled) {
+    return { introPath: null, stingPath: null };
+  }
   const [introPath, stingPath] = await Promise.all([
-    checkReadable(join(publicDir, "audio", "cbr_intro.mp3")),
-    checkReadable(join(publicDir, "audio", "cbr_sting.mp3")),
+    resolveMusicAsset("cbr_intro.mp3", publicDir, options),
+    resolveMusicAsset("cbr_sting.mp3", publicDir, options),
   ]);
   return { introPath, stingPath };
 }
