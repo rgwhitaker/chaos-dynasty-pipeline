@@ -42,6 +42,7 @@ export interface CoachPowerRow {
   teamKey: number;
   coachName: string;
   teamName: string;
+  teamSlug: string;
   conference: string;
   logoSlug?: string;
   accentColor: string;
@@ -79,6 +80,25 @@ const TEAM_ACCENT_COLORS: Record<string, string> = {
 
 export function isSyncAccount(userName?: string | null): boolean {
   return typeof userName === "string" && userName.trim().toLowerCase() === DYNASTY_SYNC_ACCOUNT_NAME;
+}
+
+const TEAM_SLUG_MAP: Record<string, string> = {
+  "miami (fl)": "miami",
+  "miami-fl": "miami",
+  miami: "miami",
+  alabama: "alabama",
+  oregon: "oregon",
+  "ohio state": "ohio-state",
+  "ohio-state": "ohio-state",
+  clemson: "clemson",
+  georgia: "georgia",
+  texas: "texas",
+};
+
+export function toTeamPageSlug(teamName: string): string {
+  const key = teamName.trim().toLowerCase();
+  if (key in TEAM_SLUG_MAP) return TEAM_SLUG_MAP[key];
+  return key.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
 export function teamAccentColor(teamName: string): string {
@@ -210,6 +230,7 @@ export function buildCoachPowerRows(input: BuildCoachPowerRowsInput): CoachPower
       teamKey: member.team_key,
       coachName,
       teamName: member.team_name,
+      teamSlug: toTeamPageSlug(member.team_name),
       conference: standing?.conference ?? "FBS",
       logoSlug: input.resolveLogoSlug?.(member.team_name),
       accentColor: teamAccentColor(member.team_name),

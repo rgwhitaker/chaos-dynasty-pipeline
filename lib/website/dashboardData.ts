@@ -642,3 +642,183 @@ export async function loadRecordsData(): Promise<RecordsPageData> {
     recentEvents,
   };
 }
+
+export interface TeamDetailPageData {
+  nav: NavMeta;
+  coach: CoachPowerRow;
+  games: ScheduleGameItem[];
+  scheduleSynced: boolean;
+  players: RosterPlayerItem[];
+  rosterSynced: boolean;
+  recruitingClass?: RecruitingClassItem;
+  recruits: RecruitWireItem[];
+  recruitingSynced: boolean;
+  records: LeagueRecordRow[];
+}
+
+export interface NewsletterArchivePageData {
+  nav: NavMeta;
+  editions: NewsletterEdition[];
+}
+
+export async function loadTeamDetailData(rawSlug: string): Promise<TeamDetailPageData | null> {
+  const normalizedSlug = rawSlug.trim().toLowerCase() === "miami-fl"
+    ? "miami"
+    : rawSlug.trim().toLowerCase();
+  if (!normalizedSlug || normalizedSlug === "pc-sync-01") return null;
+
+  const core = await loadCoreLeagueBundle();
+  const coach = core.coaches.find(
+    (c) => c.teamSlug === normalizedSlug || c.logoSlug === normalizedSlug,
+  );
+  if (!coach) return null;
+
+  const supaReady = hasSupabaseServiceCredentials();
+  const coachByTeamKey = new Map(core.coaches.map((c) => [c.teamKey, c]));
+  const coachByMemberId = new Map(core.coaches.map((c) => [c.memberUserId, c]));
+
+  const [scheduleResp, rostersResp, classesResp, recruitsResp, allRecords] = await Promise.all([
+    safe(() => getDynastyApiClient().listSchedule({ season: core.seasonYear }, { timeoutMs: 5_000 }), undefined),
+    safe(() => getDynastyApiClient().listRosters({ scope: "user" }, { timeoutMs: 5_000 }), undefined),
+    safe(() => getDynastyApiClient().listRecruitingClasses(undefined, { timeoutMs: 5_000 }), undefined),
+    safe(() => getDynastyApiClient().listRecruits(undefined, { timeoutMs: 5_000 }), undefined),
+    supaReady ? safe(() => getRecordBookStore().listRecords(core.leagueId), []) : Promise.resolve([]),
+  ]);
+
+  const rawGames = scheduleResp?.data ?? [];
+  const games: ScheduleGameItem[] = rawGames
+    .filter((g) => !isSyncAccount(g.home.user_name) && !isSyncAccount(g.away.user_name))
+    .filter((g) => g.home.team_key === coach.teamKey || g.away.team_key === coach.teamKey)
+    .map((g) => {
+      const homeCoach = coachByMemberId.get(g.home.user_id) ?? coachByTeamKey.get(g.home.team_key);
+      const awayCoach = coachByMemberId.get(g.away.user_id) ?? coachByTeamKey.get(g.away.team_key);
+      const homeRank = g.home.rank_at_game && g.home.rank_at_game <= 25 ? g.home.rank_at_game : homeCoach?.apRank;
+      const awayRank = g.away.rank_at_game && g.away.rank_at_game <= 25 ? g.away.rank_at_game : awayCoach?.apRank;
+      return {
+        key: g.key,
+        season: g.season,
+        weekLabel: formatInGameWeekLabel(g.displayed_week || `Week ${g.week}`),
+        played: g.played,
+        isUserVsUser: Boolean(homeCoach && awayCoach),
+        isRanked: Boolean(homeRank || awayRank),
+        homeTeam: g.home.team,
+        homeCoach: homeCoach?.coachName,
+        homeLogoSlug: teamLogoSlug(g.home.team),
+        homeAccent: teamAccentColor(g.home.team),
+        homeRank,
+        homeScore: g.played ? g.home.score : undefined,
+        awayTeam: g.away.team,
+        awayCoach: awayCoach?.coachName,
+        awayLogoSlug: teamLogoSlug(g.away.team),
+        awayAccent: teamAccentColor(g.away.team),
+        awayRank,
+        awayScore: g.played ? g.away.score : undefined,
+      };
+    });
+
+  const rawPlayers = rostersResp?.data ?? [];
+  const players: RosterPlayerItem[] = rawPlayers
+    .filter((p) => p.team_key === coach.teamKey)
+    .map((p) => ({
+      playerKey: p.player_key,
+      teamKey: p.team_key,
+      teamName: coach.teamName,
+      coachName: coach.coachName,
+      teamLogoSlug: coach.logoSlug,
+      name: p.name,
+      jersey: p.jersey,
+      position: p.position,
+      archetype: p.archetype,
+      overall: p.overall,
+      classYear: p.class_year,
+      redshirted: p.redshirted,
+      devTrait: p.dev_trait,
+    }))
+    .sort((a, b) => b.overall - a.overall || a.name.localeCompare(b.name));
+
+  const rawClasses = classesResp?.data ?? [];
+  const matchedClass = rawClasses.find((rc) => rc.team_key === coach.teamKey);
+  const recruitingClass: RecruitingClassItem | undefined = matchedClass
+    ? {
+        rank: matchedClass.rank,
+        conferenceRank: matchedClass.conference_rank,
+        teamKey: matchedClass.team_key,
+        teamName: matchedClass.name,
+        coachName: coach.coachName,
+        logoSlug: coach.logoSlug,
+        accentColor: coach.accentColor,
+        conference: matchedClass.conference,
+        points: matchedClass.points,
+        totalCommits: matchedClass.commits.total,
+        fiveStars: matchedClass.commits.five_star,
+        fourStars: matchedClass.commits.four_star,
+        threeStars: matchedClass.commits.three_star,
+        isUserTeam: true,
+      }
+    : undefined;
+
+  const rawRecruits = recruitsResp?.data ?? [];
+  const recruits: RecruitWireItem[] = rawRecruits
+    .filter(
+      (r) =>
+        r.committed &&
+        r.school &&
+        (r.school.team_id === coach.teamKey ||
+          r.school.name.trim().toLowerCase() === coach.teamName.trim().toLowerCase()),
+    )
+    .slice(0, 12)
+    .map((r) => ({
+      prospectKey: r.prospect_key,
+      name: r.name,
+      position: r.position,
+      stars: r.stars,
+      nationalRank: r.national_rank,
+      stage: r.stage,
+      schoolName: r.school?.name,
+      schoolLogoSlug: r.school?.name ? teamLogoSlug(r.school.name) : undefined,
+      transfer: r.transfer,
+    }));
+
+  const teamRecords = allRecords.filter(
+    (rec) =>
+      rec.holderTeamKey === coach.teamKey ||
+      rec.holderMemberUserId === coach.memberUserId ||
+      rec.holderTeamName?.trim().toLowerCase() === coach.teamName.trim().toLowerCase(),
+  );
+
+  return {
+    nav: {
+      weekLabel: core.weekLabel,
+      syncKind: rawGames.length > 0 || rawPlayers.length > 0 ? "Weekly" : core.syncKind,
+      leagueName: core.league?.name ?? "ChaosTwo",
+      seasonYear: core.seasonYear,
+    },
+    coach,
+    games,
+    scheduleSynced: rawGames.length > 0,
+    players,
+    rosterSynced: rawPlayers.length > 0,
+    recruitingClass,
+    recruits,
+    recruitingSynced: rawClasses.length > 0 || rawRecruits.length > 0,
+    records: teamRecords,
+  };
+}
+
+export async function loadNewsletterArchiveData(): Promise<NewsletterArchivePageData> {
+  const core = await loadCoreLeagueBundle();
+  const supaReady = hasSupabaseServiceCredentials();
+  const editions = supaReady
+    ? await safe(() => getNewsletterEditionStore().listPublished(core.leagueId, 20), [])
+    : [];
+
+  return {
+    nav: {
+      weekLabel: core.weekLabel,
+      syncKind: core.syncKind,
+      leagueName: core.league?.name ?? "ChaosTwo",
+      seasonYear: core.seasonYear,
+    },
+    editions,
+  };
+}
