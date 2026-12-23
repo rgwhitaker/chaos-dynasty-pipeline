@@ -468,7 +468,7 @@ periods; and `20261222000004_api_week_index_alignment.sql` keeps the calendar
 aligned when API week labels map differently from a previously stored period.
 `20261222000005_api_readiness_and_advance.sql` adds ready declarations and
 early-advance notifications; `20261222000006_week_announcement_retry.sql`
-adds the durable week-announcement queue; `20261222000007_elo_rankings.sql` adds
+adds the durable week-announcement queue; `20261222000009_elo_rankings.sql` adds
 coach mappings, rated games, and Elo ratings.
 The baseline intentionally refuses to run on a database with existing
 application objects so it cannot overwrite live functions or silently assume
