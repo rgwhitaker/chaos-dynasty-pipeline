@@ -172,6 +172,7 @@ async function createDiscordClient(): Promise<DiscordClient> {
   const { handleWeekAdvanceButton } = await import("@/bot/weekAdvanceButtons");
   const { handleCommissionerOverrideButton } = await import("@/bot/commissionerOverrideButtons");
   const { handleRecordBookButton, handleRecordBookSelectMenu } = await import("@/bot/recordBookButtons");
+  const { handleBlitzRoomButton, handleBlitzRoomSelectMenu } = await import("@/bot/blitzRoomButtons");
   const { withMemoryLock } = await import("@/bot/memory");
 
   const client = new Client({
@@ -265,6 +266,9 @@ async function createDiscordClient(): Promise<DiscordClient> {
         if (await handleRecordBookButton(interaction)) {
           return;
         }
+        if (await handleBlitzRoomButton(interaction)) {
+          return;
+        }
         return;
       }
 
@@ -273,6 +277,9 @@ async function createDiscordClient(): Promise<DiscordClient> {
           return;
         }
         if (await handleRecordBookSelectMenu(interaction)) {
+          return;
+        }
+        if (await handleBlitzRoomSelectMenu(interaction)) {
           return;
         }
         return;

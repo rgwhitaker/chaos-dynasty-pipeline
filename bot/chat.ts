@@ -4,6 +4,7 @@ import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { formatEloContext, getEloRankings } from "@/bot/elo";
 import { logError } from "@/bot/logger";
 import { handleFeedbackIntake } from "@/bot/feedbackIntake";
+import { handleBlitzRoomMessage } from "@/bot/blitzRoomChat";
 import { handleCoachNameMessage } from "@/bot/coachRegistration";
 import { handleCommissionerOverrideMessage } from "@/bot/commissionerOverrideChat";
 import { handleCoachHistoryMessage, loadCoachSeasons } from "@/bot/coachHistory";
@@ -141,6 +142,7 @@ export async function handleBotMention(message: Message): Promise<void> {
   }
 
   if (await handleCommissionerOverrideMessage(message, prompt)) return;
+  if (await handleBlitzRoomMessage(message, prompt)) return;
   if (await handleCoachNameMessage(message, prompt)) return;
 
   // Work that doesn't touch memory runs after the lock so it can't stall other chats.

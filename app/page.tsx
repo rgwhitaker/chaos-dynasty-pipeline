@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 const buildTargets = [
@@ -30,6 +31,12 @@ export default function DashboardPage() {
         <div className="flex flex-wrap gap-3 pt-2">
           <Button>Review Week Snapshot</Button>
           <Button variant="outline">Preview Dynasty Newspaper</Button>
+          <Link
+            href="/blitz-room"
+            className="inline-flex items-center justify-center rounded-md border border-amber-500/40 bg-slate-900 px-4 py-2 text-sm font-medium text-amber-400 transition hover:bg-slate-800"
+          >
+            The Chaos Blitz Room Archive
+          </Link>
         </div>
       </section>
     </main>
