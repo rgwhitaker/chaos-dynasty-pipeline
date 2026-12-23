@@ -1,6 +1,8 @@
 import { SlashCommandBuilder } from "discord.js";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
+import { userErrorMessage } from "@/bot/errors";
+import { logError } from "@/bot/logger";
 import { processScreenshotFromUrl } from "@/bot/onedrive/monitor";
 import { buildExtractedDataEmbed } from "@/bot/ui/extractedDataMessage";
 import type { ScreenshotDataType } from "@/lib/types";
@@ -91,11 +93,11 @@ export const processScreenshotCommand: BotCommand = {
       const embed = await buildExtractedDataEmbed(record);
       await interaction.editReply({ embeds: [embed] });
     } catch (error) {
-      console.error("[process-screenshot] Failed to process the screenshot", error);
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : "Sorry, I couldn't process that screenshot. Please try again shortly.";
+      logError("[process-screenshot] Failed to process the screenshot", error);
+      const message = userErrorMessage(
+        error,
+        "Sorry, I couldn't process that screenshot. Please try again shortly.",
+      );
       await interaction.editReply({ content: `⚠️ ${message}` });
     }
   },

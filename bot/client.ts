@@ -167,6 +167,7 @@ async function createDiscordClient(): Promise<DiscordClient> {
   const { handleBotMention } = await import("@/bot/chat");
   const { handleScoreButton } = await import("@/bot/pvpScores");
   const { handleCoachHistoryButton } = await import("@/bot/coachHistory");
+  const { handleRecruitingButton, handleRecruitingSelectMenu } = await import("@/bot/recruitingButtons");
   const { withMemoryLock } = await import("@/bot/memory");
 
   const client = new Client({
@@ -245,6 +246,16 @@ async function createDiscordClient(): Promise<DiscordClient> {
         if (await handleDynastyStatusButton(interaction)) {
           return;
         }
+        if (await handleRecruitingButton(interaction)) {
+          return;
+        }
+        return;
+      }
+
+      if (interaction.isStringSelectMenu()) {
+        if (await handleRecruitingSelectMenu(interaction)) {
+          return;
+        }
         return;
       }
     } catch (error) {
@@ -297,6 +308,20 @@ export async function loginDiscordBot(token: string): Promise<DiscordClient | un
  * Cleanly disconnect the Discord client. Used by graceful-shutdown handlers.
  */
 export async function stopDiscordBot(): Promise<void> {
+  try {
+    const { stopScheduler } = await import("@/bot/scheduler");
+    stopScheduler();
+  } catch (error) {
+    logError("Error while stopping bot scheduler", error);
+  }
+
+  try {
+    const { stopOnedriveMonitor } = await import("@/bot/onedrive/monitor");
+    stopOnedriveMonitor();
+  } catch (error) {
+    logError("Error while stopping OneDrive monitor", error);
+  }
+
   const client = globalForBot.discordClient;
   if (!client) {
     return;

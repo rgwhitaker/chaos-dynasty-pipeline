@@ -2,6 +2,8 @@ import { SlashCommandBuilder } from "discord.js";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
 import { processVideoBoxScore } from "@/bot/boxScore";
+import { userErrorMessage } from "@/bot/errors";
+import { logError } from "@/bot/logger";
 import { buildBoxScoreEmbed } from "@/bot/ui/boxScoreMessage";
 
 /**
@@ -50,13 +52,11 @@ export const processVideoCommand: BotCommand = {
       const embed = await buildBoxScoreEmbed(record, frameCount);
       await interaction.editReply({ embeds: [embed] });
     } catch (error) {
-      console.error("[process-video] Failed to process the video", error);
-      // Surface the specific, user-friendly message when we threw one on
-      // purpose; fall back to a generic note for anything unexpected.
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : "Sorry, I couldn't process that video. Please try again shortly.";
+      logError("[process-video] Failed to process the video", error);
+      const message = userErrorMessage(
+        error,
+        "Sorry, I couldn't process that video. Please try again shortly.",
+      );
       await interaction.editReply({
         content: `⚠️ ${message}`,
       });

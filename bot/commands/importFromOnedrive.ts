@@ -2,6 +2,8 @@ import { SlashCommandBuilder } from "discord.js";
 import type { ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "@/bot/commands/types";
 import { getLeagueConfig, isOnedriveConfigured } from "@/bot/config";
+import { userErrorMessage } from "@/bot/errors";
+import { logError } from "@/bot/logger";
 import { importFromOnedrivePath } from "@/bot/onedrive/monitor";
 import { isCommissioner } from "@/bot/permissions";
 import { formatSyncResult } from "@/bot/commands/syncOnedrive";
@@ -50,11 +52,11 @@ export const importFromOnedriveCommand: BotCommand = {
       const result = await importFromOnedrivePath(path);
       await interaction.editReply({ content: formatSyncResult(result) });
     } catch (error) {
-      console.error("[import-from-onedrive] Failed to import from OneDrive", error);
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : "Sorry, I couldn't import from OneDrive right now. Please try again shortly.";
+      logError("[import-from-onedrive] Failed to import from OneDrive", error);
+      const message = userErrorMessage(
+        error,
+        "Sorry, I couldn't import from OneDrive right now. Please try again shortly.",
+      );
       await interaction.editReply({ content: `⚠️ ${message}` });
     }
   },
