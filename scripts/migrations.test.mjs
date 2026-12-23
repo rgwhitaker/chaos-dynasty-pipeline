@@ -14,7 +14,7 @@ const apiWeekDetection = readFileSync(new URL("../supabase/migrations/2026122200
 const apiWeekIndexAlignment = readFileSync(new URL("../supabase/migrations/20261222000004_api_week_index_alignment.sql", import.meta.url), "utf8");
 const apiReadinessAndAdvance = readFileSync(new URL("../supabase/migrations/20261222000005_api_readiness_and_advance.sql", import.meta.url), "utf8");
 const weekAnnouncementRetry = readFileSync(new URL("../supabase/migrations/20261222000006_week_announcement_retry.sql", import.meta.url), "utf8");
-const eloRankings = readFileSync(new URL("../supabase/migrations/20261222000007_elo_rankings.sql", import.meta.url), "utf8");
+const eloRankings = readFileSync(new URL("../supabase/migrations/20261222000009_elo_rankings.sql", import.meta.url), "utf8");
 
 test("migrations preserve existing data and align the calendar with API week indices", { skip: !binDir }, () => {
   const root = mkdtempSync(path.join(process.env.TEST_MIGRATION_TMPDIR || tmpdir(), "chaos-migration-"));
