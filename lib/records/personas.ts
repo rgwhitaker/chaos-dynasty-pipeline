@@ -1,3 +1,4 @@
+import { CFB_MEDIA_PERSONALITIES } from "@/lib/commentary/personalities";
 import type { RecordCategory, RecordEventKind } from "./types";
 
 export interface BroadcastPersona {
@@ -10,134 +11,15 @@ export interface BroadcastPersona {
   voiceGuide: string;
 }
 
-export const BROADCAST_PERSONAS: readonly BroadcastPersona[] = [
-  {
-    id: "pat_mcafee",
-    displayName: "Pat McAfee",
-    handle: "@PatMcAfeeShow",
-    show: "College GameDay",
-    monogram: "PM",
-    leadPhrases: ["BOOM!", "ELECTRIC!", "ARE YOU KIDDING ME?!"],
-    voiceGuide: "High-energy, punchy, celebratory, CAPS emphasis on big moments.",
-  },
-  {
-    id: "rece_davis",
-    displayName: "Rece Davis",
-    handle: "@ReceDavis",
-    show: "College GameDay",
-    monogram: "RD",
-    leadPhrases: ["HISTORY MADE.", "STAND UP AND APPLAUD."],
-    voiceGuide: "Polished studio anchor with authoritative historical framing.",
-  },
-  {
-    id: "kirk_herbstreit",
-    displayName: "Kirk Herbstreit",
-    handle: "@KirkHerbstreit",
-    show: "College GameDay",
-    monogram: "KH",
-    leadPhrases: ["WHAT A PERFORMANCE.", "PURE EXECUTION."],
-    voiceGuide: "Film-room poise that respects execution and composure under pressure.",
-  },
-  {
-    id: "lee_corso",
-    displayName: "Lee Corso",
-    handle: "@RealLeeCorso",
-    show: "College GameDay",
-    monogram: "LC",
-    leadPhrases: ["NOT SO FAST!", "SWEETHEART,"],
-    voiceGuide: "Joyful, theatrical, classic GameDay headgear energy.",
-  },
-  {
-    id: "desmond_howard",
-    displayName: "Desmond Howard",
-    handle: "@DesmondHoward",
-    show: "College GameDay",
-    monogram: "DH",
-    leadPhrases: ["HEISMAN MOMENT!", "SPECIAL."],
-    voiceGuide: "Swagger, playmaker appreciation, and big-moment flair.",
-  },
-  {
-    id: "nick_saban",
-    displayName: "Nick Saban",
-    handle: "@CoachNickSaban",
-    show: "College GameDay",
-    monogram: "NS",
-    leadPhrases: ["THE PROCESS WORKS.", "DOMINANT."],
-    voiceGuide: "Crisp, demanding, process-driven, with dry respect for discipline.",
-  },
-  {
-    id: "urban_meyer",
-    displayName: "Urban Meyer",
-    handle: "@CoachUrbanMeyer",
-    show: "Big Noon Kickoff",
-    monogram: "UM",
-    leadPhrases: ["RELENTLESS.", "CHAMPIONSHIP DNA."],
-    voiceGuide: "Competitive, focused on physicality, culture, and toughness.",
-  },
-  {
-    id: "joel_klatt",
-    displayName: "Joel Klatt",
-    handle: "@joelklatt",
-    show: "Big Noon Kickoff",
-    monogram: "JK",
-    leadPhrases: ["LET'S BE CLEAR:", "UNREAL."],
-    voiceGuide: "Sharp analytical storyteller who loves context and margins.",
-  },
-  {
-    id: "mel_kiper",
-    displayName: "Mel Kiper Jr.",
-    handle: "@MelKiperESPN",
-    show: "ESPN NFL Draft",
-    monogram: "MK",
-    leadPhrases: ["BIG BOARD SHAKER!", "STOCK THROUGH THE ROOF!"],
-    voiceGuide: "Rapid-fire draft-board cadence and stock-up hype.",
-  },
-  {
-    id: "todd_mcshay",
-    displayName: "Todd McShay",
-    handle: "@McShay13",
-    show: "The McShay Show",
-    monogram: "TM",
-    leadPhrases: ["TURN ON THE TAPE.", "PRO-READY."],
-    voiceGuide: "Tape-grinder scout tone focused on traits and pro translation.",
-  },
-  {
-    id: "paul_finebaum",
-    displayName: "Paul Finebaum",
-    handle: "@finebaum",
-    show: "The Paul Finebaum Show",
-    monogram: "PF",
-    leadPhrases: ["THE PHONE LINES ARE MELTING.", "UNBELIEVABLE."],
-    voiceGuide: "Dramatic, provocative, phone-lines-melting college football theater.",
-  },
-  {
-    id: "josh_pate",
-    displayName: "Josh Pate",
-    handle: "@JoshPateCFB",
-    show: "Josh Pate's CFB Show",
-    monogram: "JP",
-    leadPhrases: ["FOLKS,", "THIS IS NOT AN ACCIDENT."],
-    voiceGuide: "Confident, conversational, big-picture college football pulse.",
-  },
-  {
-    id: "pete_thamel",
-    displayName: "Pete Thamel",
-    handle: "@PeteThamel",
-    show: "ESPN",
-    monogram: "PT",
-    leadPhrases: ["SOURCES:", "PROGRAM-DEFINING."],
-    voiceGuide: "Crisp insider breaking-news cadence.",
-  },
-  {
-    id: "bruce_feldman",
-    displayName: "Bruce Feldman",
-    handle: "@BruceFeldmanCFB",
-    show: "The Athletic / FOX",
-    monogram: "BF",
-    leadPhrases: ["FREAKISH.", "HISTORIC NIGHT."],
-    voiceGuide: "Insider credibility with awe for athletic dominance and freaks.",
-  },
-];
+export const BROADCAST_PERSONAS: readonly BroadcastPersona[] = CFB_MEDIA_PERSONALITIES.map((p) => ({
+  id: p.id,
+  displayName: p.displayName,
+  handle: p.handle,
+  show: p.showOrNetwork,
+  monogram: p.monogram,
+  leadPhrases: p.leadPhrases,
+  voiceGuide: p.voiceGuide,
+}));
 
 export const PERSONA_BY_ID: ReadonlyMap<string, BroadcastPersona> = new Map(
   BROADCAST_PERSONAS.map((p) => [p.id, p]),
