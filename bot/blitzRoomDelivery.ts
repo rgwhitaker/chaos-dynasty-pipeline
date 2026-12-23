@@ -10,7 +10,7 @@ import {
   type MessageCreateOptions,
 } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
-import { getAnnounceChannelId } from "@/bot/config";
+import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
 import { logWarn } from "@/bot/logger";
 import {
   buildEpisodeEmbedDescription,
@@ -67,6 +67,16 @@ async function resolveOptionalLogoAttachment(publicDir?: string): Promise<Attach
   }
 }
 
+/**
+ * Resolve the Active Member role used to ping league coaches on episode posts.
+ * Reuses DISCORD_LEAGUE_ROLE_ID, the same role the week advance announcements
+ * ping in the lobby. Returns null when unset so the post goes out silently.
+ */
+export function getBlitzActiveMemberRoleId(): string | null {
+  const roleId = getLeagueConfig().leagueRoleId?.trim();
+  return roleId ? roleId : null;
+}
+
 export interface BuildEpisodePayloadOptions {
   episodeId: string;
   script: BlitzScript;
@@ -76,6 +86,8 @@ export interface BuildEpisodePayloadOptions {
   appUrl?: string | null;
   publicDir?: string;
   isTextFallback?: boolean;
+  /** Active Member role id override (mainly for tests). Defaults to the configured league role. */
+  activeMemberRoleId?: string | null;
 }
 
 export async function buildBlitzEpisodeMessagePayload(
@@ -90,7 +102,18 @@ export async function buildBlitzEpisodeMessagePayload(
       ? "  ·  Show Notes"
       : "";
 
-  const content = "🎙️ **" + options.script.title + "**" + runtimePart;
+  const activeMemberRoleId =
+    options.activeMemberRoleId !== undefined
+      ? options.activeMemberRoleId?.trim() || null
+      : getBlitzActiveMemberRoleId();
+  if (!activeMemberRoleId) {
+    logWarn("DISCORD_LEAGUE_ROLE_ID is not configured; posting Chaos Blitz Room episode silently without an Active Member mention.");
+  }
+  const headline = "🎙️ **" + options.script.title + "**" + runtimePart;
+  const content = activeMemberRoleId ? "<@&" + activeMemberRoleId + "> " + headline : headline;
+  const allowedMentions: NonNullable<MessageCreateOptions["allowedMentions"]> = activeMemberRoleId
+    ? { parse: [], roles: [activeMemberRoleId] }
+    : { parse: [] };
 
   const footerText = appUrl
     ? "Chaos Blitz Room  ·  Permanent archive: " + appUrl + "/blitz-room"
@@ -125,7 +148,7 @@ export async function buildBlitzEpisodeMessagePayload(
     embeds: [embed],
     files,
     components: [buildBlitzEpisodeButtons(options.episodeId, appUrl)],
-    allowedMentions: { parse: [] },
+    allowedMentions,
   };
 }
 
