@@ -11,6 +11,7 @@ import { approvedMemoryChannels, formatSharedMemories, loadSharedMemories, withM
 import { handlePvpLedgerRequest, summarizePvpScores } from "@/bot/pvpLedger";
 import { handleScoreMessage, loadAllPvpScores } from "@/bot/pvpScores";
 import { handleNewsletterRequest } from "@/bot/newsletterChat";
+import { handleRecordBookRequest } from "@/bot/recordBookChat";
 import { handleRecruitingRequest } from "@/bot/recruitingChat";
 import { handleRosterTalentRequest, sendRosterTalentVisual } from "@/bot/rosterTalentChat";
 import { getReadyStore } from "@/bot/store/readyStore";
@@ -173,6 +174,11 @@ export async function handleBotMention(message: Message): Promise<void> {
         if (channelIds.length) await rememberConversation(message, prompt, rosterReply.content);
         const { visual } = rosterReply;
         if (visual) followUps.push(() => sendRosterTalentVisual(message, visual));
+        return;
+      }
+      const recordBookReply = await handleRecordBookRequest(message, prompt, dynastySnapshot?.links ?? []);
+      if (recordBookReply) {
+        if (channelIds.length) await rememberConversation(message, prompt, recordBookReply.content);
         return;
       }
       const recruitingReply = await handleRecruitingRequest(message, prompt, dynastySnapshot?.links ?? []);

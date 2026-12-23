@@ -28,6 +28,7 @@ import { loadMatchupHeadToHead } from "@/bot/matchups";
 import { approvedMemoryChannels, loadSharedMemories } from "@/bot/memory";
 import { loadAllPvpScores } from "@/bot/pvpScores";
 import { getWeeklyRecruitingHighlights } from "@/bot/recruiting";
+import { formatRecordBookNewsletterSection, getWeeklyRecordBookWatch } from "@/bot/records";
 import { getRosterTalentReport, isDynastyNotSyncedError } from "@/bot/rosterTalent";
 import { getEloStore } from "@/bot/store/eloStore";
 import {
@@ -344,6 +345,15 @@ export async function loadNewsletterInputs(options: {
   const recruitingMarkdown = recruitingHighlights
     ? formatRecruitingNewsletterSection(recruitingHighlights)
     : undefined;
+  const recordBookWatch = await getWeeklyRecordBookWatch(leagueId, period.season, period.id, {
+    links: snapshot.links,
+  }).catch((error) => {
+    logError("Daily Drive failed to load Record Book Watch", error);
+    return undefined;
+  });
+  const recordBookMarkdown = recordBookWatch
+    ? formatRecordBookNewsletterSection(recordBookWatch)?.markdown
+    : undefined;
   const recruitingLeaderTeamKey = recruitingHighlights?.leader?.teamKey;
 
   // Approved memory channel check for PvP scores, coach history, and memories
@@ -441,6 +451,7 @@ export async function loadNewsletterInputs(options: {
     ...(elo ? { elo } : {}),
     ...(eloState?.games ? { eloGames: eloState.games } : {}),
     ...(recruitingMarkdown ? { recruitingMarkdown } : {}),
+    ...(recordBookMarkdown ? { recordBookMarkdown } : {}),
     ...(recruitingLeaderTeamKey !== undefined ? { recruitingLeaderTeamKey } : {}),
     ...(standings ? { standings } : {}),
     ...(talent ? { talent } : {}),
