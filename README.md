@@ -89,7 +89,7 @@ The core weekly coordination flow lives in `bot/`:
 - `bot/commands/` – slash commands built with `SlashCommandBuilder`:
   - `/status` – show a card-style image of the current Dynasty API members and their readiness, with refresh and page controls.
   - `/newspaper [week]` – manually (re)generate and post the Weekly Newspaper. Restricted to commissioners. Defaults to the most recently completed week; pass `week` to target the current or any specific week.
-  - `/register <user> <member>` – link a Discord user to a Dynasty API member. Restricted to commissioners; autocomplete searches the current API members.
+  - `/register <user> <member> [coach_name] [transfer_history]` – link a Discord user to a Dynasty API member and optionally record their in-game coach name. Restricted to commissioners; autocomplete searches the current API members.
   - `/edit-team <team> [name] [abbreviation]` – rename a team and/or change its abbreviation. Restricted to commissioners. The `team` option has autocomplete; provide at least one of `name`/`abbreviation`.
   - `/unlink <user>` – remove a user's Dynasty member link and any legacy local team link. Restricted to commissioners.
   - `/delete-team <team> [force]` – permanently delete a team. Restricted to commissioners. The `team` option has autocomplete. As a safety check, deletion is refused while a user is still linked unless `force:true` is passed.
@@ -126,6 +126,8 @@ The core weekly coordination flow lives in `bot/`:
 | `DISCORD_MESSAGE_LOGGING_ENABLED` | Set `true` to log chat from approved memory channels (requires the privileged **Message Content** intent enabled in the Developer Portal) | `false` |
 | `DISCORD_MEMORY_CHANNEL_IDS` | Comma-separated channel IDs approved to share conversation, legacy roast, logged-chat, reported-score, and coach-history context with each other | none |
 | `ANNOUNCE_CHANNEL_ID` | Channel for public API-detected week announcements | none; missing configuration counts as a delivery failure |
+| `ELO_K_FACTOR` | How far one game can move an Elo rating; must be positive | `24` |
+| `ELO_MOVEMENT_NOTES_ENABLED` | Post ranking movement in `ANNOUNCE_CHANNEL_ID` after each week of user games | `false` |
 
 When `NEXT_PUBLIC_SUPABASE_URL` **and** `SUPABASE_SERVICE_ROLE_KEY` are set,
 `getReadyStore()` uses the persistent `SupabaseReadyStore`. Otherwise it falls
@@ -338,6 +340,60 @@ With `DISCORD_MESSAGE_LOGGING_ENABLED=true`, the bot also stores live non-bot gu
 messages from approved memory channels in `discord_messages` for chat context
 (30-day rolling window, auto-pruned). There is **no historical backfill**.
 
+### Elo rankings
+
+Every registered coach has an Elo rating based on user-vs-user games. It belongs
+to the Discord member, carries over between seasons, and follows them between
+schools. Mention the bot in an approved memory channel to ask about power
+rankings, recent movement, or who is favored; it replies in the same channel.
+
+**Formula.** Everyone starts at 1500. After each game:
+
+```text
+expected = 1 / (1 + 10 ^ ((opponent rating - own rating) / 400))
+new rating = old rating + K * (result - expected)
+```
+
+`result` is 1 for a win, 0.5 for a tie, and 0 for a loss. With the default
+K-factor of 24, evenly rated coaches move 12 points; an upset moves more and an
+expected win moves less. Changing `ELO_K_FACTOR` recalculates every rating at the
+next sync after a restart.
+
+**Coach names.** `/register` can record a member's in-game coach name. Otherwise
+the bot assumes their account name, or a coach name seen in league history, until
+the member mentions it with one of these:
+
+```text
+@bot my coach name is Coach Smith
+@bot confirm my coach name
+```
+
+**Backfill and live updates.** The first Dynasty API poll after deployment reads
+every cached season plus all of `/history`. Championships where both teams had a
+user count as PvP games, and one that is also in the schedule is counted once.
+Later polls run every five minutes and read results again only when the API data
+or member links change. Ratings are rebuilt in chronological order each time, so
+corrections and late registrations are handled. An interrupted backfill resumes
+at the next poll, and rankings stay unavailable until it finishes.
+
+**Matching results to members.** Schedule games are matched by Dynasty member ID.
+History entries are matched by coach name, then account name; the API gives only
+the champion's coach name. Unmatched results are stored with a provisional
+rating and move to the member when they register. The bot logs a coaching change
+when a team's user changes or a champion's coach name differs from the confirmed
+one. Credited results stay with the Discord member, so when someone else takes
+over an account, `/unlink` the old member and `/register` the new one, who starts
+at 1500. Changing a coach name keeps earlier results. If the original link or
+name was simply wrong, have a commissioner run `/register` for the right member
+with `transfer_history:true` to move the past results. Include `coach_name` to
+also move history titles won under that name; if another member still holds the
+name, they must change theirs first.
+
+Matchup previews can call `getEloRankings()` and then
+`getEloMatchup(rankings, discordUserOne, discordUserTwo)` from `bot/elo.ts` for
+win probabilities. Data is stored in `elo_state`, `elo_coaches`, `elo_games`,
+`elo_ratings`, and `elo_rating_history`.
+
 ### Supabase setup
 
 1. Create a Supabase project and copy its URL, anon key, and **service role**
@@ -380,7 +436,8 @@ periods; and `20261222000004_api_week_index_alignment.sql` keeps the calendar
 aligned when API week labels map differently from a previously stored period.
 `20261222000005_api_readiness_and_advance.sql` adds ready declarations and
 early-advance notifications; `20261222000006_week_announcement_retry.sql`
-adds the durable week-announcement queue.
+adds the durable week-announcement queue; `20261222000007_elo_rankings.sql` adds
+coach mappings, rated games, and Elo ratings.
 The baseline intentionally refuses to run on a database with existing
 application objects so it cannot overwrite live functions or silently assume
 its schema matches.
@@ -490,8 +547,11 @@ Commissioners link Discord accounts to current Dynasty API members with
 (`DISCORD_COMMISSIONER_ROLE_ID`) or Manage Server permission can run it.
 
 ```text
-/register user:@Alex member:<choose from autocomplete>
+/register user:@Alex member:<choose from autocomplete> coach_name:Coach Smith
 ```
+
+- `coach_name` is optional; see [Elo rankings](#elo-rankings) for how members can
+  set or confirm it themselves.
 
 - Autocomplete searches the latest API member name, team name, and member ID.
 - A Discord user can be relinked to another API member. A Dynasty member already
@@ -720,3 +780,4 @@ selection where relevant.
 4. ✅ Screenshot ingestion + OneDrive monitoring pipeline
 5. ✅ AI dynasty newspaper generation and publishing (`/newspaper`)
 6. ✅ Video → Box Score extraction (`/process-video`, ffmpeg + Grok Vision)
+7. ✅ Elo rankings from user-vs-user results, available in bot chat

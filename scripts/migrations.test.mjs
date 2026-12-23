@@ -14,6 +14,7 @@ const apiWeekDetection = readFileSync(new URL("../supabase/migrations/2026122200
 const apiWeekIndexAlignment = readFileSync(new URL("../supabase/migrations/20261222000004_api_week_index_alignment.sql", import.meta.url), "utf8");
 const apiReadinessAndAdvance = readFileSync(new URL("../supabase/migrations/20261222000005_api_readiness_and_advance.sql", import.meta.url), "utf8");
 const weekAnnouncementRetry = readFileSync(new URL("../supabase/migrations/20261222000006_week_announcement_retry.sql", import.meta.url), "utf8");
+const eloRankings = readFileSync(new URL("../supabase/migrations/20261222000007_elo_rankings.sql", import.meta.url), "utf8");
 
 test("migrations preserve existing data and align the calendar with API week indices", { skip: !binDir }, () => {
   const root = mkdtempSync(path.join(process.env.TEST_MIGRATION_TMPDIR || tmpdir(), "chaos-migration-"));
@@ -255,6 +256,45 @@ test("migrations preserve existing data and align the calendar with API week ind
         end if;
         if has_function_privilege('anon', 'public.claim_dynasty_advance_notification(integer,text,text)', 'execute') then
           raise exception 'anonymous user can claim advance notifications';
+        end if;
+      end;
+      $test$;
+      select 'MIGRATION_TEST_PASSED';
+    `);
+    sql(`
+      ${eloRankings}
+      set role service_role;
+      do $test$
+      declare
+        state jsonb := '{"kFactor":24,"backfilledAt":"2026-12-22T00:00:00Z","syncedSeasons":[2027],"members":[]}';
+        coaches jsonb := '[{"discordUserId":"d1","memberUserId":1,"userName":"One","coachName":"Smith","confirmed":true,"active":true}]';
+        games jsonb := '[{"gameKey":"schedule:2027:1","source":"schedule","season":2027,"stage":0,"week":1,"weekLabel":"Week 1","sideOne":{"team":"A","teamKey":1},"sideTwo":{"team":"B","teamKey":2},"winner":1}]';
+        ratings jsonb := '[{"playerKey":"discord:d1","discordUserId":"d1","name":"Smith","rating":1512,"games":1,"wins":1,"losses":0,"ties":0}]';
+        history jsonb := '[{"sequence":1,"gameKey":"schedule:2027:1","season":2027,"stage":0,"week":1,"weekLabel":"Week 1","playerKey":"discord:d1","opponentKey":"member:2","result":"win","winProbability":0.5,"ratingBefore":1500,"ratingAfter":1512}]';
+        loaded jsonb;
+      begin
+        if public.load_elo_state(7) is not null or public.load_elo_rankings(null, 20) is not null then
+          raise exception 'empty Elo state was not null';
+        end if;
+        if not public.commit_elo_state(7, 0, state, coaches, games, ratings, history) then
+          raise exception 'first Elo commit was rejected';
+        end if;
+        if public.commit_elo_state(7, 0, state, '[]', '[]', '[]', '[]') then
+          raise exception 'stale Elo commit was accepted';
+        end if;
+        if not public.commit_elo_state(7, 1, state, coaches, games, ratings, history) then
+          raise exception 'second Elo commit was rejected';
+        end if;
+        loaded := public.load_elo_state(7);
+        if loaded->'coaches' <> coaches or loaded->'games' <> games then
+          raise exception 'Elo state did not round trip: %', loaded;
+        end if;
+        loaded := public.load_elo_rankings(null, 20);
+        if (loaded->>'leagueId')::integer <> 7 or loaded->'ratings' <> ratings or loaded->'history' <> history then
+          raise exception 'Elo rankings did not round trip: %', loaded;
+        end if;
+        if has_function_privilege('anon', 'public.commit_elo_state(integer,bigint,jsonb,jsonb,jsonb,jsonb,jsonb)', 'execute') then
+          raise exception 'anonymous user can change Elo ratings';
         end if;
       end;
       $test$;

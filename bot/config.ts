@@ -1,3 +1,4 @@
+import { DEFAULT_ELO_K_FACTOR } from "@/lib/elo";
 import type { LeagueConfig } from "@/lib/types";
 
 /**
@@ -88,6 +89,17 @@ export function getStatusChannelId(): string | undefined {
  */
 export function getAnnounceChannelId(): string | undefined {
   return process.env.ANNOUNCE_CHANNEL_ID?.trim() || undefined;
+}
+
+/** How far one result can move an Elo rating. Changing it recalculates every rating. */
+export function getEloKFactor(): number {
+  const parsed = Number(process.env.ELO_K_FACTOR?.trim() || DEFAULT_ELO_K_FACTOR);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_ELO_K_FACTOR;
+}
+
+/** Whether to post a short Elo note in the announcement channel after each week of user games. */
+export function areEloMovementNotesEnabled(): boolean {
+  return process.env.ELO_MOVEMENT_NOTES_ENABLED?.trim().toLowerCase() === "true";
 }
 
 /**
