@@ -73,15 +73,17 @@ function computeBackoffMs(attempt: number): number {
 async function grokFetch(
   url: string | URL,
   init: RequestInit,
-  options: { timeoutMs: number; label: string },
+  options: { timeoutMs: number; label: string; signal?: AbortSignal },
 ): Promise<Response> {
-  const { timeoutMs, label } = options;
+  const { timeoutMs, label, signal } = options;
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
     try {
+      const timeoutSignal = AbortSignal.timeout(timeoutMs);
+      const combinedSignal = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
       const response = await fetch(url, {
         ...init,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: combinedSignal,
       });
 
       if (response.ok) {
@@ -228,15 +230,30 @@ export function visionModel(): string {
   return process.env.XAI_MODEL_VISION ?? "grok-2-vision-latest";
 }
 
+export interface GenerateNarrativeOptions {
+  temperature?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
 async function requestGrok(
   model: string,
   messages: GrokMessage[],
   timeoutMs: number,
+  options?: { temperature?: number; signal?: AbortSignal },
 ) {
   const apiKey = process.env.XAI_API_KEY;
 
   if (!apiKey) {
     throw new Error("Missing XAI_API_KEY");
+  }
+
+  const payload: { model: string; messages: GrokMessage[]; temperature?: number } = {
+    model,
+    messages,
+  };
+  if (options?.temperature !== undefined) {
+    payload.temperature = options.temperature;
   }
 
   const response = await grokFetch(
@@ -247,11 +264,12 @@ async function requestGrok(
         Authorization: "Bearer " + apiKey,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ model, messages }),
+      body: JSON.stringify(payload),
     },
     {
       timeoutMs,
       label: "Grok API request",
+      signal: options?.signal,
     },
   );
 
@@ -272,7 +290,11 @@ async function requestGrok(
   return content;
 }
 
-export async function generateNarrative(prompt: string, systemPrompt?: string) {
+export async function generateNarrative(
+  prompt: string,
+  systemPrompt?: string,
+  options?: GenerateNarrativeOptions,
+) {
   const messages: GrokMessage[] = [];
 
   if (systemPrompt) {
@@ -282,11 +304,13 @@ export async function generateNarrative(prompt: string, systemPrompt?: string) {
   messages.push({ role: "user", content: prompt });
 
   const textModel = process.env.XAI_MODEL_TEXT ?? "grok-3-latest";
-  const timeoutMs = readTimeoutEnv(
-    "GROK_TEXT_TIMEOUT_MS",
-    DEFAULT_GROK_TEXT_TIMEOUT_MS,
-  );
-  return requestGrok(textModel, messages, timeoutMs);
+  const timeoutMs =
+    options?.timeoutMs ??
+    readTimeoutEnv("GROK_TEXT_TIMEOUT_MS", DEFAULT_GROK_TEXT_TIMEOUT_MS);
+  return requestGrok(textModel, messages, timeoutMs, {
+    temperature: options?.temperature,
+    signal: options?.signal,
+  });
 }
 
 export async function analyzeScreenshot(imageUrl: string, prompt: string) {
