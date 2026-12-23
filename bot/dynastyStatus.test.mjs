@@ -117,6 +117,8 @@ function loadDynastyMembersUi(posterCalls = [], options = {}) {
         `${response.league_id}:${response.period.season}:${response.period.id}`,
       getWeekIndexFromApiPeriod: () => options.weekNumber ?? 5,
     },
+    "@/bot/effectiveDeadline": loadModule("./effectiveDeadline.ts", {}),
+    "@/lib/weekSchedule": loadModule("../lib/weekSchedule.ts", {}),
     "@/bot/logger": {
       logError: (...args) => options.errors?.push(args),
       logWarn: (...args) => options.warnings?.push(args),

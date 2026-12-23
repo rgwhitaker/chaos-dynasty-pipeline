@@ -808,6 +808,7 @@ test("handleBotMention ignores DMs, bypasses Grok & 1800-char cap for intake, an
           webhookDeps: { webhookUrl: "", webhookSecret: "" },
         }),
     },
+    "@/bot/commissionerOverrideChat": { handleCommissionerOverrideMessage: async () => false },
     "@/bot/coachRegistration": { handleCoachNameMessage: async () => false },
     "@/bot/coachHistory": { handleCoachHistoryMessage: async () => false, loadCoachSeasons: async () => [] },
     "@/bot/memory": {
