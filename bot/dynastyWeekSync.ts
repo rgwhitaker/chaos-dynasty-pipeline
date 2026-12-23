@@ -13,12 +13,53 @@ export function getWeekIndexFromApiPeriod(
     .replace(yearPrefix, "")
     .trim()
     .replace(/\s+/g, " ");
-  // Fresh dynasties report preseason stages as "PRE", "PRE Wk N", or "Preseason".
+
+  // 1. Preseason: "PRE", "PRE Wk N", "Preseason", "Pre-Season", etc.
   if (/^pre(?:season|[-\s]?season)?(?:\s*(?:wk\.?|week)\s*\d+)?$/i.test(label)) {
     const preseasonIndex = findWeekIndexByName("Preseason");
     return preseasonIndex >= 0 ? preseasonIndex : undefined;
   }
 
+  // 2. Regular season with a prefix: "REG Wk N", "REG Week N", "Regular Season Wk N", etc.
+  const regularSeasonWeek = label.match(
+    /^(?:reg(?:ular)?(?:\s*season)?)\s*[-:]?\s*(?:wk\.?|week)\s*(\d+)$/i,
+  );
+  if (regularSeasonWeek) {
+    const apiWeekNumber = Number(regularSeasonWeek[1]);
+    // API period labels start at 1; the game's regular-season weeks start at 0.
+    const gameWeekNumber = Math.max(0, apiWeekNumber - 1);
+    const gameWeekIndex = findWeekIndexByName(`Week ${gameWeekNumber}`);
+    return gameWeekIndex >= 0 ? gameWeekIndex : undefined;
+  }
+
+  // 3. Conference championship variants.
+  if (
+    /^(?:(?:post|postseason|post-season)\s+)?(?:conference\s+champ(?:ionship)?s?|conf\.?\s+champ(?:ionship)?s?|ccg)$/i.test(
+      label,
+    )
+  ) {
+    const ccgIndex = findWeekIndexByName("Conference Championships");
+    return ccgIndex >= 0 ? ccgIndex : undefined;
+  }
+
+  // 4. National championship variants.
+  if (
+    /^(?:(?:post|postseason)\s+)?(?:national\s+champ(?:ionship)?|ncg|natty)$/i.test(label)
+  ) {
+    const ncgIndex = findWeekIndexByName("National Championship");
+    return ncgIndex >= 0 ? ncgIndex : undefined;
+  }
+
+  // 5. Named bowl weeks (Bowl Week 1-3).
+  const bowlWeek = label.match(
+    /^(?:(?:post|postseason)\s+)?bowls?\s*(?:wk\.?|week)?\s*([1-3])$/i,
+  );
+  if (bowlWeek) {
+    const bowlIndex = findWeekIndexByName(`Bowl Week ${bowlWeek[1]}`);
+    return bowlIndex >= 0 ? bowlIndex : undefined;
+  }
+
+  // 6. Numbered weeks: "Wk N" / "Week N".
   const numberedWeek = label.match(/^(?:wk\.?|week)\s*(\d+)$/i);
   if (numberedWeek) {
     const apiWeekNumber = Number(numberedWeek[1]);
@@ -28,6 +69,9 @@ export function getWeekIndexFromApiPeriod(
     return gameWeekIndex >= 0 ? gameWeekIndex : undefined;
   }
 
+  // 7. Exact schedule name. Bare "POST Wk N" / "Postseason Week N" labels are intentionally
+  // left unmatched because POST numbering is unverified (CCG vs bowl/playoff indexing) and
+  // guessing would corrupt the calendar, deadlines, and early-advance checks.
   const exactMatch = findWeekIndexByName(label);
   return exactMatch >= 0 ? exactMatch : undefined;
 }

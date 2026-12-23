@@ -2,6 +2,7 @@ import { DynastyClient } from "cfb27-dynasty";
 import type { MembersResponse } from "cfb27-dynasty";
 import type { ButtonInteraction } from "discord.js";
 import { getDynastyApiKey } from "@/bot/config";
+import { isDynastySyncAccount } from "@/bot/dynastyMembers";
 import { logError } from "@/bot/logger";
 import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
 import type { DynastyMemberLink } from "@/bot/store/dynastyMemberLinks";
@@ -98,7 +99,7 @@ export async function handleDynastyStatusButton(
       }
       const link = links.find((candidate) => candidate.discordUserId === interaction.user.id);
       const member = link && response.data.find((candidate) => candidate.user_id === link.memberUserId);
-      if (!member || member.user_name.trim().toLowerCase() === "pc-sync-01") {
+      if (!member || isDynastySyncAccount(member)) {
         await interaction.editReply("You must be registered to a current Dynasty member before declaring ready.");
         return true;
       }
@@ -110,6 +111,9 @@ export async function handleDynastyStatusButton(
         : "Your Discord ready declaration was removed.");
       const { updateStatusDashboard } = await import("@/bot/statusDashboard");
       await updateStatusDashboard(interaction.client, snapshot);
+      void import("@/bot/dynastyAdvanceNotifications")
+        .then((module) => module.checkAllReadyAfterDeclaration(interaction.client))
+        .catch((error) => logError("Failed to run post-declaration all-ready check", error));
     } catch (error) {
       logError("Failed to update Discord readiness declaration", error);
       await interaction.editReply("Could not update your readiness declaration. Please try again.");
