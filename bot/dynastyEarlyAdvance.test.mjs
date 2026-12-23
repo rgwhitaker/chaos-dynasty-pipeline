@@ -84,7 +84,18 @@ function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
       }).outputText;
       const mExports = {};
-      vm.runInNewContext(`(function(exports, require) {${mCompiled}\n})`, { console })(mExports, () => {
+      vm.runInNewContext(`(function(exports, require) {${mCompiled}\n})`, { console })(mExports, (n) => {
+        if (n === "@/lib/dynasty/coachName") {
+          const cnSource = readFileSync(new URL("../lib/dynasty/coachName.ts", import.meta.url), "utf8");
+          const cnCompiled = ts.transpileModule(cnSource, {
+            compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+          }).outputText;
+          const cnExports = {};
+          vm.runInNewContext(`(function(exports, require) {${cnCompiled}\n})`, { console })(cnExports, () => {
+            throw new Error("Unexpected dependency in coachName");
+          });
+          return cnExports;
+        }
         throw new Error("Unexpected dependency in dynastyMembers");
       });
       return mExports;

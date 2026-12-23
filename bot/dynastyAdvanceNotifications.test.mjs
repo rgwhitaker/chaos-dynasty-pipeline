@@ -55,7 +55,10 @@ function setup({
   channelAvailable = true,
   snapshotOverride,
 } = {}) {
-  const membersMod = loadTs("./dynastyMembers.ts");
+  const coachNameMod = loadTs("../lib/dynasty/coachName.ts");
+const membersMod = loadTs("./dynastyMembers.ts", {
+  "@/lib/dynasty/coachName": coachNameMod,
+});
   const readinessMod = loadTs("./dynastyReadiness.ts", {
     "@/bot/dynastyMembers": membersMod,
   });

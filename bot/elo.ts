@@ -21,6 +21,7 @@ import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
 import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
 import { getEloStore } from "@/bot/store/eloStore";
 import type { EloState } from "@/bot/store/eloStore";
+import { normalizeDisplayName } from "@/lib/dynasty/coachName";
 import { compareEloPeriods, ELO_START_RATING, eloWinProbability, replayEloGames } from "@/lib/elo";
 import type { EloCoach, EloHistoryEntry, EloPeriod, EloRating } from "@/lib/elo";
 
@@ -148,26 +149,61 @@ export async function getEloRankings(leagueId?: number): Promise<EloRankings | u
       (weekly.get(entry.playerKey) ?? 0) + entry.ratingAfter - entry.ratingBefore);
   }
 
+  let displayByDiscord = new Map<string, string>();
+  let displayByMember = new Map<number, string>();
+  try {
+    const links = await getDynastyMemberLinkStore().listForLeague(data.leagueId);
+    displayByDiscord = new Map(
+      links.flatMap((link) => {
+        const name = normalizeDisplayName(link.displayName);
+        return name ? [[link.discordUserId, name] as [string, string]] : [];
+      }),
+    );
+    displayByMember = new Map(
+      links.flatMap((link) => {
+        const name = normalizeDisplayName(link.displayName);
+        return name ? [[link.memberUserId, name] as [number, string]] : [];
+      }),
+    );
+  } catch (error) {
+    logError("Failed to load Dynasty member links for Elo rankings; falling back to stored coach names", error);
+  }
+
   const coaches = new Map(data.coaches.filter((coach) => coach.active)
     .map((coach) => [coach.discordUserId, coach]));
   const registered = data.ratings.flatMap((rating) => {
     const coach = rating.discordUserId ? coaches.get(rating.discordUserId) : undefined;
-    return coach ? [{
+    if (!coach) return [];
+    const preferredName =
+      displayByDiscord.get(coach.discordUserId) ??
+      displayByMember.get(coach.memberUserId) ??
+      coach.coachName;
+    return [{
       ...rating,
       discordUserId: coach.discordUserId,
-      name: coach.coachName,
-      coachName: coach.coachName,
+      name: preferredName,
+      coachName: preferredName,
       userName: coach.userName,
       memberUserId: coach.memberUserId,
       coachNameConfirmed: coach.confirmed,
       ratingChange: weekly.get(rating.playerKey) ?? 0,
-    }] : [];
+    }];
   }).sort(byRating);
   const previousOrder = registered
     .map((entry) => ({ ...entry, rating: entry.rating - entry.ratingChange }))
     .sort(byRating)
     .map((entry) => entry.discordUserId);
-  const names = new Map(data.ratings.map((rating) => [rating.playerKey, rating.name]));
+  const names = new Map(
+    data.ratings.map((rating) => {
+      const coach = rating.discordUserId ? coaches.get(rating.discordUserId) : undefined;
+      const preferredName = coach
+        ? (displayByDiscord.get(coach.discordUserId) ??
+           displayByMember.get(coach.memberUserId) ??
+           rating.name)
+        : rating.name;
+      return [rating.playerKey, preferredName];
+    }),
+  );
 
   return {
     leagueId: data.leagueId,

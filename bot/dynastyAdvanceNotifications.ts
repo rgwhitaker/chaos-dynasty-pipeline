@@ -199,7 +199,7 @@ async function maybeSendDeadlineReminder(
     .map((coach) =>
       coach.discordUserId
         ? `<@${coach.discordUserId}>`
-        : `${coach.teamName} (${coach.userName})`,
+        : `${coach.teamName} (${coach.displayName ?? coach.userName})`,
     )
     .join(", ");
   const linkedUnreadyUserIds = [
