@@ -30,6 +30,7 @@ export type NewsletterSectionId =
   | "standouts"
   | "elo"
   | "recruiting"
+  | "records"
   | "slate"
   | "storylines";
 
@@ -129,6 +130,7 @@ export interface NewsletterPacket {
   standouts?: NewsletterStandout[];
   elo?: NewsletterEloSection;
   recruiting?: { markdown: string; leaderTeamKey?: number };
+  records?: { markdown: string };
   slate?: { games: NewsletterSlateGame[]; marquee?: NewsletterSlateGame };
   storylines?: NewsletterStoryline[];
   omitted: Array<{ section: NewsletterSectionId; reason: string }>;
@@ -196,6 +198,7 @@ export interface NewsletterPacketInput {
   elo?: NewsletterEloRankingsInput;
   eloGames?: EloGame[];
   recruitingMarkdown?: string;
+  recordBookMarkdown?: string;
   recruitingLeaderTeamKey?: number;
   standings?: Standing[];
   talent?: RosterTalentReport;
@@ -965,6 +968,7 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
     ...(standoutsSection ? { standouts: standoutsSection } : {}),
     ...(eloSection ? { elo: eloSection } : {}),
     ...(recruitingSection ? { recruiting: recruitingSection } : {}),
+    ...(input.recordBookMarkdown?.trim() ? { records: { markdown: input.recordBookMarkdown.trim() } } : {}),
     ...(slateSection ? { slate: slateSection } : {}),
     ...(storylinesSection ? { storylines: storylinesSection } : {}),
     omitted,

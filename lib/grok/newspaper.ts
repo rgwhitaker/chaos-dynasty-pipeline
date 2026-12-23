@@ -51,6 +51,7 @@ const VALID_SECTION_IDS: readonly NewsletterSectionId[] = [
   "standouts",
   "elo",
   "recruiting",
+  "records",
   "slate",
   "storylines",
 ];
@@ -484,6 +485,7 @@ function presentSections(packet: NewsletterPacket): Set<NewsletterSectionId> {
   if (packet.standouts && packet.standouts.length > 0) present.add("standouts");
   if (packet.elo) present.add("elo");
   if (packet.recruiting) present.add("recruiting");
+  if (packet.records) present.add("records");
   if (packet.slate) present.add("slate");
   if (packet.storylines && packet.storylines.length > 0) present.add("storylines");
   return present;

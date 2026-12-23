@@ -149,6 +149,10 @@ function buildHarness(overrides = {}) {
       loadSharedMemories: async () => { memoryCalled = true; return []; },
     },
     "@/bot/pvpScores": { loadAllPvpScores: async () => { pvpCalled = true; return []; } },
+    "@/bot/records": {
+      getWeeklyRecordBookWatch: async () => ({ leagueId: 0, season: 0, periodId: 0, headlines: [], alsoFallen: [] }),
+      formatRecordBookNewsletterSection: () => null,
+    },
     "@/bot/recruiting": {
       getWeeklyRecruitingHighlights: async (opts) => {
         recruitingCalls.push(opts);

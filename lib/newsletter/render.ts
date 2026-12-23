@@ -271,6 +271,15 @@ export function renderNewsletterSections(
     rendered.recruiting = fitSectionLines(headerLines, recLines);
   }
 
+  if (packet.records) {
+    const headerLines = [
+      "**🏆 Record Book Watch**",
+      editorial.sections.records ? `*${editorial.sections.records}*` : "",
+    ];
+    const recordLines = packet.records.markdown.split("\n").filter((l) => l.trim().length > 0);
+    rendered.records = fitSectionLines(headerLines, recordLines);
+  }
+
   if (packet.slate) {
     const headerLines = [
       `**🗓️ Upcoming Slate (${packet.periodText})**`,
