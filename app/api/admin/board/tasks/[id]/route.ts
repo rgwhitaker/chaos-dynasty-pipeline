@@ -16,7 +16,7 @@ interface RouteContext {
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
-  const auth = requireBoardAuth(request, { allowBearer: true, mutating: true });
+  const auth = await requireBoardAuth(request, { allowBearer: true, mutating: true });
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
@@ -91,7 +91,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 }
 
 export async function DELETE(request: Request, context: RouteContext) {
-  const auth = requireBoardAuth(request, { allowBearer: false, mutating: true });
+  const auth = await requireBoardAuth(request, { allowBearer: false, mutating: true });
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;

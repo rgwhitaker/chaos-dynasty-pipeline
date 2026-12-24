@@ -11,7 +11,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const auth = requireBoardAuth(request, { allowBearer: true, mutating: false });
+  const auth = await requireBoardAuth(request, { allowBearer: true, mutating: false });
   if (!auth.ok) return auth.response;
 
   try {
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = requireBoardAuth(request, { allowBearer: true, mutating: true });
+  const auth = await requireBoardAuth(request, { allowBearer: true, mutating: true });
   if (!auth.ok) return auth.response;
 
   let rawBody: unknown;
