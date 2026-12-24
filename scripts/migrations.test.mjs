@@ -644,3 +644,28 @@ test("20261223000023_cfb_precalculated_analytics.sql creates 5 RLS service_role 
   assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
   assert.doesNotMatch(sqlText, /[\u2013\u2014\u2015]/);
 });
+
+test("20261223000024_member_depth_charts.sql creates both RLS tables, revokes anon/authenticated, grants service_role, mirrors schema.sql, and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261223000024_member_depth_charts.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(
+    new URL("../supabase/schema.sql", import.meta.url),
+    "utf8",
+  );
+
+  for (const tbl of ["dynasty_member_depth_charts", "dynasty_depth_chart_ai_runs"]) {
+    assert.match(sqlText, new RegExp("create table if not exists public\\." + tbl, "i"));
+    assert.match(sqlText, new RegExp("alter table public\\." + tbl + " enable row level security", "i"));
+    assert.match(schemaText, new RegExp("create table if not exists public\\." + tbl, "i"));
+  }
+  assert.match(sqlText, /revoke all on table[\s\S]*from anon, authenticated/i);
+  assert.match(sqlText, /grant select, insert, update, delete on public\.dynasty_member_depth_charts to service_role/i);
+  assert.match(sqlText, /grant select, insert, update, delete on public\.dynasty_depth_chart_ai_runs to service_role/i);
+  assert.match(sqlText, /grant usage, select on sequence public\.dynasty_member_depth_charts_id_seq to service_role/i);
+  assert.match(sqlText, /grant usage, select on sequence public\.dynasty_depth_chart_ai_runs_id_seq to service_role/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2013\u2014\u2015]/);
+});
