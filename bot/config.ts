@@ -348,3 +348,58 @@ export function getNewsletterMaxWaitPolls(): number {
   const parsed = Number.parseInt(process.env.NEWSPAPER_MAX_WAIT_POLLS?.trim() ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 6;
 }
+
+function parsePositiveIntEnv(name: string, fallback: number): number {
+  const parsed = Number.parseInt(process.env[name]?.trim() ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/** Whether the persisted Weekly Sync Completion Gate is enabled (default: true). */
+export function isSyncGateEnabled(): boolean {
+  return process.env.SYNC_GATE_ENABLED?.trim().toLowerCase() !== "false";
+}
+
+/** Whether organic 24 to 48 hour pacing and heavy Discord dump suppression are enabled (default: true). */
+export function isOrganicPacingEnabled(): boolean {
+  return process.env.ORGANIC_PACING_ENABLED?.trim().toLowerCase() !== "false";
+}
+
+/** Whether instant advance checks (Week Advanced button and mention trigger) are enabled (default: true). */
+export function isInstantAdvanceEnabled(): boolean {
+  return process.env.INSTANT_ADVANCE_ENABLED?.trim().toLowerCase() !== "false";
+}
+
+/** Cooldown in seconds after a no-change instant advance check (default: 60). */
+export function getInstantAdvanceCooldownSeconds(): number {
+  return parsePositiveIntEnv("INSTANT_ADVANCE_COOLDOWN_SECONDS", 60);
+}
+
+/** Whether to run a 10-minute 60-second burst watch after a no-change instant check (default: true). */
+export function isInstantAdvanceBurstWatchEnabled(): boolean {
+  return process.env.INSTANT_ADVANCE_BURST_WATCH_ENABLED?.trim().toLowerCase() !== "false";
+}
+
+/** Minutes before a waiting weekly sync gate falls back to degraded release (default: 20). */
+export function getSyncGateCeilingMinutes(): number {
+  return parsePositiveIntEnv("SYNC_GATE_CEILING_MINUTES", 20);
+}
+
+/** Base poll cadence in seconds while a sync gate is waiting (default: 15). */
+export function getSyncGateTickSeconds(): number {
+  return parsePositiveIntEnv("SYNC_GATE_TICK_SECONDS", 15);
+}
+
+/** Maximum hours to keep re-checking a degraded sync gate for late readiness (default: 6). */
+export function getSyncGateDegradedMaxHours(): number {
+  return parsePositiveIntEnv("SYNC_GATE_DEGRADED_MAX_HOURS", 6);
+}
+
+/** Hours after scheduled_for before an unposted drop is marked skipped_stale (default: 6). */
+export function getDropMaxLatenessHours(): number {
+  return parsePositiveIntEnv("DROP_MAX_LATENESS_HOURS", 6);
+}
+
+/** Whether marquee drops during preseason and offseason are enabled (default: false). */
+export function isMarqueeDropsEnabled(): boolean {
+  return process.env.MARQUEE_DROPS_ENABLED?.trim().toLowerCase() === "true";
+}
