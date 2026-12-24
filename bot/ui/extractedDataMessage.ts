@@ -80,14 +80,14 @@ export async function buildExtractedDataEmbed(
 
   const weekSuffix =
     typeof record.weekNumber === "number"
-      ? ` — ${getWeekName(record.weekNumber)}`
+      ? `: ${getWeekName(record.weekNumber)}`
       : "";
 
   const embed: EmbedBuilder = new EmbedBuilder()
     .setTitle(`${dataTypeLabel(record.dataType)} Extracted`)
     .setDescription(truncate(summarizeData(record), 4096))
     .setColor(IMPORT_COLOR)
-    .setAuthor({ name: `CHAOS Dynasty — Screenshot Import${weekSuffix}` })
+    .setAuthor({ name: `CHAOS Dynasty: Screenshot Import${weekSuffix}` })
     .setFooter({
       text: `Extracted by ${record.model}${
         record.sourceName ? ` • ${record.sourceName}` : ""

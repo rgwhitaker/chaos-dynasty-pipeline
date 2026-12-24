@@ -19,6 +19,7 @@ import { processBlitzEpisodes } from "@/bot/blitzRoom";
 import { processBlitzXposts } from "@/bot/blitzRoomXposts";
 import { processWeekAnnouncements } from "@/bot/weekAnnouncementDelivery";
 import { stopAllBurstWatches } from "@/bot/instantAdvance";
+import { processRequesterShipNotifications } from "@/bot/requesterShipNotifier";
 import { processScheduledDrops } from "@/bot/scheduledDrops";
 import { ensureSyncGateTickRunning, evaluateActiveGates, isPeriodGateWaiting, openOrSupersedeGateForTransition, stopSyncGateTick } from "@/bot/syncGate";
 import { MS_PER_MINUTE } from "@/bot/time";
@@ -256,8 +257,10 @@ export function startScheduler(client: Client): void {
 
   // Startup drain: only post pending announcements here. The podcast worker runs at the end of the API poll.
   void runWeekAnnouncements(client).catch((error) => logError("Week announcement processing failed", error));
+  void processRequesterShipNotifications(client).catch((error) => logError("Requester ship notification failed", error));
   const announcementTimer = setInterval(() => {
     void runWeekAnnouncements(client).catch((error) => logError("Week announcement processing failed", error));
+    void processRequesterShipNotifications(client).catch((error) => logError("Requester ship notification failed", error));
     if (isOrganicPacingEnabled()) {
       void processScheduledDrops(client).catch((error) => logError("Scheduled drop dispatch failed", error));
     }

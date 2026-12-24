@@ -15,7 +15,7 @@ function truncate(text: string, limit: number): string {
 /** Render a team's headline line: name and final score (when known). */
 function formatTeamLine(team: BoxScoreTeam, label: string): string {
   const score = typeof team.score === "number" ? `**${team.score}**` : "_?_";
-  return `${label}: ${team.name} — ${score}`;
+  return `${label}: ${team.name}, ${score}`;
 }
 
 /** Render quarter-by-quarter scores for both teams as a compact table. */
@@ -63,7 +63,7 @@ export async function buildBoxScoreEmbed(
   const { boxScore } = record;
 
   const weekSuffix =
-    typeof record.weekNumber === "number" ? ` — Week ${record.weekNumber}` : "";
+    typeof record.weekNumber === "number" ? `: Week ${record.weekNumber}` : "";
 
   const embed: EmbedBuilder = new EmbedBuilder()
     .setTitle("🏈 Box Score Extracted")
@@ -71,7 +71,7 @@ export async function buildBoxScoreEmbed(
       `${formatTeamLine(boxScore.away, "Away")}\n${formatTeamLine(boxScore.home, "Home")}`,
     )
     .setColor(BOX_SCORE_COLOR)
-    .setAuthor({ name: `CHAOS Dynasty — Video Import${weekSuffix}` })
+    .setAuthor({ name: `CHAOS Dynasty: Video Import${weekSuffix}` })
     .setFooter({
       text: `Extracted by ${record.model} from ${frameCount} frame(s)`,
     })
