@@ -205,3 +205,81 @@ test("SCHEDULED_DROP_COLUMNS only selects real columns defined in migration 2026
     assert.match(sql, new RegExp("\\b" + col + "\\b"), `Missing column ${col} in 000020 migration`);
   }
 });
+
+test("blitz_episode planned at gate release is due immediately at 2 AM ET while X-post drops stay paced into waking hours", () => {
+  const twoAmEt = new Date("2026-12-24T07:00:00Z"); // 2:00 AM EST
+  const plan = buildPlannedDrops({
+    dynastyId: "default",
+    periodKey: "5659488:2026:4340",
+    gateId: "g1",
+    seasonYear: 2026,
+    weekIndex: 2,
+    phase: "regular",
+    openedAt: twoAmEt,
+    now: twoAmEt,
+    deadline: null,
+    recordBookPostedCount: 0,
+    blitzXpostsPostedCount: 0,
+    pendingRecordBookCount: 1,
+    pendingBlitzXpostCount: 1,
+  });
+  const blitz = plan.find((d) => d.kind === "blitz_episode");
+  assert.ok(blitz);
+  assert.equal(blitz.status, "scheduled");
+  assert.equal(Date.parse(blitz.scheduledFor), twoAmEt.getTime());
+  const xposts = plan.filter((d) => d.kind !== "blitz_episode");
+  assert.equal(xposts.length, 2);
+  for (const x of xposts) {
+    assert.equal(x.status, "scheduled");
+    const ms = Date.parse(x.scheduledFor);
+    assert.ok(ms >= twoAmEt.getTime() + 3 * 3600_000);
+    const etHour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", hourCycle: "h23" }).format(new Date(ms)));
+    assert.ok(etHour >= 9 && etHour <= 22, "X-post stays in ET waking hours");
+  }
+});
+
+test("blitz_episode scheduled overnight is dispatched without any waking-hours block", async () => {
+  const twoAmEt = new Date("2026-12-24T07:00:00Z");
+  const store = new InMemoryScheduledDropStore(() => twoAmEt);
+  await store.insertPlannedDrops([
+    {
+      dynastyId: "default",
+      periodKey: "5659488:2026:4340",
+      gateId: null,
+      seasonYear: 2026,
+      weekIndex: 2,
+      phase: "regular",
+      kind: "blitz_episode",
+      slot: 0,
+      sourceRef: null,
+      scheduledFor: twoAmEt.toISOString(),
+      status: "scheduled",
+    },
+    {
+      dynastyId: "default",
+      periodKey: "5659488:2026:4340",
+      gateId: null,
+      seasonYear: 2026,
+      weekIndex: 2,
+      phase: "regular",
+      kind: "blitz_xpost",
+      slot: 0,
+      sourceRef: null,
+      scheduledFor: "2026-12-24T15:00:00Z",
+      status: "scheduled",
+    },
+  ]);
+  let enqueueCalls = 0;
+  const res = await processScheduledDrops({}, {
+    dropStore: store,
+    getCurrentPeriodKey: async () => "5659488:2026:4340",
+    enqueueEpisode: async () => { enqueueCalls += 1; return true; },
+    runBlitzWorker: async () => {},
+    now: () => twoAmEt,
+  });
+  assert.equal(res.dispatched, 1);
+  assert.equal(enqueueCalls, 1);
+  const drops = await store.listDropsForPeriod("default", "5659488:2026:4340");
+  assert.equal(drops.find((d) => d.kind === "blitz_episode").status, "posted");
+  assert.equal(drops.find((d) => d.kind === "blitz_xpost").status, "scheduled");
+});

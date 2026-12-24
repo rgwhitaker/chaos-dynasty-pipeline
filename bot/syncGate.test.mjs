@@ -308,3 +308,40 @@ test("degraded release does not call analytics recompute", async () => {
 
   assert.equal(analyticsCalls, 0);
 });
+
+test("full gate release plans the blitz_episode for now and dispatches due drops as its final step", async () => {
+  const now = new Date("2026-12-24T07:00:00Z"); // 2:00 AM EST
+  const gateStore = new InMemorySyncGateStore(() => now);
+  const dropStore = new InMemoryScheduledDropStore(() => now);
+  const gate = await gateStore.upsertGate({
+    dynastyId: "default",
+    periodKey: "5659488:2026:4340",
+    transitionId: 3,
+    seasonYear: 2026,
+    weekIndex: 2,
+    phase: "regular",
+    apiPeriodId: 4340,
+    periodFirstSeenAt: "2026-12-24T06:55:00Z",
+    detectedBy: "poll",
+    deadlineAt: null,
+  });
+  const openGate = await gateStore.updateGate(gate.id, { state: "open", openedAt: now.toISOString() });
+  const order = [];
+  await executeGateRelease({}, openGate, {
+    gateStore,
+    dropStore,
+    now: () => now,
+    postLobbyAnnouncements: async () => { order.push("lobby"); },
+    refreshStatusDashboard: async () => { order.push("status"); },
+    runSilentComputations: async () => { order.push("silent"); },
+    getEffectiveDeadline: async () => null,
+    getSharedCapCounts: async () => ({ recordBookPosted: 0, blitzPosted: 0, pendingRecordBook: 1 }),
+    dispatchDueDrops: async () => {
+      const drops = await dropStore.listDropsForPeriod("default", "5659488:2026:4340");
+      const blitz = drops.find((d) => d.kind === "blitz_episode");
+      order.push("dispatch:" + (blitz ? Date.parse(blitz.scheduledFor) === now.getTime() : "missing"));
+    },
+  });
+  assert.equal(order[order.length - 1], "dispatch:true");
+  assert.ok(order.indexOf("silent") < order.length - 1);
+});
