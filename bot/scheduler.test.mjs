@@ -16,7 +16,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
   let fetchCount = 0;
   const snapshot = { response: {} };
   const deps = {
-    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: (...args) => calls.push(["error", ...args]) },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async (_client, value) => calls.push(["dashboard", value]) },
@@ -25,7 +25,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
       return fetchCount === 1 ? firstSnapshot : Promise.resolve(snapshot);
     } },
     "@/bot/seasonContext": { syncSeasonContextFromSnapshot: async () => {} },
-    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async (_client, value) => calls.push(["sync", value]) },
+    "@/bot/dynastyWeekSync": { getApiPeriodKey: () => "1:2026:1", syncDynastyWeekFromSnapshot: async (_client, value) => calls.push(["sync", value]) },
     "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async (_client, value) => calls.push(["advance", value]) },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async (_client, value) => calls.push(["rosters", value]) },
@@ -38,6 +38,9 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
       calls.push(["elo", value]);
       throw new Error("Elo unavailable");
     } },
+    "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
+    "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
+    "@/bot/syncGate": { ensureSyncGateTickRunning: () => {}, evaluateActiveGates: async () => ({ evaluated: 0, waitingRemaining: 0 }), isPeriodGateWaiting: async () => false, openOrSupersedeGateForTransition: async () => ({}), stopSyncGateTick: () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
   };
@@ -80,7 +83,7 @@ test("announcement retries run independently of failed API polls and do not over
   let deliveryCalls = 0;
   const blocked = new Promise((resolve) => { release = resolve; });
   const deps = {
-    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: () => {} },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
@@ -96,6 +99,9 @@ test("announcement retries run independently of failed API polls and do not over
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": {},
     "@/bot/elo": {},
+    "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
+    "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
+    "@/bot/syncGate": { ensureSyncGateTickRunning: () => {}, evaluateActiveGates: async () => ({ evaluated: 0, waitingRemaining: 0 }), isPeriodGateWaiting: async () => false, openOrSupersedeGateForTransition: async () => ({}), stopSyncGateTick: () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {
       deliveryCalls++;
       if (deliveryCalls === 1) await blocked;
@@ -135,13 +141,13 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
   const blockedPreview = new Promise((resolve) => { releasePreview = resolve; });
   const snapshot = { response: {} };
   const deps = {
-    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => true },
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => true, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: (...args) => calls.push(["error", ...args]) },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => calls.push(["dashboard"]) },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => snapshot },
     "@/bot/seasonContext": { syncSeasonContextFromSnapshot: async () => {} },
-    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
+    "@/bot/dynastyWeekSync": { getApiPeriodKey: () => "1:2026:1", syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
     "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => calls.push(["advance"]) },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => calls.push(["rosters"]) },
@@ -152,6 +158,9 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": { processScheduledNewsletter: async () => calls.push(["newsletter"]) },
     "@/bot/elo": { syncEloRankings: async () => {} },
+    "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
+    "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
+    "@/bot/syncGate": { ensureSyncGateTickRunning: () => {}, evaluateActiveGates: async () => ({ evaluated: 0, waitingRemaining: 0 }), isPeriodGateWaiting: async () => false, openOrSupersedeGateForTransition: async () => ({}), stopSyncGateTick: () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/matchups": { generateAndPostMatchups: async () => {
       calls.push(["matchups"]);
@@ -193,13 +202,13 @@ test("recruiting news hook is awaited inside the poll so later phases and the po
   const blockedRecruiting = new Promise((resolve) => { releaseRecruiting = resolve; });
   let pollCount = 0;
   const deps = {
-    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: () => {} },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { pollCount++; return { response: {} }; } },
     "@/bot/seasonContext": { syncSeasonContextFromSnapshot: async () => {} },
-    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => {} },
+    "@/bot/dynastyWeekSync": { getApiPeriodKey: () => "1:2026:1", syncDynastyWeekFromSnapshot: async () => {} },
     "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
@@ -209,6 +218,9 @@ test("recruiting news hook is awaited inside the poll so later phases and the po
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
+    "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
+    "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
+    "@/bot/syncGate": { ensureSyncGateTickRunning: () => {}, evaluateActiveGates: async () => ({ evaluated: 0, waitingRemaining: 0 }), isPeriodGateWaiting: async () => false, openOrSupersedeGateForTransition: async () => ({}), stopSyncGateTick: () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
   };
@@ -253,13 +265,13 @@ test("newsletter hook is awaited before the podcast, is overlap-guarded, and log
   const firstBlocked = new Promise((resolve) => { releaseFirst = resolve; });
   let pollCount = 0;
   const deps = {
-    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: (...args) => errors.push(args) },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { pollCount++; return { response: {} }; } },
     "@/bot/seasonContext": { syncSeasonContextFromSnapshot: async () => {} },
-    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => {} },
+    "@/bot/dynastyWeekSync": { getApiPeriodKey: () => "1:2026:1", syncDynastyWeekFromSnapshot: async () => {} },
     "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
@@ -277,6 +289,9 @@ test("newsletter hook is awaited before the podcast, is overlap-guarded, and log
       },
     },
     "@/bot/elo": { syncEloRankings: async () => {} },
+    "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
+    "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
+    "@/bot/syncGate": { ensureSyncGateTickRunning: () => {}, evaluateActiveGates: async () => ({ evaluated: 0, waitingRemaining: 0 }), isPeriodGateWaiting: async () => false, openOrSupersedeGateForTransition: async () => ({}), stopSyncGateTick: () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
   };
@@ -325,13 +340,13 @@ test("poll calls processDynastyAdvanceNotifications and logs errors without stop
   const calls = [];
   const snapshot = { response: {} };
   const deps = {
-    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: (...args) => calls.push(["error", ...args]) },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async (_c, value) => calls.push(["dashboard", value]) },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => snapshot },
     "@/bot/seasonContext": { syncSeasonContextFromSnapshot: async () => {} },
-    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
+    "@/bot/dynastyWeekSync": { getApiPeriodKey: () => "1:2026:1", syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => calls.push(["early-advance"]) },
     "@/bot/dynastyAdvanceNotifications": {
       processDynastyAdvanceNotifications: async (_c, value) => {
@@ -346,6 +361,9 @@ test("poll calls processDynastyAdvanceNotifications and logs errors without stop
     "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
+    "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
+    "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
+    "@/bot/syncGate": { ensureSyncGateTickRunning: () => {}, evaluateActiveGates: async () => ({ evaluated: 0, waitingRemaining: 0 }), isPeriodGateWaiting: async () => false, openOrSupersedeGateForTransition: async () => ({}), stopSyncGateTick: () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
   };
@@ -379,13 +397,13 @@ test("advance poll runs silent syncs, then advance card and persistent card, the
   const snapshot = { response: {} };
   const tick = () => new Promise((resolve) => setImmediate(resolve));
   const deps = {
-    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => true },
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => true, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: (...args) => calls.push(["error", String(args[0])]) },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => calls.push(["dashboard"]) },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => snapshot },
     "@/bot/seasonContext": { syncSeasonContextFromSnapshot: async () => {} },
-    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
+    "@/bot/dynastyWeekSync": { getApiPeriodKey: () => "1:2026:1", syncDynastyWeekFromSnapshot: async () => calls.push(["sync"]) },
     "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => calls.push(["notifications"]) },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => calls.push(["early-advance"]) },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => { calls.push(["rosters"]); throw new Error("roster boom"); } },
@@ -395,6 +413,9 @@ test("advance poll runs silent syncs, then advance card and persistent card, the
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => calls.push(["xposts"]) },
     "@/bot/newsletter": { processScheduledNewsletter: async () => calls.push(["newsletter"]) },
     "@/bot/elo": { syncEloRankings: async () => calls.push(["elo"]) },
+    "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
+    "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
+    "@/bot/syncGate": { ensureSyncGateTickRunning: () => {}, evaluateActiveGates: async () => ({ evaluated: 0, waitingRemaining: 0 }), isPeriodGateWaiting: async () => false, openOrSupersedeGateForTransition: async () => ({}), stopSyncGateTick: () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => calls.push(["announce"]) },
     "@/bot/matchups": { generateAndPostMatchups: async () => { calls.push(["matchups"]); return { posted: 0 }; } },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
@@ -437,13 +458,13 @@ test("5 second announcement retries never run the podcast worker while Dynasty A
   let releasePoll;
   const blockedPoll = new Promise((resolve) => { releasePoll = resolve; });
   const deps = {
-    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false },
+    "@/bot/config": { getDynastyApiKey: () => "configured", areMatchupPreviewsEnabled: () => false, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: () => {} },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => { await blockedPoll; return { response: {} }; } },
     "@/bot/seasonContext": { syncSeasonContextFromSnapshot: async () => {} },
-    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => {} },
+    "@/bot/dynastyWeekSync": { getApiPeriodKey: () => "1:2026:1", syncDynastyWeekFromSnapshot: async () => {} },
     "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
@@ -453,6 +474,9 @@ test("5 second announcement retries never run the podcast worker while Dynasty A
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
+    "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
+    "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
+    "@/bot/syncGate": { ensureSyncGateTickRunning: () => {}, evaluateActiveGates: async () => ({ evaluated: 0, waitingRemaining: 0 }), isPeriodGateWaiting: async () => false, openOrSupersedeGateForTransition: async () => ({}), stopSyncGateTick: () => {} },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
   };
