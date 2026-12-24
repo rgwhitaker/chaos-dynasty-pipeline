@@ -103,13 +103,14 @@ export async function loadHistoryData(input: LoadHistoryDataInput = {}): Promise
       : Promise.resolve([] as SeasonSummary[]),
   ]);
 
-  const leagueId = seasonCtx?.leagueId ?? snapshot?.response.league_id ?? league?.league_id ?? 5659488;
+  const leagueId = seasonCtx?.leagueId ?? snapshot?.response.league_id ?? league?.league_id ?? 0;
   const seasonYear =
     seasonCtx?.seasonYear ??
     snapshot?.response.period.season ??
     league?.calendar_year ??
     league?.seasons?.[0] ??
-    new Date().getFullYear();
+    seasonsRaw[0]?.seasonYear ??
+    0;
   const rawWeekLabel = seasonCtx?.weekLabel ?? snapshot?.periodDisplayName ?? league?.season_text ?? "Preseason Setup";
   const weekLabel = formatInGameWeekLabel(rawWeekLabel);
   const standings: Standing[] = standingsResp?.data ?? [];

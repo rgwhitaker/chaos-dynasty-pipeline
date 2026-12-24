@@ -245,7 +245,7 @@ async function loadCoreLeagueBundle(): Promise<CoreLeagueBundle> {
     supaReady && isSeasonContextReadsEnabled()
       ? await safe(() => getSeasonContextService().getActiveSeasonContext(getLeagueConfig().dynastyId), undefined)
       : undefined;
-  const leagueId = seasonCtx?.leagueId ?? snapshot?.response.league_id ?? league?.league_id ?? 5659488;
+  const leagueId = seasonCtx?.leagueId ?? snapshot?.response.league_id ?? league?.league_id ?? 0;
   const seasonYear =
     seasonCtx?.seasonYear ??
     snapshot?.response.period.season ??

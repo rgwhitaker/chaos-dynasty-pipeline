@@ -193,7 +193,7 @@ export async function loadSportsbookData(
   rawSeason: RawParam,
   deps: SportsbookDeps,
 ): Promise<SportsbookPageData> {
-  if (!deps.hasCredentials()) return unavailable(new Date().getFullYear(), "");
+  if (!deps.hasCredentials()) return unavailable(0, "");
   const dynastyId = deps.dynastyId();
 
   let identityRaw: Awaited<ReturnType<SportsbookDeps["loadIdentity"]>> | null = null;
@@ -208,7 +208,7 @@ export async function loadSportsbookData(
     deps.getActivePeriod(dynastyId).catch(() => null),
   ]);
 
-  const activeSeasonYear = activeCtx?.seasonYear ?? identityRaw?.seasonYear ?? seasons[0]?.seasonYear ?? new Date().getFullYear();
+  const activeSeasonYear = activeCtx?.seasonYear ?? identityRaw?.seasonYear ?? seasons[0]?.seasonYear ?? 0;
   const scope = resolveSportsbookScope(rawSeason, seasons, activeSeasonYear);
   const seasonYear = scope.seasonYear;
 
