@@ -164,7 +164,7 @@ function extractBoxScoreNotes(boxScore: Record<string, unknown> | null | undefin
   return notes;
 }
 
-function collectAllowedNumbers(packet: Omit<BlitzEpisodePacket, "allowedNumbers" | "allowedNames">): string[] {
+export function collectAllowedNumbers(packet: Omit<BlitzEpisodePacket, "allowedNumbers" | "allowedNames">): string[] {
   const nums = new Set<string>([
     String(packet.seasonYear),
     String(packet.weekIndex),
@@ -233,6 +233,9 @@ function collectAllowedNumbers(packet: Omit<BlitzEpisodePacket, "allowedNumbers"
     addNum(packet.vinny.cpuSpotlight.ovrGap);
     addNum(packet.vinny.cpuSpotlight.line.spreadHome);
     addNum(packet.vinny.cpuSpotlight.line.overUnder);
+    addNum(packet.vinny.cpuSpotlight.line.edgePoints);
+    extractFromString(packet.vinny.cpuSpotlight.line.moneylineHome);
+    extractFromString(packet.vinny.cpuSpotlight.line.moneylineAway);
   }
   if (packet.vinny.futures) {
     for (const f of packet.vinny.futures) {
@@ -264,6 +267,7 @@ function collectAllowedNumbers(packet: Omit<BlitzEpisodePacket, "allowedNumbers"
         addNum(comp.offense.value);
         addNum(comp.defense.value);
         addNum(comp.edge);
+        extractFromString(comp.spokenFact);
         for (const v of comp.speedVerdicts) {
           addNum(v.attackerSpeed);
           addNum(v.gap);
@@ -285,6 +289,13 @@ function collectAllowedNumbers(packet: Omit<BlitzEpisodePacket, "allowedNumbers"
         addNum(line.teamTotals.homeTeamTotal);
         addNum(line.teamTotals.awayTeamTotal);
       }
+    }
+    for (const line of [...(b.lookaheadLines ?? []), ...(b.weeklyLines ?? [])]) {
+      addNum(line.spreadHome);
+      addNum(line.overUnder);
+      addNum(line.edgePoints);
+      extractFromString(line.moneylineHome);
+      extractFromString(line.moneylineAway);
     }
     for (const f of b.nationalTitleFutures) extractFromString(f.oddsLabel);
     for (const grp of b.conferenceTitleFutures) {

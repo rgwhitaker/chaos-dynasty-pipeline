@@ -149,6 +149,13 @@ function collectPacketPlayerNames(packet: BlitzEpisodePacket): Set<string> {
       }
       for (const p of t.unavailable) out.add(p.name);
     }
+    for (const m of packet.scouting.matchups) {
+      for (const c of m.comparisons) {
+        for (const side of [c.offense, c.defense]) {
+          for (const p of side.players ?? []) out.add(p.name);
+        }
+      }
+    }
   }
   for (const s of packet.players?.spotlights ?? []) {
     if (s.qb) out.add(s.qb.name);
@@ -631,7 +638,9 @@ export function runDeterministicQualityGate(
         }
       }
       const mentionsAnyPlayer = Array.from(playerNames).some((name) => nameMatchesText(turn.text, name));
-      if (!mentionsAnyPlayer || teamsReferenced.size < 2) {
+      /* Team or unit averages from scouting (for example "Georgia wide receivers average 92.7 speed against Texas corners at 92.0") are two sided even without player names. */
+      const mentionsUnitsOnBothSides = POSITIONAL_UNIT_RE.test(turn.text) && teamsReferenced.size >= 2;
+      if ((!mentionsAnyPlayer && !mentionsUnitsOnBothSides) || teamsReferenced.size < 2) {
         failures.push({
           code: "orphan_dev_stat",
           stage: "stage_a",

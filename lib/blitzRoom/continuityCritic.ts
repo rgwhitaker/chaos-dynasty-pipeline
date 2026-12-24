@@ -29,6 +29,38 @@ export function devLookupOptionalForPacket(packet: BlitzEpisodePacket): boolean 
   return !hasGames && !hasUsage;
 }
 
+/**
+ * Known player names from packet.players plus the scouting rosters and matchup comparisons.
+ * Kept local so test loaders that stub ./qualityGate can still load the critic.
+ */
+export function collectCriticKnownPlayerNames(packet: BlitzEpisodePacket): string[] {
+  const out = new Set<string>();
+  if (packet.scouting) {
+    for (const t of packet.scouting.teams) {
+      for (const u of Object.values(t.units)) {
+        if (!u) continue;
+        for (const p of u.players) out.add(p.name);
+      }
+      for (const p of t.unavailable ?? []) out.add(p.name);
+    }
+    for (const m of packet.scouting.matchups) {
+      for (const c of m.comparisons) {
+        for (const side of [c.offense, c.defense]) {
+          for (const p of side.players ?? []) out.add(p.name);
+        }
+      }
+    }
+  }
+  for (const s of packet.players?.spotlights ?? []) {
+    for (const p of [s.qb, s.playmaker, s.defender, s.speedOutlier]) {
+      if (p) out.add(p.name);
+    }
+  }
+  for (const u of packet.players?.usageLeaders ?? []) out.add(u.name);
+  for (const a of packet.players?.lowUsageAnomalies ?? []) out.add(a.name);
+  return Array.from(out).sort();
+}
+
 export function buildContinuityCriticPrompt(
   script: BlitzScript,
   packet: BlitzEpisodePacket,
@@ -53,7 +85,7 @@ export function buildContinuityCriticPrompt(
     ...(devLookupOptionalForPacket(packet) ? ["Dev lookups: Dev should only be asked for deeper, non obvious stats from the league packet that settle a specific claim or disagreement between Moe and Ice, " + (packet.mode === "preseason_pilot" || packet.mode === "preseason" ? "such as passing defense, offense versus defense rating splits, prestige or roster strength gaps, AP ranking gaps, or recruiting disparity" : "such as passing defense, roster talent gap, Elo versus AP disconnect, recruiting or unit rating disparity, or efficiency split") + ". The best version has one cohost making a claim, the other pushing back and asking Dev, Dev dropping the specific stat, and one host getting roasted or vindicated. When a formal Dev lookup happens it should follow the 4 beat arc: one host makes a specific debatable claim without reciting the stat, the other pushes back and asks Dev, Dev drops the specific non obvious stat, and in the very next turn one host is explicitly proven right or wrong and gets roasted or vindicated. STRICTLY FAIL the script if (a) a host asks Dev to confirm a number or rank that a host already stated earlier in the episode, (b) a host asks Dev for obvious headline info like who is number 1, who is rated highest, or basic standings, or (c) Dev's answer does not prove one host right and the other wrong with a roast or vindication reaction turn afterward. PRESEASON CALIBRATION: this is a preseason episode or the packet has no completed game stats and no player usage stats, so the formal 4 beat deep stat Dev lookup is OPTIONAL. Dev must still appear at least once in the booth, for example chiming in naturally or pulling up a team rating or split when helpful. Never FAIL a script here solely because there was no formal 4 beat deep stat debate, because the Dev lookup arc was incomplete or imperfect, because a host mentioned a related number before asking Dev, or because the follow up reaction was not a clean roast or vindication. Only fail a Dev moment here if Dev never appears at all or Dev states a fact that is not in the packet.",] : ["Dev lookups: Dev should only be asked for deeper, non obvious stats from the league packet that settle a specific claim or disagreement between Moe and Ice, " + (packet.mode === "preseason_pilot" || packet.mode === "preseason" ? "such as passing defense, offense versus defense rating splits, prestige or roster strength gaps, AP ranking gaps, or recruiting disparity" : "such as passing defense, roster talent gap, Elo versus AP disconnect, recruiting or unit rating disparity, or efficiency split") + ". The best version has one cohost making a claim, the other pushing back and asking Dev, Dev dropping the specific stat, and one host getting roasted or vindicated. Every Dev lookup must follow the 4 beat arc: one host makes a specific debatable claim without reciting the stat, the other pushes back and asks Dev, Dev drops the specific non obvious stat, and in the very next turn one host is explicitly proven right or wrong and gets roasted or vindicated. STRICTLY FAIL the script if (a) a host asks Dev to confirm a number or rank that a host already stated earlier in the episode, (b) a host asks Dev for obvious headline info like who is number 1, who is rated highest, or basic standings, or (c) Dev's answer does not prove one host right and the other wrong with a roast or vindication reaction turn afterward. The strict 4 beat deep stat lookup requirement applies because regular season or postseason game or player stats are available.",]),
     "Preseason Elo rule: in preseason_pilot and preseason episodes, nobody has played a game yet in the new dynasty, so Elo must never be mentioned. STRICTLY FAIL any preseason_pilot or preseason script that mentions Elo anywhere, including turns, title, summary, or show notes. Regular season and postseason episodes may use Elo freely.",
     "Spoken voice: FAIL any script where a host says a robotic prompt label or meta term out loud, such as 'bold take', 'hot take', 'sleeper value', 'favorite I trust', 'preseason pilot', 'relative to', 'interesting spot', 'receipts coming later', or 'clean 96 across the board', or where lines are stiff stat recitation written for the eye instead of the ear. Real hosts use contractions, short punchy reactions, rhetorical questions, and playful ribbing.",
-    ...(packet.players ? ["Player grounding: packet.players is included below. Real players from packet.players should be woven naturally into Moe and Ice takes, about 2 to 4 names with the trait, matchup, or usage stat that matters. FAIL the script if player data is present but no real packet player is mentioned at all, or if any host dumps a roster list or reads a wall of player ratings instead of talking like a host who knows the players. STRICTLY FAIL the script if any host names a player, or cites a player rating, speed, or stat, that is not present in packet.players or elsewhere in the packet. A Dev lookup that cites a player rating, speed comparison, or usage stat from packet.players is valid when it settles a genuine disagreement."] : ["Player grounding: the packet has no player data, so any specific football player name, player rating, or player stat cited by a host is fabricated. STRICTLY FAIL the script if a host names a specific football player."]),
+    ...(packet.players ? ["Player grounding: packet.players is included below. Real players from packet.players should be woven naturally into Moe and Ice takes, about 2 to 4 names with the trait, matchup, or usage stat that matters. FAIL the script if player data is present but no real packet player is mentioned at all, or if any host dumps a roster list or reads a wall of player ratings instead of talking like a host who knows the players. STRICTLY FAIL the script if any host names a player, or cites a player rating, speed, or stat, that is not present in packet.players or elsewhere in the packet. Players listed under Known packet players below, including every player from the packet scouting data, are real packet players and must never be treated as ungrounded. A Dev lookup that cites a player rating, speed comparison, or usage stat from packet.players is valid when it settles a genuine disagreement."] : ["Player grounding: the packet has no player data, so any specific football player name, player rating, or player stat cited by a host is fabricated. STRICTLY FAIL the script if a host names a specific football player."]),
     ...(packet.mode === "preseason_pilot" ? ["Episode one crew intro: preseason_pilot is the league's first episode, so the open should let listeners meet the crew with their full names and a brief natural backstory: Marcus \"Big Moe\" Tolliver, Dana \"Ice\" Reyes, Vinny Castellano, and Devon \"Dev\" Brooks in the booth. Appreciate this conversational crew intro and never penalize it as filler. FAIL if the crew intro reads like a stiff HR style bio dump instead of natural opening banter. Weekly regular, preseason, and postseason episodes do not need full name intros."] : []),
     "Laughs: 2 to 3 natural [chuckle] or [laugh] tags, especially around the setup tease before Vinny's corner, Vinny's celebrity anecdote, or roasting the loser of the Dev stat check, are a plus. Never fail a script for having no speech tags.",
     "All other checks stay strict: character voice and tone fidelity, anti-slop, and callback continuity.",
@@ -81,6 +113,8 @@ export function buildContinuityCriticPrompt(
     "Vinny board:",
     JSON.stringify(packet.vinny),
     ...(packet.players ? ["Players:", JSON.stringify(packet.players)] : []),
+    "Known packet players (packet.players plus scouting rosters and matchup comparisons):",
+    JSON.stringify(collectCriticKnownPlayerNames(packet)),
     ...(packet.agenda ? ["Episode agenda:", JSON.stringify(packet.agenda)] : []),
     ...(packet.bettingBoard ? ["Structured Vinny board:", JSON.stringify(packet.bettingBoard)] : []),
     "Script:",
