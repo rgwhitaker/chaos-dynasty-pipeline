@@ -9,15 +9,15 @@ import { formatRuntimeLabel } from "@/lib/blitzRoom/showNotes";
 import type { BlitzEpisodeRow, BlitzPvpPickRow } from "@/lib/blitzRoom/types";
 import { hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 import { BLITZ_COVER_URL, loadNavMeta } from "@/lib/website/dashboardData";
+import { formatGranularWeekLabelFromRaw } from "@/lib/season/labels";
 
 export const dynamic = "force-dynamic";
 
-const TYPE_BADGE: Record<BlitzEpisodeRow["episodeType"], string> = {
-  preseason_pilot: "Pilot",
-  preseason: "Preseason",
-  regular: "Regular",
-  postseason: "Postseason",
-};
+/* Episode type ids stay internal. The badge shows the show format for the pilot, otherwise the granular week label. */
+function episodeBadgeLabel(ep: Pick<BlitzEpisodeRow, "episodeType" | "weekLabel">): string {
+  if (ep.episodeType === "preseason_pilot") return "Pilot";
+  return formatGranularWeekLabelFromRaw(ep.weekLabel);
+}
 
 export default async function BlitzRoomArchivePage(props: {
   searchParams: Promise<{ season?: string; week?: string }>;
@@ -137,7 +137,7 @@ export default async function BlitzRoomArchivePage(props: {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-full bg-[var(--accent-tint)] px-3 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--accent-primary)]">
-                        {TYPE_BADGE[ep.episodeType]}
+                        {episodeBadgeLabel(ep)}
                       </span>
                       <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                         {ep.seasonYear} · {ep.weekLabel}

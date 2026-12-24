@@ -41,7 +41,7 @@ export default async function NewsletterArchivePage() {
           <section className="cd-card p-8 text-center">
             <div className="mx-auto max-w-lg space-y-3">
               <span className="inline-flex rounded-full bg-[var(--status-discord-bg)] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--status-discord)]">
-                Preseason Notice
+                No Editions Yet
               </span>
               <h2
                 style={{ fontFamily: "var(--font-serif), Fraunces, serif" }}
@@ -50,8 +50,8 @@ export default async function NewsletterArchivePage() {
                 Edition 1 Publishes After the First Weekly Advance
               </h2>
               <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                ChaosTwo is currently in Preseason. As soon as the league advances and the first
-                edition of The Daily Drive publishes, the full newspaper and every future issue
+                The first edition of The Daily Drive publishes after the first weekly advance. Once it
+                publishes, the full newspaper and every future issue
                 will live here automatically.
               </p>
             </div>

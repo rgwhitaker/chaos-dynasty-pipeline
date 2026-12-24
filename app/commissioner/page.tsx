@@ -7,14 +7,16 @@ import { hasCommissionerRoleStrict, lookupGuildMember } from "@/lib/auth/guildMe
 import { DISCORD_SESSION_COOKIE_NAME, verifySessionCookie } from "@/lib/auth/session";
 import { loadCommissionerConsoleState } from "@/lib/commissioner/console";
 import { loadCommissionerSyncSnapshot } from "@/lib/commissioner/freshRead";
+import { loadNavMeta } from "@/lib/website/dashboardData";
 
 export const dynamic = "force-dynamic";
 
 export default async function CommissionerPage() {
+  const nav = await loadNavMeta();
   if (!isCommissionerChecksConfigured()) {
     return (
       <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-        <SiteNav />
+        <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
         <main className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-16 sm:px-8">
           <section className="cd-card p-6 text-center">
             <h1 className="font-display text-2xl font-black uppercase tracking-wide text-[var(--text-primary)]">
@@ -37,7 +39,7 @@ export default async function CommissionerPage() {
   if (!session) {
     return (
       <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-        <SiteNav />
+        <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
         <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-16 sm:px-8">
           <section className="cd-card flex flex-col items-center gap-4 p-8 text-center">
             <span className="rounded-full border border-[var(--accent-stroke)] bg-[var(--accent-tint)] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--accent-primary)]">
@@ -65,7 +67,7 @@ export default async function CommissionerPage() {
   if (liveLookup.status === "unknown") {
     return (
       <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-        <SiteNav />
+        <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
         <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-16 sm:px-8">
           <section className="cd-card p-6 text-center">
             <h1 className="font-display text-2xl font-black uppercase tracking-wide text-[var(--text-primary)]">
@@ -92,7 +94,7 @@ export default async function CommissionerPage() {
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <SiteNav weekLabel={initialState.timer.weekName} />
+      <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
       <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-6 sm:px-8">
         <div>
           <div className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-[var(--accent-primary)]">

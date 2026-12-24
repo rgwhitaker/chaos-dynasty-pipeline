@@ -6,6 +6,7 @@ import { isDiscordLoginConfigured } from "@/lib/auth/discordOAuth";
 import { hasCommissionerRoleStrict, lookupGuildMember } from "@/lib/auth/guildMember";
 import { DISCORD_SESSION_COOKIE_NAME, verifySessionCookie } from "@/lib/auth/session";
 import { resolveViewerCoach } from "@/lib/auth/webSession";
+import { loadNavMeta } from "@/lib/website/dashboardData";
 
 export const dynamic = "force-dynamic";
 
@@ -22,10 +23,11 @@ export interface DepthChartPageProps {
 }
 
 export default async function DepthChartPage({ searchParams }: DepthChartPageProps) {
+  const nav = await loadNavMeta();
   if (!isDiscordLoginConfigured()) {
     return (
       <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-        <SiteNav />
+        <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
         <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-16 sm:px-8">
           <section className="cd-card p-6 text-center">
             <h1 className="font-display text-2xl font-black uppercase tracking-wide text-[var(--text-primary)]">
@@ -47,7 +49,7 @@ export default async function DepthChartPage({ searchParams }: DepthChartPagePro
   if (!session) {
     return (
       <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-        <SiteNav />
+        <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
         <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-16 sm:px-8">
           <section className="cd-card p-6 text-center">
             <h1 className="font-display text-2xl font-black uppercase tracking-wide text-[var(--text-primary)]">
@@ -81,7 +83,7 @@ export default async function DepthChartPage({ searchParams }: DepthChartPagePro
     if (liveLookup.status === "unknown") {
       return (
         <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-          <SiteNav />
+          <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
           <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-16 sm:px-8">
             <section className="cd-card p-6 text-center">
               <h1 className="font-display text-2xl font-black uppercase tracking-wide text-[var(--text-primary)]">
@@ -98,7 +100,7 @@ export default async function DepthChartPage({ searchParams }: DepthChartPagePro
     if (!hasCommissionerRoleStrict(liveLookup)) {
       return (
         <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-          <SiteNav />
+          <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
           <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-16 sm:px-8">
             <section className="cd-card p-6 text-center">
               <h1 className="font-display text-2xl font-black uppercase tracking-wide text-[var(--text-primary)]">
@@ -116,7 +118,7 @@ export default async function DepthChartPage({ searchParams }: DepthChartPagePro
   } else if (viewer.teamKey === null) {
     return (
       <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-        <SiteNav />
+        <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
         <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-16 sm:px-8">
           <section className="cd-card p-6 text-center">
             <h1 className="font-display text-2xl font-black uppercase tracking-wide text-[var(--text-primary)]">
@@ -133,7 +135,7 @@ export default async function DepthChartPage({ searchParams }: DepthChartPagePro
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <SiteNav />
+      <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
       <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-4 py-6 sm:px-8">
         <DepthChartClient previewTeamKey={previewTeamKey} />
       </main>
