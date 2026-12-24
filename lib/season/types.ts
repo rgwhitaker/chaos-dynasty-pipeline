@@ -221,17 +221,19 @@ export interface DynastyCalendarOverrideSnapshot {
   apiPeriodKey?: string | null;
 }
 
+export interface CloseSeasonPayload {
+  championTeamId?: number | null;
+  championTeamName?: string | null;
+  championCoachName?: string | null;
+  finalEloSnapshotJson?: unknown;
+  summaryJson?: Record<string, unknown>;
+}
+
 export interface AdvanceSeasonOptions {
   forceReset?: boolean;
   actorDiscordId?: string;
   reason?: string;
-  closeSeasonPayload?: {
-    championTeamId?: number | null;
-    championTeamName?: string | null;
-    championCoachName?: string | null;
-    finalEloSnapshotJson?: unknown;
-    summaryJson?: Record<string, unknown>;
-  } | null;
+  closeSeasonPayload?: CloseSeasonPayload | null;
 }
 
 export interface SeasonContextService {
