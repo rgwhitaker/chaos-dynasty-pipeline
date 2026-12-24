@@ -22,9 +22,21 @@ function loadTs(relPath, deps = {}) {
 
 const personalities = loadTs("../lib/commentary/personalities.ts");
 const rotation = loadTs("../lib/commentary/rotation.ts");
-const elo = loadTs("../lib/elo.ts");
+const rollover = loadTs("../lib/season/rollover.ts");
+const elo = loadTs("../lib/elo.ts", { "@/lib/season/rollover": rollover });
 const weekSchedule = loadTs("../lib/weekSchedule.ts");
-const mode = loadTs("../lib/blitzRoom/mode.ts", { "@/lib/elo": elo, "@/lib/weekSchedule": weekSchedule });
+const seasonLabels = loadTs("../lib/season/labels.ts", { "@/lib/weekSchedule": weekSchedule });
+const seasonPhase = loadTs("../lib/season/phase.ts", {
+  "@/lib/elo": elo,
+  "@/lib/weekSchedule": weekSchedule,
+  "./labels": seasonLabels,
+});
+const mode = loadTs("../lib/blitzRoom/mode.ts", {
+  "@/lib/elo": elo,
+  "@/lib/weekSchedule": weekSchedule,
+  "@/lib/season/labels": seasonLabels,
+  "@/lib/season/phase": seasonPhase,
+});
 const xposts = loadTs("../lib/blitzRoom/xposts.ts", {
   "@/lib/commentary/personalities": personalities,
   "@/lib/commentary/rotation": rotation,

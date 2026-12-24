@@ -1,3 +1,4 @@
+import { resolveActiveSeasonYear } from "@/bot/seasonContext";
 import { randomUUID } from "node:crypto";
 import type { Message } from "discord.js";
 import { getLeagueConfig } from "@/bot/config";
@@ -52,8 +53,9 @@ export async function handleBlitzRoomMessage(
       return true;
     }
 
-    const seasonYear = new Date().getFullYear();
-    const existingPilots = await store.listRecentDeliveredPilots("default", seasonYear);
+    const dynastyId = getLeagueConfig().dynastyId;
+    const seasonYear = await resolveActiveSeasonYear(dynastyId);
+    const existingPilots = await store.listRecentDeliveredPilots(dynastyId, seasonYear);
     const warningLine =
       existingPilots.length > 0
         ? "A pilot was already posted for " + seasonYear + ". Post again?\n"

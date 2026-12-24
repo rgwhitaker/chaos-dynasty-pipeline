@@ -1,3 +1,4 @@
+import { resolveActiveSeasonYear } from "@/bot/seasonContext";
 import { randomUUID } from "node:crypto";
 import {
   ActionRowBuilder,
@@ -189,8 +190,9 @@ export async function handleBlitzRoomButton(interaction: ButtonInteraction): Pro
 
     if (customId.startsWith("blitz:pilot:post:")) {
       await interaction.deferReply({ ephemeral: true });
-      const seasonYear = new Date().getFullYear();
-      const priorPilots = await store.listRecentDeliveredPilots("default", seasonYear);
+      const dynastyId = getLeagueConfig().dynastyId;
+      const seasonYear = await resolveActiveSeasonYear(dynastyId);
+      const priorPilots = await store.listRecentDeliveredPilots(dynastyId, seasonYear);
       const revision = priorPilots.length + 1;
       const episodeKey = buildEpisodeKey({
         seasonYear,
@@ -201,7 +203,7 @@ export async function handleBlitzRoomButton(interaction: ButtonInteraction): Pro
       });
 
       await store.enqueueEpisode({
-        dynastyId: "default",
+        dynastyId,
         episodeKey,
         seasonYear,
         stageIndex: 0,

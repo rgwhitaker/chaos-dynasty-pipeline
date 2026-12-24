@@ -37,6 +37,7 @@ function loadWeekSync(weekSchedule = loadWeekSchedule()) {
     "@/bot/logger": { logBot: () => {}, logWarn: () => {} },
     "@/bot/store/readyStore": { getReadyStore: () => { throw new Error("unused"); } },
     "@/lib/weekSchedule": weekSchedule,
+    "@/lib/season/labels": loadTsModule("../lib/season/labels.ts", { "@/lib/weekSchedule": weekSchedule }),
   });
 }
 
@@ -771,6 +772,7 @@ test("Primary JPATT workflow: pause in Preseason -> zero reminders & PAUSED post
       renderDynastyStatusPoster: async (input) => { posterInputs.push(input); return Buffer.from("png"); },
     },
     "@/lib/weekSchedule": env.weekSchedule,
+    "@/lib/season/labels": loadTsModule("../lib/season/labels.ts", { "@/lib/weekSchedule": env.weekSchedule }),
   });
   await membersUi.buildDynastyMembersMessage({
     response: { league_id: 123, data_version: 1, period: { id: 1, season: 2026, season_text: "2026 PRE Wk 1", first_seen_at: t0.toISOString(), last_seen_at: t0.toISOString() }, data: [] },
@@ -932,6 +934,7 @@ test("Dashboard & Option C card: week override shows in-game label & valid deadl
       renderDynastyStatusPoster: async (input) => { posterInputs.push(input); return Buffer.from("png"); },
     },
     "@/lib/weekSchedule": env.weekSchedule,
+    "@/lib/season/labels": loadTsModule("../lib/season/labels.ts", { "@/lib/weekSchedule": env.weekSchedule }),
   });
 
   await membersUi.buildDynastyMembersMessage({
