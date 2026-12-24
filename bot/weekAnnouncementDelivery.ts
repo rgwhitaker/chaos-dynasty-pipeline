@@ -17,6 +17,8 @@ import {
   parseAnnouncementPeriodKey,
 } from "@/bot/weekAdvanceCardData";
 import { enqueueBlitzEpisode } from "@/bot/blitzRoom";
+import { getSeasonRepository } from "@/bot/seasonContext";
+import { parsePeriodKey } from "@/lib/season/labels";
 import { getWeekName } from "@/lib/weekSchedule";
 
 const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
@@ -42,7 +44,59 @@ function buildCardAltText(announcement: ClaimedWeekAnnouncement): string {
   return `Week advance: ${prevName} to ${currName}. ${normalizedCaption} ${cleanDeadline}.`;
 }
 
-async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnouncement): Promise<void> {
+
+/**
+ * Determine whether a week announcement with identical schedule indices should be skipped.
+ * Same schedule index within the SAME season (e.g. PRE Wk 1 -> PRE Wk 2) is skipped.
+ * Same schedule index across DIFFERENT seasons (e.g. 2026 Preseason -> 2027 Preseason)
+ * is a season rollover and must NOT be skipped.
+ */
+export function shouldSkipSameWeekAnnouncement(input: {
+  previousWeek: number;
+  currentWeek: number;
+  previousSeasonYear?: number | null;
+  currentSeasonYear?: number | null;
+}): { skip: boolean; isSeasonRollover: boolean } {
+  const isSeasonRollover =
+    typeof input.previousSeasonYear === "number" &&
+    typeof input.currentSeasonYear === "number" &&
+    input.currentSeasonYear > input.previousSeasonYear;
+
+  if (isSeasonRollover) {
+    return { skip: false, isSeasonRollover: true };
+  }
+  return {
+    skip: input.previousWeek === input.currentWeek,
+    isSeasonRollover: false,
+  };
+}
+
+async function resolvePreviousSeasonYearForAnnouncement(
+  dynastyId: string,
+  periodKey: string,
+): Promise<number | null> {
+  try {
+    const transitions = await getSeasonRepository().listTransitions(dynastyId, { limit: 10 });
+    const match = transitions.find(
+      (t) => t.status === "accepted" && t.idempotencyKey.includes(`:${periodKey}:`),
+    );
+    if (match && match.fromSeasonYear !== null) {
+      return match.fromSeasonYear;
+    }
+    const latestRollover = transitions.find(
+      (t) => t.status === "accepted" && t.transitionType === "season_rollover",
+    );
+    const parsed = parsePeriodKey(periodKey);
+    if (latestRollover && parsed && latestRollover.toSeasonYear === parsed.season) {
+      return latestRollover.fromSeasonYear;
+    }
+  } catch {
+    /* Fall back to same-season behavior when transition log is unavailable. */
+  }
+  return null;
+}
+
+async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnouncement, isSeasonRollover = false): Promise<void> {
   const channelId = getAnnounceChannelId();
   if (!channelId) throw new Error("ANNOUNCE_CHANNEL_ID is not configured.");
   const channel = await fetchSendableTextChannel(client, channelId);
@@ -77,7 +131,14 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
       description: buildCardAltText(announcement),
     });
     await channel.send({
-      content: mention ? `${mention}  📢 **${prevName} → ${currName}**` : `📢 **${prevName} → ${currName}**`,
+      content: (() => {
+        const parsedSeason = parsePeriodKey(announcement.periodKey)?.season;
+        const heading =
+          isSeasonRollover && parsedSeason
+            ? `Season ${parsedSeason} begins (${currName})`
+            : `${prevName} → ${currName}`;
+        return mention ? `${mention}  📢 **${heading}**` : `📢 **${heading}**`;
+      })(),
       files: [attachment],
       components,
       allowedMentions,
@@ -114,8 +175,19 @@ export async function processWeekAnnouncements(client: Client): Promise<void> {
   for (let count = 0; count < 50; count++) {
     const announcement = await store.claim(dynastyId, randomUUID());
     if (!announcement) return;
-    if (announcement.previousWeek === announcement.currentWeek) {
-      // Same in-bot week under a new API period (e.g. PRE Wk 1 -> PRE Wk 2): nothing to announce or escalate.
+    const currentSeasonYear = parsePeriodKey(announcement.periodKey)?.season ?? null;
+    const previousSeasonYear =
+      announcement.previousWeek === announcement.currentWeek
+        ? await resolvePreviousSeasonYearForAnnouncement(dynastyId, announcement.periodKey)
+        : null;
+    const skipDecision = shouldSkipSameWeekAnnouncement({
+      previousWeek: announcement.previousWeek,
+      currentWeek: announcement.currentWeek,
+      previousSeasonYear,
+      currentSeasonYear,
+    });
+    if (skipDecision.skip) {
+      /* Same in-bot week within the same season (e.g. PRE Wk 1 -> PRE Wk 2): nothing to announce or escalate. */
       logBot(
         `Skipping same-week announcement for ${announcement.periodKey} (${getWeekName(announcement.currentWeek)}).`,
       );
@@ -125,7 +197,7 @@ export async function processWeekAnnouncements(client: Client): Promise<void> {
     let success = false;
     try {
       if (announcement.status === "pending") {
-        await postAnnouncement(client, announcement);
+        await postAnnouncement(client, announcement, skipDecision.isSeasonRollover);
         success = true;
         // Awaited so the episode is queued before the poll reaches the podcast worker at the end.
         try {

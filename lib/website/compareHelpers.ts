@@ -1,3 +1,4 @@
+import { classifySeasonPhaseFromLabel, toWebsitePhaseId } from "@/lib/season/phase";
 import type { CoachPowerRow } from "./dashboardHelpers";
 
 export type SeasonPhaseId =
@@ -21,34 +22,7 @@ export const SEASON_PHASES: readonly SeasonPhaseDef[] = [
 ];
 
 export function resolveSeasonPhase(weekLabel?: string | null): SeasonPhaseId {
-  const cleaned = (weekLabel ?? "").trim().toLowerCase();
-  if (!cleaned || cleaned.includes("preseason") || cleaned === "week 0") {
-    return "preseason";
-  }
-  if (cleaned.includes("conference champ") || cleaned.includes("conf champ") || cleaned === "ccg") {
-    return "conf_champs";
-  }
-  if (
-    cleaned.includes("bowl") ||
-    cleaned.includes("national champ") ||
-    cleaned.includes("playoff") ||
-    cleaned.includes("cfp") ||
-    cleaned.includes("postseason")
-  ) {
-    return "bowls_cfp";
-  }
-  if (
-    cleaned.includes("offseason") ||
-    cleaned.includes("players leaving") ||
-    cleaned.includes("portal") ||
-    cleaned.includes("draft") ||
-    cleaned.includes("position changes") ||
-    cleaned.includes("training") ||
-    cleaned.includes("encourage transfers")
-  ) {
-    return "offseason";
-  }
-  return "regular";
+  return toWebsitePhaseId(classifySeasonPhaseFromLabel(weekLabel));
 }
 
 export function computeEloWinProbability(

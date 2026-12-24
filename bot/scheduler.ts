@@ -6,6 +6,7 @@ import { updateStatusDashboard } from "@/bot/statusDashboard";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
+import { syncSeasonContextFromSnapshot } from "@/bot/seasonContext";
 import { processDynastyAdvanceNotifications } from "@/bot/dynastyAdvanceNotifications";
 import { processDynastyEarlyAdvance } from "@/bot/dynastyEarlyAdvance";
 import { processScheduledNewsletter } from "@/bot/newsletter";
@@ -145,6 +146,9 @@ async function pollDynastyApi(client: Client): Promise<void> {
   // Phase 1: silent data syncs first, so the advance cards show fresh Elo and the new deadline.
   await runStep("Failed to synchronize the calendar from Dynasty API data", () =>
     syncDynastyWeekFromSnapshot(client, snapshot),
+  );
+  await runStep("Failed to synchronize shared season context", () =>
+    syncSeasonContextFromSnapshot(snapshot),
   );
   await runEloSync(client, snapshot);
   await runStep("Failed to process the Dynasty early-advance deadline", () =>
