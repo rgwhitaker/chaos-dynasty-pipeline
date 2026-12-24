@@ -43,7 +43,9 @@ const recordsMod = loadTs("./records.ts", {
       },
     }),
   },
+  "@/lib/season/labels": { parsePeriodKey: () => null },
   "@/bot/config": {
+    isOrganicPacingEnabled: () => false,
     getAnnounceChannelId: () => "chan-lobby",
     getStatusChannelId: () => "chan-status",
     getDynastyApiKey: () => undefined,

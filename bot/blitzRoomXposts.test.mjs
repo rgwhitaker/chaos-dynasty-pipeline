@@ -115,7 +115,9 @@ function setupDelivery() {
     "node:crypto": await0crypto,
     "discord.js": { AttachmentBuilder: class { constructor(buf, opts) { this.buf = buf; this.opts = opts; } } },
     "@/bot/channels": { fetchSendableTextChannel: async () => channel },
-    "@/bot/config": { getAnnounceChannelId: () => "lobby", getLeagueConfig: () => ({ dynastyId: "default" }) },
+    "@/bot/config": { getAnnounceChannelId: () => "lobby", getLeagueConfig: () => ({ dynastyId: "default" }), isOrganicPacingEnabled: () => false },
+    "@/lib/season/labels": { parsePeriodKey: () => null },
+    "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://example.test" + (p === "/" ? "" : p) },
     "@/bot/dynastyMembers": loadTs("./dynastyMembers.ts", { "@/lib/dynasty/coachName": loadTs("../lib/dynasty/coachName.ts") }),
     "@/bot/dynastyStatus": { getDynastyApiClient: () => ({ listSchedule: async () => ({ data: [] }), listStandings: async () => ({ data: [] }) }) },
     "@/bot/store/eloStore": { getEloStore: () => ({ loadRankings: async () => undefined }) },
@@ -276,4 +278,13 @@ test("buildBlitzXpostDetectionInput stays quiet in Preseason (0 completed games)
   assert.ok(types.includes("close_loss_robbery"), "should detect 3-point heartbreaker for Kevin");
   assert.ok(types.includes("elo_surge"), "should detect +45 Elo surge for Rob");
   assert.equal(detected.some((e) => JSON.stringify(e).includes("pc-sync-01") || JSON.stringify(e).includes("North Dakota State")), false);
+});
+
+test("Blitz X-post teaser names the personality naturally and links to /blitz-room", () => {
+  const { delivery } = setupDelivery();
+  const teaser = delivery.buildBlitzXpostTeaser("Rece Davis");
+  assert.match(teaser, /Rece Davis/);
+  assert.match(teaser, /https:\/\/example\.test\/blitz-room/);
+  assert.equal(teaser.includes("-".repeat(2)), false);
+  assert.equal(teaser.includes("\u2014"), false);
 });

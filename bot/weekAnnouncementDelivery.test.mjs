@@ -8,6 +8,9 @@ import * as discord from "discord.js";
 
 function setup({
   leagueRoleId = "league",
+  syncGateEnabled = false,
+  organicPacingEnabled = true,
+  gateWaiting = false,
   getWeekName = (index) => `Week ${index}`,
   renderCard = async () => Buffer.from("fake-png-bytes"),
   buildCardInput = async (announcement) => ({
@@ -63,6 +66,8 @@ function setup({
     getLeagueConfig: () => ({ dynastyId: "test", leagueRoleId, commissionerRoleId: "commish" }),
     getAnnounceChannelId: () => "channel",
     getGuildId: () => "guild",
+    isSyncGateEnabled: () => syncGateEnabled,
+    isOrganicPacingEnabled: () => organicPacingEnabled,
   };
   const logger = { logBot: () => {}, logError: (...args) => errors.push(args), logWarn: (...args) => warnings.push(args) };
   const helper = load("./commissionerNotifications.ts", {
@@ -102,6 +107,9 @@ function setup({
       },
     },
     "@/bot/blitzRoom": { enqueueBlitzEpisode: async () => false },
+    "@/bot/instantAdvanceButtons": { buildWeekAdvancedActionRow: (pk) => ({ type: 1, components: [{ custom_id: "instant-advance:card:" + pk, label: "Week Advanced" }] }) },
+    "@/bot/syncGate": { isPeriodGateWaiting: async () => gateWaiting },
+    "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://example.test" + (p === "/" ? "" : p) },
     "@/bot/seasonContext": { getSeasonRepository: () => ({ listTransitions: async () => [] }) },
     "@/lib/season/labels": {
       parsePeriodKey: (pk) => {
@@ -131,11 +139,11 @@ test("first delivery posts card attachment + 3 buttons with period key and no de
   await x.process();
   assert.equal(x.sent.length, 1);
   const msg = x.sent[0][1];
-  assert.equal(msg.content, "<@&league>  📢 **Week 3 → Week 4**");
+  assert.equal(msg.content, "<@&league>  📢 **Week 3 → Week 4**\nFull rosters, Daily Drive, and recruiting boards: https://example.test");
   assert.doesNotMatch(msg.content, /Deadline:/i);
   assert.equal(msg.files.length, 1);
   assert.equal(msg.files[0].name, "week-advance-2027-9.png");
-  assert.equal(msg.components.length, 1);
+  assert.equal(msg.components.length, 2);
   const customIds = msg.components[0].toJSON().components.map((c) => c.custom_id);
   assert.deepEqual(customIds, [
     "week-advance:ready:123:2027:9",
@@ -157,7 +165,7 @@ test("when card render throws, falls back to text announcement + buttons and mar
   const msg = x.sent[0][1];
   assert.match(msg.content, /<@&league>.*\n.*Week 3 → Week 4.*\n.*Deadline: tomorrow/);
   assert.equal(msg.files, undefined);
-  assert.equal(msg.components.length, 1);
+  assert.equal(msg.components.length, 2);
   // Marked sent so a subsequent claim returns nothing
   assert.equal(await x.store.claim("test", "check"), undefined);
 });
@@ -264,7 +272,7 @@ test("normal 0 -> 1 row still posts Preseason -> Week 0 with card and buttons", 
   assert.equal(x.sent.length, 1);
   assert.match(x.sent[0][1].content, /Preseason → Week 0/);
   assert.equal(x.sent[0][1].files.length, 1);
-  assert.equal(x.sent[0][1].components.length, 1);
+  assert.equal(x.sent[0][1].components.length, 2);
 });
 
 test("when leagueRoleId is unset, posts silently without @everyone and logs a warning", async () => {
@@ -274,7 +282,7 @@ test("when leagueRoleId is unset, posts silently without @everyone and logs a wa
   assert.equal(x.sent.length, 1);
   const msg = x.sent[0][1];
   assert.doesNotMatch(msg.content, /@everyone|<@&/);
-  assert.equal(msg.content, "📢 **Week 3 → Week 4**");
+  assert.equal(msg.content, "📢 **Week 3 → Week 4**\nFull rosters, Daily Drive, and recruiting boards: https://example.test");
   assert.deepEqual(JSON.parse(JSON.stringify(msg.allowedMentions)), { parse: [] });
   assert.ok(x.warnings.some((args) => /DISCORD_LEAGUE_ROLE_ID/i.test(String(args[0]))));
 
@@ -308,4 +316,15 @@ test("shouldSkipSameWeekAnnouncement skips same-season same-week but allows cros
   });
   assert.equal(rollover.skip, false);
   assert.equal(rollover.isSeasonRollover, true);
+});
+
+test("waiting sync gate holds week announcement and releases claim without burning an attempt", async () => {
+  const { process: runDelivery, store, sent } = setup({ syncGateEnabled: true, gateWaiting: true });
+  await store.enqueue({ dynastyId: "test", periodKey: "1:2026:2", previousWeek: 0, currentWeek: 1 });
+  await runDelivery();
+  assert.equal(sent.length, 0);
+  // Claiming again immediately succeeds with attempt 1 (no attempt burned)
+  const claimed = await store.claim("test", "tok-verify");
+  assert.ok(claimed);
+  assert.equal(claimed.attempts, 1);
 });
