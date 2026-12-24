@@ -2,13 +2,15 @@
 import Link from "next/link";
 import { SiteNav } from "@/components/SiteNav";
 import { StatusPill } from "@/components/StatusPill";
-import { TeamMedallion } from "@/components/TeamMedallion";
+import { HomeCoachPowerTable } from "@/components/HomeCoachPowerTable";
+import { MyTeamStrip } from "@/components/MyTeamStrip";
 import { XpostFeed } from "@/components/XpostFeed";
 import {
   BLITZ_COVER_URL,
   formatDurationSeconds,
   formatEtTimestamp,
   loadDashboardData,
+  loadScheduleData,
   resolveSeasonPhase,
   SEASON_PHASES,
 } from "@/lib/website/dashboardData";
@@ -19,7 +21,11 @@ export default async function DashboardPage(props: {
   searchParams: Promise<{ season?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const data = await loadDashboardData({ seasonParam: searchParams.season });
+  const [data, scheduleData] = await Promise.all([
+    loadDashboardData({ seasonParam: searchParams.season }),
+    loadScheduleData().catch(() => null),
+  ]);
+  const scheduleGames = scheduleData?.games ?? [];
   const { nav, clock, coaches, latestEpisode, latestNewsletter, recentRecords, feeds } = data;
 
   const currentPhase = resolveSeasonPhase(clock.weekLabel);
@@ -49,6 +55,8 @@ export default async function DashboardPage(props: {
       <SiteNav weekLabel={nav.weekLabel} syncKind={nav.syncKind} />
 
       <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 py-5 sm:px-8">
+        <MyTeamStrip weekLabel={clock.weekLabel} coaches={coaches} scheduleGames={scheduleGames} />
+
         {/* Hero Advance Clock Banner */}
         <section className="cd-card grid grid-cols-1 overflow-hidden lg:grid-cols-[1.15fr_1fr_1.1fr]">
           <div className="flex flex-col justify-center gap-1.5 px-6 py-5">
@@ -193,101 +201,7 @@ export default async function DashboardPage(props: {
               </span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[620px] border-collapse text-left">
-                <thead>
-                  <tr className="border-y border-[var(--border-main)] text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-muted)]">
-                    <th className="w-10 px-3 py-2">#</th>
-                    <th className="px-3 py-2">Coach / Team</th>
-                    <th className="px-2 py-2 text-center">AP</th>
-                    <th className="px-2 py-2 text-center">OVR</th>
-                    <th className="px-2 py-2 text-right">Elo</th>
-                    <th className="px-2 py-2 text-right">Delta</th>
-                    <th className="px-2 py-2 text-center">W-L</th>
-                    <th className="px-3 py-2 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {coaches.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={8}
-                        className="px-6 py-10 text-center text-sm text-[var(--text-muted)]"
-                      >
-                        Live Dynasty member data is temporarily unavailable. Refresh shortly.
-                      </td>
-                    </tr>
-                  ) : (
-                    coaches.map((coach, idx) => (
-                      <tr
-                        key={coach.memberUserId}
-                        style={{ borderLeft: `3px solid ${coach.accentColor}` }}
-                        className={`border-b border-[var(--border-main)] last:border-b-0 ${
-                          idx === 0 ? "bg-[var(--bg-elevated)]" : ""
-                        }`}
-                      >
-                        <td
-                          className="px-3 py-3 font-mono-tabular text-[13px] font-bold"
-                          style={{
-                            color: idx === 0 ? "var(--accent-primary)" : "var(--text-muted)",
-                          }}
-                        >
-                          {coach.rank}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <Link
-                            href={`/teams/${coach.teamSlug}`}
-                            className="group flex items-center gap-3"
-                          >
-                            <TeamMedallion
-                              slug={coach.logoSlug}
-                              teamName={coach.teamName}
-                              size={38}
-                            />
-                            <div className="min-w-0">
-                              <div className="text-[15px] font-bold leading-tight text-[var(--text-primary)] group-hover:text-[var(--accent-primary)]">
-                                {coach.coachName}
-                              </div>
-                              <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-                                {coach.teamName} · {coach.conference}
-                              </div>
-                            </div>
-                          </Link>
-                        </td>
-                        <td className="px-2 py-2.5 text-center font-mono-tabular text-[12.5px] font-semibold text-[var(--text-primary)]">
-                          {coach.apRank ? `#${coach.apRank}` : "NR"}
-                        </td>
-                        <td className="px-2 py-2.5 text-center font-mono-tabular text-[12.5px] font-semibold text-[var(--text-primary)]">
-                          {coach.overall ?? "N/A"}
-                        </td>
-                        <td className="px-2 py-2.5 text-right font-mono-tabular text-sm font-bold text-[var(--text-primary)]">
-                          {coach.elo.toLocaleString("en-US")}
-                        </td>
-                        <td
-                          className="px-2 py-2.5 text-right font-mono-tabular text-xs font-semibold"
-                          style={{
-                            color:
-                              coach.eloDelta > 0
-                                ? "var(--status-ready)"
-                                : coach.eloDelta < 0
-                                  ? "var(--status-not)"
-                                  : "var(--text-muted)",
-                          }}
-                        >
-                          {coach.eloDelta > 0 ? `+${coach.eloDelta}` : coach.eloDelta}
-                        </td>
-                        <td className="px-2 py-2.5 text-center font-mono-tabular text-[12.5px] text-[var(--text-secondary)]">
-                          {coach.record}
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <StatusPill status={coach.readyStatus} />
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <HomeCoachPowerTable coaches={coaches} />
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-main)] px-4 py-2.5 text-[11px] text-[var(--text-muted)]">
               <span>Sorted by Elo, then AP rank while tied at the 1,500 Preseason baseline</span>
