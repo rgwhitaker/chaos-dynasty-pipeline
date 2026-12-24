@@ -11,3 +11,4 @@ export * from "./service";
 export * from "./archiveStore";
 export * from "./periodSnapshots";
 export * from "./seasonClose";
+export * from "./fullRosterStorage";
