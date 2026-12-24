@@ -1,4 +1,6 @@
 /** Rating every coach starts from. */
+import { applyEloOffseasonReversion, ELO_OFFSEASON_REVERSION } from "@/lib/season/rollover";
+
 export const ELO_START_RATING = 1500;
 export const DEFAULT_ELO_K_FACTOR = 24;
 
@@ -121,7 +123,12 @@ function playerKey(side: EloSide, memberIds: Map<string, number>): string | unde
  * Rebuild every rating from the start in chronological order. Each game moves
  * both coaches by K × (result − expected result), where result is 1, 0.5, or 0.
  */
-export function replayEloGames(games: EloGame[], coaches: EloCoach[], kFactor: number): EloReplay {
+export function replayEloGames(
+  games: EloGame[],
+  coaches: EloCoach[],
+  kFactor: number,
+  offseasonReversionFactor: number = ELO_OFFSEASON_REVERSION,
+): EloReplay {
   const ratings = new Map<string, EloRating>();
   const history: EloHistoryEntry[] = [];
   const add = (key: string, name: string, discordUserId?: string): EloRating => {
@@ -140,7 +147,14 @@ export function replayEloGames(games: EloGame[], coaches: EloCoach[], kFactor: n
   }
 
   const memberIds = memberIdsByUserName(games);
+  let lastSeason: number | undefined;
   for (const game of sortEloGames(games)) {
+    if (lastSeason !== undefined && game.season > lastSeason && offseasonReversionFactor > 0) {
+      for (const entry of ratings.values()) {
+        entry.rating = applyEloOffseasonReversion(entry.rating, offseasonReversionFactor);
+      }
+    }
+    lastSeason = game.season;
     const keyOne = playerKey(game.sideOne, memberIds);
     const keyTwo = playerKey(game.sideTwo, memberIds);
     if (!keyOne || !keyTwo || keyOne === keyTwo) continue;
