@@ -42,14 +42,27 @@ const showNotes = loadTs("../lib/blitzRoom/showNotes.ts", {
 });
 const perms = loadTs("./permissions.ts", { "@/bot/logger": { logWarn: () => {} } });
 
-test("Option A shared weekly #lobby X-post cap enforces 2/week normal and 3/week on Championship/Draft weeks across Record Book + Blitz", () => {
-  assert.equal(xposts.getSharedWeeklyXpostCap(4), 2);
-  assert.equal(xposts.getSharedWeeklyXpostCap(17), 3);
-  assert.equal(xposts.getSharedWeeklyXpostCap(21), 3);
+test("Option A shared weekly #lobby X-post cap enforces 3/week normal and 4/week on Championship/Draft weeks with +1 reserved for Rumor Mill", () => {
+  assert.equal(xposts.getSharedWeeklyXpostCap(4), 3);
+  assert.equal(xposts.getSharedWeeklyXpostCap(17), 4);
+  assert.equal(xposts.getSharedWeeklyXpostCap(21), 4);
+  assert.equal(xposts.getBaseWeeklyNonRumorXpostCap(4), 2);
+  assert.equal(xposts.getBaseWeeklyNonRumorXpostCap(17), 3);
 
-  /* 1 Record Book + 1 Blitz = 2 -> 0 remaining on regular week */
+  /* 1 Record Book + 1 Blitz + 1 Rumor = 3 -> 0 remaining on regular week */
   assert.equal(
     xposts.getRemainingSharedXpostSlots({
+      weekIndex: 4,
+      recordBookPostedCount: 1,
+      blitzPostedCount: 1,
+      rumorPostedCount: 1,
+    }),
+    0,
+  );
+
+  /* 1 Record Book + 1 Blitz = 2 -> 0 non-rumor remaining on regular week (extra slot reserved for Rumor Mill) */
+  assert.equal(
+    xposts.getRemainingNonRumorXpostSlots({
       weekIndex: 4,
       recordBookPostedCount: 1,
       blitzPostedCount: 1,
@@ -57,12 +70,13 @@ test("Option A shared weekly #lobby X-post cap enforces 2/week normal and 3/week
     0,
   );
 
-  /* 1 Record Book + 1 Blitz = 2 -> 1 remaining on Conference Championship week */
+  /* 1 Record Book + 1 Blitz + 1 Rumor = 3 -> 1 remaining on Conference Championship week */
   assert.equal(
     xposts.getRemainingSharedXpostSlots({
       weekIndex: 17,
       recordBookPostedCount: 1,
       blitzPostedCount: 1,
+      rumorPostedCount: 1,
     }),
     1,
   );
