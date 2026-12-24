@@ -1,5 +1,5 @@
-import { ELO_STAGE } from "@/lib/elo";
-import { getWeekName } from "@/lib/weekSchedule";
+import { formatInGameWeekLabel } from "@/lib/season/labels";
+import { stageIndexForScheduleIndex } from "@/lib/season/phase";
 import type { BlitzMode } from "./types";
 
 /**
@@ -28,10 +28,7 @@ export function isChampionshipOrDraftWeek(weekIndex: number): boolean {
 }
 
 export function stageIndexForWeek(weekIndex: number): number {
-  if (weekIndex === 17) return ELO_STAGE.conferenceChampionship;
-  if (weekIndex >= 18 && weekIndex <= 20) return ELO_STAGE.postseason;
-  if (weekIndex === 21 || weekIndex === 22) return ELO_STAGE.nationalChampionship;
-  return ELO_STAGE.regular;
+  return stageIndexForScheduleIndex(weekIndex);
 }
 
 export function selectBlitzMode(options: {
@@ -74,5 +71,5 @@ export function buildEpisodeKey(options: {
 }
 
 export function formatBlitzWeekLabel(weekIndex: number): string {
-  return getWeekName(weekIndex);
+  return formatInGameWeekLabel(weekIndex);
 }
