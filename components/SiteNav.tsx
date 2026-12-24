@@ -12,6 +12,7 @@ const NAV_LINKS = [
   { href: "/schedule", label: "Schedule" },
   { href: "/rosters", label: "Rosters" },
   { href: "/recruiting", label: "Recruiting" },
+  { href: "/rumor-mill", label: "Rumor Mill" },
   { href: "/records", label: "Record Book" },
   { href: "/history", label: "History" },
   { href: "/newsletter", label: "Daily Drive" },
