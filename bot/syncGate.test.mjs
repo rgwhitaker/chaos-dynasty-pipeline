@@ -13,6 +13,7 @@ const loader = createTsLoader({
     getDynastyApiClient: () => { throw new Error("not used"); },
     getDynastyStatusSnapshot: async () => { throw new Error("not used"); },
   },
+  "@/bot/analyticsRecompute": { recomputeCfbAnalyticsForGate: async () => {} },
   "@/bot/elo": { syncEloRankings: async () => {} },
   "@/bot/records": { processLeagueRecordBook: async () => ({}) },
   "@/bot/seasonContext": {
@@ -202,4 +203,108 @@ test("SYNC_GATE_COLUMNS only selects real columns defined in migration 202612230
   for (const col of SYNC_GATE_COLUMNS.split(",").map((c) => c.trim())) {
     assert.match(sql, new RegExp("\\b" + col + "\\b"), `Missing column ${col} in 000020 migration`);
   }
+});
+
+test("full gate release calls analytics recompute after Elo and before drop planning", async () => {
+  const gateStore = new InMemorySyncGateStore(() => new Date("2026-09-10T15:00:00Z"));
+  const dropStore = new InMemoryScheduledDropStore(() => new Date("2026-09-10T15:00:00Z"));
+  const gate = await openOrSupersedeGateForTransition(null, {
+    dynastyId: "default",
+    periodKey: "1:2026:2",
+    transitionId: 10,
+    seasonYear: 2026,
+    weekIndex: 2,
+    phase: "regular",
+    apiPeriodId: 2,
+    periodFirstSeenAt: "2026-09-10T14:55:00Z",
+    detectedBy: "poll",
+  }, { gateStore, dropStore, cancelPriorBlitzEpisodes: async () => 0 });
+  const openGate = await gateStore.updateGate(gate.id, { state: "open", openedAt: "2026-09-10T15:00:00Z" });
+
+  const order = [];
+  const origInsert = dropStore.insertPlannedDrops.bind(dropStore);
+  dropStore.insertPlannedDrops = async (drops) => {
+    order.push("drops");
+    return origInsert(drops);
+  };
+
+  await executeGateRelease(null, openGate, {
+    gateStore,
+    dropStore,
+    now: () => new Date("2026-09-10T15:00:00Z"),
+    postLobbyAnnouncements: async () => { order.push("lobby"); },
+    refreshStatusDashboard: async () => { order.push("status"); },
+    syncEloOnRelease: async () => { order.push("elo"); },
+    processRecordBookOnRelease: async () => { order.push("records"); },
+    recomputeAnalytics: async () => { order.push("analytics"); },
+    getEffectiveDeadline: async () => null,
+    getSharedCapCounts: async () => ({ recordBookPosted: 0, blitzPosted: 0, pendingRecordBook: 0 }),
+  });
+
+  assert.ok(order.indexOf("elo") < order.indexOf("analytics"));
+  assert.ok(order.indexOf("analytics") < order.indexOf("drops"));
+});
+
+test("analytics recompute rejection is non-fatal and gate release still completes drops", async () => {
+  const gateStore = new InMemorySyncGateStore(() => new Date("2026-09-10T15:00:00Z"));
+  const dropStore = new InMemoryScheduledDropStore(() => new Date("2026-09-10T15:00:00Z"));
+  const gate = await openOrSupersedeGateForTransition(null, {
+    dynastyId: "default",
+    periodKey: "1:2026:3",
+    transitionId: 11,
+    seasonYear: 2026,
+    weekIndex: 3,
+    phase: "regular",
+    apiPeriodId: 3,
+    periodFirstSeenAt: "2026-09-10T14:55:00Z",
+    detectedBy: "poll",
+  }, { gateStore, dropStore, cancelPriorBlitzEpisodes: async () => 0 });
+  const openGate = await gateStore.updateGate(gate.id, { state: "open", openedAt: "2026-09-10T15:00:00Z" });
+
+  const released = await executeGateRelease(null, openGate, {
+    gateStore,
+    dropStore,
+    now: () => new Date("2026-09-10T15:00:00Z"),
+    postLobbyAnnouncements: async () => {},
+    refreshStatusDashboard: async () => {},
+    syncEloOnRelease: async () => {},
+    processRecordBookOnRelease: async () => {},
+    recomputeAnalytics: async () => { throw new Error("simulated analytics failure"); },
+    getEffectiveDeadline: async () => null,
+    getSharedCapCounts: async () => ({ recordBookPosted: 0, blitzPosted: 0, pendingRecordBook: 0 }),
+  });
+
+  assert.ok(released.dropsPlannedAt);
+  assert.ok(released.fanoutCompletedAt);
+});
+
+test("degraded release does not call analytics recompute", async () => {
+  const gateStore = new InMemorySyncGateStore(() => new Date("2026-09-10T15:00:00Z"));
+  const dropStore = new InMemoryScheduledDropStore(() => new Date("2026-09-10T15:00:00Z"));
+  const gate = await openOrSupersedeGateForTransition(null, {
+    dynastyId: "default",
+    periodKey: "1:2026:4",
+    transitionId: 12,
+    seasonYear: 2026,
+    weekIndex: 4,
+    phase: "regular",
+    apiPeriodId: 4,
+    periodFirstSeenAt: "2026-09-10T14:55:00Z",
+    detectedBy: "poll",
+  }, { gateStore, dropStore, cancelPriorBlitzEpisodes: async () => 0 });
+  const degradedGate = await gateStore.updateGate(gate.id, { state: "released_degraded", degradedAt: "2026-09-10T15:30:00Z" });
+
+  let analyticsCalls = 0;
+  await executeGateRelease(null, degradedGate, {
+    gateStore,
+    dropStore,
+    now: () => new Date("2026-09-10T15:30:00Z"),
+    postLobbyAnnouncements: async () => {},
+    refreshStatusDashboard: async () => {},
+    syncEloOnRelease: async () => {},
+    processRecordBookOnRelease: async () => {},
+    recomputeAnalytics: async () => { analyticsCalls += 1; },
+  });
+
+  assert.equal(analyticsCalls, 0);
 });

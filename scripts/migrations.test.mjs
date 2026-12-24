@@ -612,3 +612,35 @@ test("20261223000021_blitz_nullable_totals.sql is additive, idempotent, drops no
   assert.match(schemaText, /over_under numeric\(4,1\),/i);
   assert.match(schemaText, /picked_ou text check \(picked_ou in \('over', 'under'\)\),/i);
 });
+
+test("20261223000023_cfb_precalculated_analytics.sql creates 5 RLS service_role tables, revokes anon/authenticated, has zero double hyphens or em dashes, and is mirrored in schema.sql", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261223000023_cfb_precalculated_analytics.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(
+    new URL("../supabase/schema.sql", import.meta.url),
+    "utf8",
+  );
+  const tables = [
+    "dynasty_team_roster_analytics",
+    "dynasty_matchup_speed_analytics",
+    "dynasty_team_season_analytics",
+    "dynasty_player_season_analytics",
+    "dynasty_analytics_runs",
+  ];
+  for (const tbl of tables) {
+    assert.match(sqlText, new RegExp("create table if not exists public\\." + tbl, "i"));
+    assert.match(sqlText, new RegExp("alter table public\\." + tbl + " enable row level security", "i"));
+    assert.match(schemaText, new RegExp("create table if not exists public\\." + tbl, "i"));
+  }
+  assert.match(sqlText, /revoke all on table[\s\S]*from anon, authenticated/i);
+  assert.match(sqlText, /grant select, insert, update, delete on public\.dynasty_team_roster_analytics to service_role/i);
+  assert.match(sqlText, /grant select, insert, update, delete on public\.dynasty_matchup_speed_analytics to service_role/i);
+  assert.match(sqlText, /grant select, insert, update, delete on public\.dynasty_team_season_analytics to service_role/i);
+  assert.match(sqlText, /grant select, insert, update, delete on public\.dynasty_player_season_analytics to service_role/i);
+  assert.match(sqlText, /grant select, insert on public\.dynasty_analytics_runs to service_role/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2013\u2014\u2015]/);
+});

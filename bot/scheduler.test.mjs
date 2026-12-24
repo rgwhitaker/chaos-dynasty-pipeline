@@ -34,6 +34,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
     "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
+    "@/bot/analyticsRecompute": { maybeCatchUpCfbAnalytics: async () => {} },
     "@/bot/elo": { syncEloRankings: async (_client, value) => {
       calls.push(["elo", value]);
       throw new Error("Elo unavailable");
@@ -98,6 +99,7 @@ test("announcement retries run independently of failed API polls and do not over
     "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": {},
+    "@/bot/analyticsRecompute": { maybeCatchUpCfbAnalytics: async () => {} },
     "@/bot/elo": {},
     "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
     "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
@@ -157,6 +159,7 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
     "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": { processScheduledNewsletter: async () => calls.push(["newsletter"]) },
+    "@/bot/analyticsRecompute": { maybeCatchUpCfbAnalytics: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
     "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
@@ -217,6 +220,7 @@ test("recruiting news hook is awaited inside the poll so later phases and the po
     "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
+    "@/bot/analyticsRecompute": { maybeCatchUpCfbAnalytics: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
     "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
@@ -288,6 +292,7 @@ test("newsletter hook is awaited before the podcast, is overlap-guarded, and log
         }
       },
     },
+    "@/bot/analyticsRecompute": { maybeCatchUpCfbAnalytics: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
     "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
@@ -360,6 +365,7 @@ test("poll calls processDynastyAdvanceNotifications and logs errors without stop
     "@/bot/records": { processLeagueRecordBook: async () => ({ skipped: true, candidatesEvaluated: 0, recordsUpserted: 0, eventsRecorded: 0, alertsPosted: 0 }) },
     "@/bot/blitzRoom": { processBlitzEpisodes: async () => ({ processed: 0 }) },
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
+    "@/bot/analyticsRecompute": { maybeCatchUpCfbAnalytics: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
     "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
@@ -412,6 +418,7 @@ test("advance poll runs silent syncs, then advance card and persistent card, the
     "@/bot/blitzRoom": { processBlitzEpisodes: async () => { calls.push(["podcast"]); return { processed: 0 }; } },
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => calls.push(["xposts"]) },
     "@/bot/newsletter": { processScheduledNewsletter: async () => calls.push(["newsletter"]) },
+    "@/bot/analyticsRecompute": { maybeCatchUpCfbAnalytics: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => calls.push(["elo"]) },
     "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
     "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
@@ -473,6 +480,7 @@ test("5 second announcement retries never run the podcast worker while Dynasty A
     "@/bot/blitzRoom": { processBlitzEpisodes: async () => { podcastCalls++; return { processed: 0 }; } },
     "@/bot/blitzRoomXposts": { processBlitzXposts: async () => {} },
     "@/bot/newsletter": { processScheduledNewsletter: async () => {} },
+    "@/bot/analyticsRecompute": { maybeCatchUpCfbAnalytics: async () => {} },
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
     "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
