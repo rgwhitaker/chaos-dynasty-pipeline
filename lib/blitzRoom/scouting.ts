@@ -223,6 +223,46 @@ function compareStarters(a: ScoutedPlayer, b: ScoutedPlayer): number {
   return a.playerKey - b.playerKey;
 }
 
+function readRawSpeed(p: ScoutingRosterPlayerInput): number | null {
+  const v = p.ratings?.speed;
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/**
+ * Additive starter ordering on raw roster rows, identical to compareStarters on
+ * scouted players: overall descending, then ratings.speed descending (missing
+ * speed sorts last), then player_key ascending.
+ */
+export function compareStarterPriority(
+  a: ScoutingRosterPlayerInput,
+  b: ScoutingRosterPlayerInput,
+): number {
+  if (b.overall !== a.overall) return b.overall - a.overall;
+  const speedDiff = (readRawSpeed(b) ?? -1) - (readRawSpeed(a) ?? -1);
+  if (speedDiff !== 0) return speedDiff;
+  return a.player_key - b.player_key;
+}
+
+/**
+ * Additive helper: top N healthy (injured !== true) raw roster rows whose
+ * position is in the given list, ordered by compareStarterPriority. Lets
+ * consumers build extra groups (safeties, linebackers, tackles, kickers) with
+ * the same comparator and injured rule as the unit groups above.
+ */
+export function selectStarters(
+  players: readonly ScoutingRosterPlayerInput[],
+  positions: readonly string[],
+  limit: number,
+): ScoutingRosterPlayerInput[] {
+  if (limit <= 0) return [];
+  const posSet = new Set(positions.map((p) => p.trim().toUpperCase()));
+  return players
+    .filter((p) => p.injured !== true && posSet.has((p.position ?? "").trim().toUpperCase()))
+    .slice()
+    .sort(compareStarterPriority)
+    .slice(0, limit);
+}
+
 function buildUnitGroup(
   unit: ScoutingUnitKey,
   healthy: readonly ScoutedPlayer[],
