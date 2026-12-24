@@ -62,6 +62,8 @@ export interface BuildPodcastRssOptions {
   author?: string;
   ownerEmail?: string | null;
   unlisted: boolean;
+  /** Canonical season numbers keyed by season year from dynasty_seasons.season_number. */
+  seasonNumbersByYear?: ReadonlyMap<number, number> | Readonly<Record<number, number>>;
 }
 
 export function buildPodcastRssXml(options: BuildPodcastRssOptions): string {
@@ -77,6 +79,20 @@ export function buildPodcastRssXml(options: BuildPodcastRssOptions): string {
 
   const seasonsAsc = Array.from(new Set(eligible.map((e) => e.seasonYear))).sort((a, b) => a - b);
   const seasonNumMap = new Map<number, number>(seasonsAsc.map((yr, idx) => [yr, idx + 1]));
+  if (options.seasonNumbersByYear) {
+    if (options.seasonNumbersByYear instanceof Map) {
+      for (const [yr, num] of options.seasonNumbersByYear.entries()) {
+        seasonNumMap.set(yr, num);
+      }
+    } else {
+      for (const [yr, num] of Object.entries(options.seasonNumbersByYear)) {
+        const parsedYr = Number(yr);
+        if (Number.isInteger(parsedYr) && typeof num === "number") {
+          seasonNumMap.set(parsedYr, num);
+        }
+      }
+    }
+  }
 
   const deliveredAsc = [...eligible].sort((a, b) =>
     (a.deliveredAt ?? a.createdAt).localeCompare(b.deliveredAt ?? b.createdAt),

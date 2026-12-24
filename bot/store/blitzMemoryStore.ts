@@ -9,6 +9,7 @@ import {
   type RawStoredNarrative,
 } from "@/lib/blitzRoom/memory";
 import type { BlitzMemory, BlitzMemoryVinnyLedger, BlitzSpeaker } from "@/lib/blitzRoom/types";
+import { planHostTakeCarryover, planNarrativeCarryover } from "@/lib/season/rollover";
 
 export interface BlitzMemoryStore {
   loadBoundedMemory(input: {
@@ -25,6 +26,11 @@ export interface BlitzMemoryStore {
     weekIndex: number;
     extraction: MemoryExtractionPayload;
   }): Promise<void>;
+  applySeasonRolloverCarryover(input: {
+    dynastyId: string;
+    fromSeasonYear: number;
+    toSeasonYear: number;
+  }): Promise<{ carriedNarratives: number; retiredNarratives: number; retiredTakes: number }>;
 }
 
 class InMemoryBlitzMemoryStore implements BlitzMemoryStore {
@@ -141,6 +147,100 @@ class InMemoryBlitzMemoryStore implements BlitzMemoryStore {
         createdAt: now,
       });
     }
+  }
+
+  async applySeasonRolloverCarryover(input: {
+    dynastyId: string;
+    fromSeasonYear: number;
+    toSeasonYear: number;
+  }): Promise<{ carriedNarratives: number; retiredNarratives: number; retiredTakes: number }> {
+    const now = new Date().toISOString();
+    const outgoingEps = this.episodes
+      .filter((e) => e.dynastyId === input.dynastyId && e.seasonYear === input.fromSeasonYear)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+    const outgoingNarratives = this.narratives.filter(
+      (n) => n.dynastyId === input.dynastyId && n.seasonYear === input.fromSeasonYear,
+    );
+
+    const plan = planNarrativeCarryover(
+      outgoingNarratives.map((n) => {
+        const epIdx = outgoingEps.findIndex((ep) => ep.createdAt <= n.updatedAt);
+        const episodesSinceLastReference = epIdx >= 0 ? epIdx : outgoingEps.length;
+        return {
+          id: n.id,
+          type: n.type,
+          status: n.status,
+          subjectCoach: n.subjectCoach,
+          subjectTeam: n.subjectTeam,
+          title: n.title,
+          detail: n.detail,
+          originWeekLabel: n.originWeekLabel,
+          episodesSinceLastReference,
+        };
+      }),
+    );
+
+    for (const retireId of plan.retireIds) {
+      const target = this.narratives.find((n) => n.id === retireId);
+      if (target) {
+        target.status = "retired";
+        target.updatedAt = now;
+      }
+    }
+
+    let carriedNarratives = 0;
+    for (const item of plan.carryOver) {
+      const existsInNew = this.narratives.some(
+        (n) =>
+          n.dynastyId === input.dynastyId &&
+          n.seasonYear === input.toSeasonYear &&
+          n.type === item.type &&
+          n.title.toLowerCase() === item.title.toLowerCase(),
+      );
+      if (!existsInNew) {
+        this.narratives.push({
+          id: "nar-" + this.narratives.length,
+          dynastyId: input.dynastyId,
+          seasonYear: input.toSeasonYear,
+          type: item.type as RawStoredNarrative["type"],
+          subjectCoach: item.subjectCoach,
+          subjectTeam: item.subjectTeam ?? null,
+          title: item.title,
+          detail: item.detail,
+          originWeekLabel: item.originWeekLabel ?? null,
+          status: "active",
+          updatedAt: now,
+        });
+        carriedNarratives++;
+      }
+    }
+
+    const outgoingTakes = this.takes.filter(
+      (t) => t.dynastyId === input.dynastyId && t.seasonYear === input.fromSeasonYear,
+    );
+    const takePlan = planHostTakeCarryover(
+      outgoingTakes.map((t) => ({
+        id: t.id,
+        speaker: t.speaker,
+        claim: t.stance,
+        outcome: t.outcome as "open" | "hit" | "miss" | "push" | "retired",
+        scope: "season",
+      })),
+    );
+    for (const retireId of takePlan.retireIds) {
+      const target = this.takes.find((t) => t.id === retireId);
+      if (target && target.outcome === "open") {
+        target.outcome = "pushed";
+        target.receiptNote = target.receiptNote ?? "Retired at season rollover.";
+      }
+    }
+
+    return {
+      carriedNarratives,
+      retiredNarratives: plan.retireIds.length,
+      retiredTakes: takePlan.retireIds.length,
+    };
   }
 }
 
@@ -335,10 +435,120 @@ class SupabaseBlitzMemoryStore implements BlitzMemoryStore {
       });
     }
 
+
     await this.client
       .from("dynasty_blitz_episodes")
       .update({ memory_extracted_at: new Date().toISOString() })
       .eq("id", input.episodeId);
+  }
+
+  async applySeasonRolloverCarryover(input: {
+    dynastyId: string;
+    fromSeasonYear: number;
+    toSeasonYear: number;
+  }): Promise<{ carriedNarratives: number; retiredNarratives: number; retiredTakes: number }> {
+    const [epsRes, narsRes, takesRes] = await Promise.all([
+      this.client
+        .from("dynasty_blitz_episodes")
+        .select("id")
+        .eq("dynasty_id", input.dynastyId)
+        .eq("season_year", input.fromSeasonYear)
+        .eq("status", "delivered")
+        .eq("is_dry_run", false)
+        .order("delivered_at", { ascending: false })
+        .limit(12),
+      this.client
+        .from("dynasty_blitz_narratives")
+        .select("id, narrative_type, subject_coach_name, title, detail, status, last_referenced_episode_id")
+        .eq("dynasty_id", input.dynastyId)
+        .eq("season_year", input.fromSeasonYear)
+        .eq("status", "active"),
+      this.client
+        .from("dynasty_blitz_host_takes")
+        .select("id, speaker, stance_text, outcome_status")
+        .eq("dynasty_id", input.dynastyId)
+        .eq("season_year", input.fromSeasonYear)
+        .eq("outcome_status", "open"),
+    ]);
+
+    const epIds = (epsRes.data ?? []).map((r: Record<string, unknown>) => String(r.id));
+    const plan = planNarrativeCarryover(
+      (narsRes.data ?? []).map((row: Record<string, unknown>) => {
+        const refId = row.last_referenced_episode_id ? String(row.last_referenced_episode_id) : "";
+        const refIdx = refId ? epIds.indexOf(refId) : -1;
+        return {
+          id: String(row.id),
+          type: String(row.narrative_type),
+          status: String(row.status) as "active" | "resolved" | "retired",
+          subjectCoach: row.subject_coach_name ? String(row.subject_coach_name) : null,
+          title: String(row.title),
+          detail: String(row.detail),
+          episodesSinceLastReference: refIdx >= 0 ? refIdx : epIds.length,
+        };
+      }),
+    );
+
+    if (plan.retireIds.length > 0) {
+      await this.client
+        .from("dynasty_blitz_narratives")
+        .update({ status: "retired", updated_at: new Date().toISOString() })
+        .in("id", plan.retireIds);
+    }
+
+    let carriedNarratives = 0;
+    for (const item of plan.carryOver) {
+      const existing = await this.client
+        .from("dynasty_blitz_narratives")
+        .select("id")
+        .eq("dynasty_id", input.dynastyId)
+        .eq("season_year", input.toSeasonYear)
+        .eq("narrative_type", item.type)
+        .ilike("title", item.title)
+        .limit(1)
+        .maybeSingle();
+      if (existing.data?.id) {
+        continue;
+      }
+      const inserted = await this.client.from("dynasty_blitz_narratives").insert({
+        dynasty_id: input.dynastyId,
+        season_year: input.toSeasonYear,
+        subject_coach_name: item.subjectCoach,
+        narrative_type: item.type,
+        title: item.title,
+        detail: item.detail,
+        status: "active",
+      });
+      if (!inserted.error) {
+        carriedNarratives++;
+      }
+    }
+
+    const takePlan = planHostTakeCarryover(
+      (takesRes.data ?? []).map((row: Record<string, unknown>) => ({
+        id: String(row.id),
+        speaker: String(row.speaker),
+        claim: String(row.stance_text),
+        outcome: "open" as const,
+        scope: "season" as const,
+      })),
+    );
+
+    if (takePlan.retireIds.length > 0) {
+      await this.client
+        .from("dynasty_blitz_host_takes")
+        .update({
+          outcome_status: "pushed",
+          receipt_note: "Retired at season rollover.",
+        })
+        .in("id", takePlan.retireIds)
+        .eq("outcome_status", "open");
+    }
+
+    return {
+      carriedNarratives,
+      retiredNarratives: plan.retireIds.length,
+      retiredTakes: takePlan.retireIds.length,
+    };
   }
 }
 

@@ -1,3 +1,4 @@
+import { formatInGameWeekLabelFromRaw } from "@/lib/season/labels";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as fontkit from "fontkit";
@@ -373,12 +374,9 @@ function formatEasternTime(value: string): string {
 
 /** Strict in-game label: raw API period text such as "2026 PRE Wk 1" becomes "Preseason". */
 export function toInGameWeekLabel(label: string): string {
-  const trimmed = label.trim().replace(/\s+/g, " ");
-  const stripped = trimmed.replace(/^\d{4}\s*[-:]?\s*/, "").trim();
-  if (/^pre(?:season|[\s-]?season)?(?:\s*(?:wk\.?|week)\s*\d+)?$/i.test(stripped)) {
-    return "Preseason";
-  }
-  return trimmed || "Current week";
+  const trimmed = label.trim();
+  if (!trimmed) return "Current week";
+  return formatInGameWeekLabelFromRaw(trimmed);
 }
 
 function contextLine(member: DynastyStatusPosterMember): string {

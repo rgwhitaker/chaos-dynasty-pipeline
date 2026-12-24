@@ -23,7 +23,8 @@ import {
   renderDynastyStatusPoster,
   type DynastyStatusPosterMember,
 } from "@/bot/ui/dynastyStatusPoster";
-import { findWeekIndexByName, getWeekName } from "@/lib/weekSchedule";
+import { formatInGameWeekLabelFromRaw } from "@/lib/season/labels";
+import { getWeekName } from "@/lib/weekSchedule";
 import type { EloRankings } from "@/bot/elo";
 import type { Standing, StandingsResponse } from "cfb27-dynasty";
 
@@ -43,18 +44,13 @@ export interface DynastyMembersMessageDeps {
  * becomes "Preseason"; labels that already mirror the game pass through.
  */
 export function toInGameWeekLabel(label: string, season?: number): string {
-  const trimmed = label.trim().replace(/\s+/g, " ");
-  const yearPrefix = season !== undefined ? new RegExp(`^${season}\\s*[-:]?\\s*`, "i") : /^\d{4}\s*[-:]?\s*/;
-  const stripped = trimmed.replace(yearPrefix, "").trim();
-  if (/^pre(?:season|[-\s]?season)?(?:\s*(?:wk\.?|week)\s*\d+)?$/i.test(stripped)) {
-    return "Preseason";
-  }
-  const regular = stripped.match(/^(?:reg(?:ular)?(?:\s*season)?)\s*[-:]?\s*(?:wk\.?|week)\s*(\d+)$/i);
-  if (regular) {
-    const idx = findWeekIndexByName(`Week ${Math.max(0, Number(regular[1]) - 1)}`);
-    if (idx >= 0) return getWeekName(idx);
-  }
-  return trimmed || "Current week";
+  const trimmed = label.trim();
+  if (!trimmed) return "Current week";
+  const stripped =
+    season !== undefined
+      ? trimmed.replace(new RegExp(`^${season}\\s*[-:]?\\s*`, "i"), "").trim()
+      : trimmed;
+  return formatInGameWeekLabelFromRaw(stripped || trimmed);
 }
 
 interface StatusDataClient {
