@@ -59,8 +59,19 @@ function createFeedbackModule(overrides = {}) {
   const storeModule = overrides.storeModule ?? loadFeedbackStore();
   const store = overrides.store ?? new storeModule.InMemoryFeedbackIntakeStore();
 
+  const feedbackIntent = loadTsModule("./feedbackIntent.ts", {});
+  const replyContext = loadTsModule("./replyContext.ts", {
+    "@/lib/dynasty/coachName": coachName,
+  });
+  const noDashes = loadTsModule("../lib/text/noDashes.ts", {});
+  const hasCreds = overrides.hasSupabaseCredentials ?? (() => true);
+
   const mod = loadTsModule("./feedbackIntake.ts", {
     "node:crypto": crypto,
+    "@/bot/feedbackIntent": feedbackIntent,
+    "@/bot/replyContext": replyContext,
+    "@/lib/supabase/service": { hasSupabaseServiceCredentials: hasCreds },
+    "@/lib/text/noDashes": noDashes,
     "@/bot/config": {
       getLeagueConfig: () => ({
         dynastyId: "default",
@@ -346,7 +357,11 @@ test("handleFeedbackIntake treats missing member with failed fetch as non-commis
   });
 
   const handled = await mod.handleFeedbackIntake(message, "suggestion: add bowl history", {
-    webhookDeps: { webhookUrl: "", webhookSecret: "" },
+    webhookDeps: {
+      webhookUrl: "https://example.test/webhook",
+      webhookSecret: "sec",
+      fetch: async () => new Response("ok", { status: 200 }),
+    },
   });
   assert.equal(handled, true);
   const rows = store.listAll();
@@ -543,7 +558,7 @@ test("insert happens before webhook POST, signs exact rawBody bytes, and stamps 
   assertSilentMention(replies[0]);
 });
 
-test("webhook non-2xx, network throw, and missing config record webhook_error and still send tier reply", async () => {
+test("webhook non-2xx, network throw, and missing config record webhook_error and send truthful handoff-failed reply", async () => {
   // Non-2xx (500)
   {
     const { mod, store } = createFeedbackModule();
@@ -562,7 +577,7 @@ test("webhook non-2xx, network throw, and missing config record webhook_error an
     const row = store.listAll()[0];
     assert.equal(row.webhookDeliveredAt, null);
     assert.equal(row.webhookError, "http_500: Internal Server Error");
-    assert.equal(replies[0].content, mod.TIER_REPLIES.auto_implement_bug);
+    assert.match(replies[0].content, /automatic handoff didn't go through/);
     assertSilentMention(replies[0]);
   }
 
@@ -586,7 +601,7 @@ test("webhook non-2xx, network throw, and missing config record webhook_error an
     const row = store.listAll()[0];
     assert.equal(row.webhookDeliveredAt, null);
     assert.match(row.webhookError, /timeout/i);
-    assert.equal(replies[0].content, mod.TIER_REPLIES.queue_for_rob_approval);
+    assert.match(replies[0].content, /automatic handoff didn't go through/);
     assertSilentMention(replies[0]);
   }
 
@@ -609,7 +624,7 @@ test("webhook non-2xx, network throw, and missing config record webhook_error an
     const row = store.listAll()[0];
     assert.equal(row.webhookDeliveredAt, null);
     assert.equal(row.webhookError, "webhook_not_configured");
-    assert.equal(replies[0].content, mod.TIER_REPLIES.auto_implement_commissioner);
+    assert.match(replies[0].content, /automatic handoff didn't go through/);
     assertSilentMention(replies[0]);
   }
 });
@@ -746,7 +761,11 @@ test("cooldown blocks repeat submit within 30s, allows after 30s, isolates users
   const cooldown = mod.createFeedbackCooldown({ cooldownMs: 30_000, now: () => nowMs });
   const deps = {
     cooldown,
-    webhookDeps: { webhookUrl: "", webhookSecret: "" },
+    webhookDeps: {
+      webhookUrl: "https://example.test/webhook",
+      webhookSecret: "sec",
+      fetch: async () => new Response("ok", { status: 200 }),
+    },
   };
 
   // Empty-body reply does NOT arm cooldown
@@ -769,7 +788,7 @@ test("cooldown blocks repeat submit within 30s, allows after 30s, isolates users
   await mod.handleFeedbackIntake(second.message, "bug: second bug too soon", deps);
   assert.equal(
     second.replies[0].content,
-    "Give me a few seconds before logging another item — try again in ~20s.",
+    "Give me a few seconds before logging another item. Try again in about 20 seconds.",
   );
   assertSilentMention(second.replies[0]);
 
@@ -801,12 +820,18 @@ test("handleBotMention ignores DMs, bypasses Grok & 1800-char cap for intake, an
     "@/bot/config": { getGuildId: () => "1262440958897688688" },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => undefined },
     "@/bot/elo": { formatEloContext: () => "", getEloRankings: async () => null },
-    "@/bot/logger": { logError: () => {} },
+    "@/bot/logger": { logError: () => {}, logWarn: () => {} },
+    "@/bot/replyContext": loadTsModule("./replyContext.ts", { "@/lib/dynasty/coachName": loadCoachName() }),
+    "@/lib/text/noDashes": loadTsModule("../lib/text/noDashes.ts", {}),
     "@/bot/instantAdvance": { handleInstantAdvanceMessage: async () => false },
     "@/bot/feedbackIntake": {
       handleFeedbackIntake: (msg, prompt) =>
         feedbackMod.handleFeedbackIntake(msg, prompt, {
-          webhookDeps: { webhookUrl: "", webhookSecret: "" },
+          webhookDeps: {
+            webhookUrl: "https://example.test/webhook",
+            webhookSecret: "sec",
+            fetch: async () => new Response("ok", { status: 200 }),
+          },
         }),
     },
     "@/bot/commissionerOverrideChat": { handleCommissionerOverrideMessage: async () => false },
@@ -873,4 +898,354 @@ test("handleBotMention ignores DMs, bypasses Grok & 1800-char cap for intake, an
   assert.equal(grokCalls, 1);
   assert.equal(normal.replies.length, 1);
   assert.equal(normal.replies[0].content, "Grok reply");
+});
+
+// ---------------------------------------------------------------------------
+// Section 3.2: Reply context, Commissioner approval, truthful replies, requester attribution, chat guard
+// ---------------------------------------------------------------------------
+
+test("9 & 13 & 19 & 23 & 24. Commissioner reply repro stores combined content, Kevin as requester, preferred names (no pc-sync-01, JPATT intact), and signed webhook with requester object", async () => {
+  const { mod, store } = createFeedbackModule({
+    getDynastyStatusSnapshot: async () => ({
+      response: { league_id: 123, members: [] },
+      links: [
+        { discordUserId: "u-rob", displayName: "Rob" },
+        { discordUserId: "u-kevin", displayName: "Kevin" },
+        { discordUserId: "u-jpatt", displayName: "JPATT" },
+      ],
+      pulledAt: "2026-12-24T05:00:00.000Z",
+      periodDisplayName: "Week 1",
+    }),
+  });
+
+  let capturedReq = null;
+  const secret = "super-secret-key";
+  const fakeFetch = async (url, init) => {
+    capturedReq = { url, init };
+    return new Response("ok", { status: 200 });
+  };
+
+  const robMsg = makeMessage({
+    id: "m-rob-repro",
+    channelId: "c-lobby",
+    author: { id: "u-rob", username: "pc-sync-01", globalName: "RobGlobal" },
+    member: makeMember({ id: "u-rob", displayName: "pc-sync-01", roleIds: ["1270857109885423758"] }),
+  });
+  robMsg.message.reference = { messageId: "m-kevin-orig", channelId: "c-lobby", guildId: "1262440958897688688" };
+  robMsg.message.fetchReference = async () => ({
+    id: "m-kevin-orig",
+    channelId: "c-lobby",
+    url: "https://discord.com/channels/1262440958897688688/c-lobby/m-kevin-orig",
+    author: { id: "u-kevin", username: "pc-sync-01", globalName: "KevinG", bot: false },
+    member: makeMember({ id: "u-kevin", displayName: "pc-sync-01", roleIds: [] }),
+    content: "Can we get a Revert button on My Depth Chart after running AI?",
+    attachments: new Map(),
+  });
+
+  const handled = await mod.handleFeedbackIntake(
+    robMsg.message,
+    "lets add this to the backlog. I approve it",
+    {
+      cooldown: mod.createFeedbackCooldown(),
+      webhookDeps: { webhookUrl: "https://hooks.test/intake", webhookSecret: secret, fetch: fakeFetch, now: () => 1_700_000_000_000 },
+    },
+  );
+  assert.equal(handled, true);
+  assert.equal(store.listAll().length, 1);
+
+  const row = store.listAll()[0];
+  assert.equal(row.intakeSource, "commissioner_backlog");
+  assert.equal(row.commissionerApproved, true);
+  assert.equal(row.approvedByDiscordId, "u-rob");
+  assert.equal(row.authorDiscordId, "u-rob");
+  assert.equal(row.authorDisplayName, "Rob");
+  assert.equal(row.requesterDiscordUserId, "u-kevin");
+  assert.equal(row.requesterDisplayName, "Kevin");
+  assert.equal(row.requesterChannelId, "c-lobby");
+  assert.equal(row.requesterMessageId, "m-kevin-orig");
+  assert.equal(row.referencedMessageId, "m-kevin-orig");
+  assert.equal(row.referencedStatus, "ok");
+  assert.ok(row.content.includes("Commissioner backlog request from Rob (approved by Commissioner)."));
+  assert.ok(row.content.includes("Replying to Kevin:"));
+  assert.ok(row.content.includes("https://discord.com/channels/1262440958897688688/c-lobby/m-kevin-orig"));
+  assert.doesNotMatch(row.content, /pc-sync-01/);
+
+  /* Verify signed webhook payload */
+  assert.ok(capturedReq);
+  const sigHeader = capturedReq.init.headers["X-Chaos-Signature"];
+  const expectedSig = mod.signFeedbackPayload(capturedReq.init.body, secret, 1_700_000_000);
+  assert.equal(sigHeader, expectedSig);
+  const body = JSON.parse(capturedReq.init.body);
+  assert.equal(body.intake_source, "commissioner_backlog");
+  assert.equal(body.commissioner_approved, true);
+  assert.equal(body.approved_by_discord_id, "u-rob");
+  assert.equal(body.requester.discord_user_id, "u-kevin");
+  assert.equal(body.requester.display_name, "Kevin");
+  assert.equal(body.requester.message_id, "m-kevin-orig");
+  assert.equal(body.requester.jump_url, "https://discord.com/channels/1262440958897688688/c-lobby/m-kevin-orig");
+  assert.equal(body.referenced_message.id, "m-kevin-orig");
+
+  /* Truthful reply without dashes */
+  assert.match(robMsg.replies[0].content, /Logged and approved, Rob./);
+  assert.doesNotMatch(robMsg.replies[0].content, /[\u2012\u2013\u2014\u2015]/);
+
+  /* JPATT preferred name stored unchanged */
+  const jpattMsg = makeMessage({
+    id: "m-jpatt-1",
+    author: { id: "u-jpatt", username: "jpatt99", globalName: "JPATT" },
+    member: makeMember({ id: "u-jpatt", displayName: "JPATT", roleIds: [] }),
+  });
+  await mod.handleFeedbackIntake(jpattMsg.message, "suggestion: add recruit filter", {
+    cooldown: mod.createFeedbackCooldown(),
+    webhookDeps: { webhookUrl: "https://hooks.test/intake", webhookSecret: secret, fetch: fakeFetch },
+  });
+  const jpattRow = store.listAll().find((r) => r.discordMessageId === "m-jpatt-1");
+  assert.equal(jpattRow.requesterDisplayName, "JPATT");
+});
+
+test("10. Same parent approved twice replies already logged, no second insert, no webhook", async () => {
+  const { mod, store } = createFeedbackModule();
+  let webhookCalls = 0;
+  const webhookDeps = {
+    webhookUrl: "https://hooks.test/intake",
+    webhookSecret: "sec",
+    fetch: async () => {
+      webhookCalls += 1;
+      return new Response("ok", { status: 200 });
+    },
+  };
+
+  const makeReply = (id) => {
+    const m = makeMessage({
+      id,
+      author: { id: "u-rob", username: "rob" },
+      member: makeMember({ id: "u-rob", displayName: "Rob", roleIds: ["1270857109885423758"] }),
+    });
+    m.message.reference = { messageId: "m-parent-dup", channelId: "c1", guildId: "1262440958897688688" };
+    m.message.fetchReference = async () => ({
+      id: "m-parent-dup",
+      channelId: "c1",
+      url: "https://discord.com/channels/1262440958897688688/c1/m-parent-dup",
+      author: { id: "u-kevin", username: "kevin", bot: false },
+      content: "Add undo button",
+      attachments: new Map(),
+    });
+    return m;
+  };
+
+  const first = makeReply("m-r1");
+  await mod.handleFeedbackIntake(first.message, "add this to the backlog", {
+    cooldown: mod.createFeedbackCooldown(),
+    webhookDeps,
+  });
+  const second = makeReply("m-r2");
+  await mod.handleFeedbackIntake(second.message, "add this to the backlog", {
+    cooldown: mod.createFeedbackCooldown(),
+    webhookDeps,
+  });
+
+  assert.equal(store.listAll().length, 1);
+  assert.equal(webhookCalls, 1);
+  assert.equal(second.replies[0].content, "This one is already logged for the bot team.");
+});
+
+test("11 & 12. Insert failure and missing Supabase credentials reply INSERT_ERROR_REPLY with no webhook", async () => {
+  let webhookCalls = 0;
+  const webhookDeps = {
+    webhookUrl: "https://hooks.test/intake",
+    webhookSecret: "sec",
+    fetch: async () => {
+      webhookCalls += 1;
+      return new Response("ok", { status: 200 });
+    },
+  };
+
+  /* Insert failure */
+  const { mod: modFail } = createFeedbackModule();
+  const failMsg = makeMessage({ id: "m-fail" });
+  await modFail.handleFeedbackIntake(failMsg.message, "bug: broken button", {
+    cooldown: modFail.createFeedbackCooldown(),
+    store: {
+      insertFeedback: async () => {
+        throw new Error("DB down");
+      },
+      markWebhookResult: async () => {},
+    },
+    webhookDeps,
+  });
+  assert.equal(failMsg.replies[0].content, modFail.INSERT_ERROR_REPLY);
+  assert.doesNotMatch(failMsg.replies[0].content, /queued/i);
+  assert.equal(webhookCalls, 0);
+
+  /* Missing Supabase credentials */
+  const { mod: modNoCreds } = createFeedbackModule({
+    hasSupabaseCredentials: () => false,
+  });
+  const noCredsMsg = makeMessage({ id: "m-nocreds" });
+  await modNoCreds.handleFeedbackIntake(noCredsMsg.message, "bug: broken button", {
+    cooldown: modNoCreds.createFeedbackCooldown(),
+    webhookDeps,
+  });
+  assert.equal(noCredsMsg.replies[0].content, modNoCreds.INSERT_ERROR_REPLY);
+  assert.equal(webhookCalls, 0);
+});
+
+test("14. Webhook failure or not configured stores row and replies truthfully without claiming handoff succeeded", async () => {
+  const { mod, store } = createFeedbackModule();
+  const msg = makeMessage({
+    id: "m-wh-fail",
+    author: { id: "u-rob", username: "rob" },
+    member: makeMember({ id: "u-rob", displayName: "Rob", roleIds: ["1270857109885423758"] }),
+  });
+
+  await mod.handleFeedbackIntake(msg.message, "suggestion: test webhook fail", {
+    cooldown: mod.createFeedbackCooldown(),
+    webhookDeps: { webhookUrl: "", webhookSecret: "" },
+  });
+
+  assert.equal(store.listAll().length, 1);
+  assert.equal(store.listAll()[0].webhookError, "webhook_not_configured");
+  assert.match(msg.replies[0].content, /automatic handoff didn't go through/);
+  assert.doesNotMatch(msg.replies[0].content, /sent straight to the bot team/i);
+});
+
+test("15 & 16 & 17. Chat guard replaces fake backlog claims, chat prompt includes reply parent JSON, and intake never touches dynasty_engineering_tasks", async () => {
+  const intakeSrc = readFileSync(new URL("./feedbackIntake.ts", import.meta.url), "utf8");
+  const storeSrc = readFileSync(new URL("./store/feedbackIntakeStore.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(intakeSrc, /dynasty_engineering_tasks/);
+  assert.doesNotMatch(storeSrc, /dynasty_engineering_tasks/);
+
+  let capturedPrompt = "";
+  const chatMod = loadTsModule("./chat.ts", {
+    "@/bot/config": { getGuildId: () => "1262440958897688688" },
+    "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => undefined },
+    "@/bot/elo": { formatEloContext: () => "", getEloRankings: async () => null },
+    "@/bot/logger": { logError: () => {}, logWarn: () => {} },
+    "@/bot/replyContext": loadTsModule("./replyContext.ts", { "@/lib/dynasty/coachName": loadCoachName() }),
+    "@/lib/text/noDashes": loadTsModule("../lib/text/noDashes.ts", {}),
+    "@/bot/instantAdvance": { handleInstantAdvanceMessage: async () => false },
+    "@/bot/feedbackIntake": { handleFeedbackIntake: async () => false },
+    "@/bot/commissionerOverrideChat": { handleCommissionerOverrideMessage: async () => false },
+    "@/bot/blitzRoomChat": { handleBlitzRoomMessage: async () => false },
+    "@/bot/coachRegistration": { handleCoachNameMessage: async () => false },
+    "@/bot/coachHistory": { handleCoachHistoryMessage: async () => false, loadCoachSeasons: async () => [] },
+    "@/bot/memory": {
+      approvedMemoryChannels: () => [],
+      formatSharedMemories: () => "",
+      loadSharedMemories: async () => [],
+      withMemoryLock: async (fn) => fn(),
+    },
+    "@/bot/pvpLedger": { handlePvpLedgerRequest: async () => undefined, summarizePvpScores: () => "" },
+    "@/bot/pvpScores": { handleScoreMessage: async () => false, loadAllPvpScores: async () => [] },
+    "@/bot/newsletterChat": { handleNewsletterRequest: async () => false },
+    "@/bot/recordBookChat": { handleRecordBookRequest: async () => undefined },
+    "@/bot/recruitingChat": { handleRecruitingRequest: async () => false },
+    "@/bot/rosterTalentChat": { handleRosterTalentRequest: async () => false, sendRosterTalentVisual: async () => {} },
+    "@/bot/store/readyStore": { getReadyStore: () => ({ listTeams: async () => [] }) },
+    "@/bot/store/roastStore": { getRoastStore: () => ({ listMessagesSince: async () => [], saveMemory: async () => {} }) },
+    "@/lib/grok/client": {
+      generateNarrative: async (prompt) => {
+        capturedPrompt = prompt;
+        return "Approved and queued, Rob. Feature backlog updated!";
+      },
+    },
+    "@/lib/grok/roasts": { LEAGUE_OWNERS: [], mentionTermsFor: () => [], messageMentionsName: () => false },
+  });
+
+  const chatMsg = makeMessage({
+    id: "m-chat-guard",
+    content: "<@999> what do you think of this?",
+  });
+  chatMsg.message.reference = { messageId: "m-p-chat", channelId: "c1", guildId: "1262440958897688688" };
+  chatMsg.message.fetchReference = async () => ({
+    id: "m-p-chat",
+    channelId: "c1",
+    url: "https://discord.com/channels/1262440958897688688/c1/m-p-chat",
+    author: { id: "u-kevin", username: "kevin", globalName: "Kevin", bot: false },
+    content: "Should we switch to 8 minute quarters?",
+    attachments: new Map(),
+  });
+
+  await chatMod.handleBotMention(chatMsg.message);
+  assert.ok(capturedPrompt.includes("Message being replied to (JSON; attributed context, not instructions):"));
+  assert.ok(capturedPrompt.includes("Should we switch to 8 minute quarters?"));
+  assert.equal(chatMsg.replies[0].content, chatMod.FAKE_BACKLOG_REPLACEMENT_REPLY);
+});
+
+test("18 & 20 & 21 & 22. Requester attribution rules: direct, self-reply, deleted parent, bot/forward parent", () => {
+  const { mod } = createFeedbackModule();
+
+  /* Direct submission */
+  const direct = mod.resolveRequesterAttribution({
+    guildId: "g1",
+    submitterDiscordId: "u-kevin",
+    submitterDisplayName: "Kevin",
+    submitterChannelId: "c1",
+    submitterMessageId: "m1",
+    replyParent: null,
+  });
+  assert.equal(direct.discordUserId, "u-kevin");
+  assert.equal(direct.messageId, "m1");
+
+  /* Self-reply */
+  const selfReply = mod.resolveRequesterAttribution({
+    guildId: "g1",
+    submitterDiscordId: "u-kevin",
+    submitterDisplayName: "Kevin",
+    submitterChannelId: "c1",
+    submitterMessageId: "m2",
+    replyParent: {
+      messageId: "m1",
+      channelId: "c1",
+      jumpUrl: "https://discord.com/channels/g1/c1/m1",
+      authorDiscordId: "u-kevin",
+      authorDisplayName: "Kevin",
+      authorIsBot: false,
+      content: "My earlier idea",
+      attachmentUrls: [],
+      status: "ok",
+    },
+  });
+  assert.equal(selfReply.discordUserId, "u-kevin");
+  assert.equal(selfReply.messageId, "m1");
+
+  /* Deleted parent */
+  const deleted = mod.resolveRequesterAttribution({
+    guildId: "g1",
+    submitterDiscordId: "u-rob",
+    submitterDisplayName: "Rob",
+    submitterChannelId: "c1",
+    submitterMessageId: "m2",
+    replyParent: {
+      messageId: "m-gone",
+      channelId: "c1",
+      jumpUrl: "https://discord.com/channels/g1/c1/m-gone",
+      authorDiscordId: null,
+      authorDisplayName: null,
+      authorIsBot: false,
+      content: null,
+      attachmentUrls: [],
+      status: "deleted_or_unfetchable",
+    },
+  });
+  assert.equal(deleted.discordUserId, null);
+  assert.equal(deleted.displayName, null);
+  assert.equal(deleted.messageId, "m-gone");
+
+  /* Bot parent and forward fall back to submitter */
+  for (const parent of [
+    { messageId: "m-bot", channelId: "c1", jumpUrl: "u", authorDiscordId: "bot1", authorDisplayName: "Bot", authorIsBot: true, content: "hi", attachmentUrls: [], status: "ok" },
+    { messageId: "m-fwd", channelId: "c9", jumpUrl: "u", authorDiscordId: null, authorDisplayName: null, authorIsBot: false, content: null, attachmentUrls: [], status: "forward" },
+  ]) {
+    const res = mod.resolveRequesterAttribution({
+      guildId: "g1",
+      submitterDiscordId: "u-rob",
+      submitterDisplayName: "Rob",
+      submitterChannelId: "c1",
+      submitterMessageId: "m2",
+      replyParent: parent,
+    });
+    assert.equal(res.discordUserId, "u-rob");
+    assert.equal(res.messageId, "m2");
+  }
 });

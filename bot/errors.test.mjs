@@ -88,7 +88,8 @@ test("stopScheduler and stopOnedriveMonitor clear their intervals when stopDisco
 
   const schedMod = { exports: {} };
   const schedDeps = {
-    "@/bot/config": { getDynastyApiKey: () => "key", areMatchupPreviewsEnabled: () => false, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
+    "@/lib/text/noDashes": { installDiscordNoDashGuard: () => {} },
+      "@/bot/config": { getDynastyApiKey: () => "key", areMatchupPreviewsEnabled: () => false, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: () => {} },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
@@ -102,7 +103,8 @@ test("stopScheduler and stopOnedriveMonitor clear their intervals when stopDisco
     "@/bot/records": { processLeagueRecordBook: async () => ({ skipped: true, candidatesEvaluated: 0, recordsUpserted: 0, eventsRecorded: 0, alertsPosted: 0 }) },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
-    "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
+    "@/bot/requesterShipNotifier": { processRequesterShipNotifications: async () => ({ notified: 0, skipped: 0, failed: 0 }) },
+      "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
     "@/bot/syncGate": { ensureSyncGateTickRunning: () => {}, evaluateActiveGates: async () => ({ evaluated: 0, waitingRemaining: 0 }), isPeriodGateWaiting: async () => false, openOrSupersedeGateForTransition: async () => ({}), stopSyncGateTick: () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
   };

@@ -2,25 +2,41 @@ import crypto from "node:crypto";
 import type { GuildMember, Message } from "discord.js";
 import { getLeagueConfig } from "@/bot/config";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import {
+  detectFeedbackIntent,
+  MAX_FEEDBACK_CONTENT_LENGTH,
+  parseFeedbackIntake,
+  type FeedbackParse,
+  type IntakeIntent,
+} from "@/bot/feedbackIntent";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import { hasCommissionerRole } from "@/bot/permissions";
+import { loadReplyParent, type ReplyParentContext } from "@/bot/replyContext";
 import type { DynastyMemberLink } from "@/bot/store/dynastyMemberLinks";
 import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
 import type {
   FeedbackIntakeStore,
   FeedbackKind,
+  IntakeSource,
+  ReferencedMessageStatus,
   TriageTier,
   WebhookResultUpdate,
 } from "@/bot/store/feedbackIntakeStore";
 import { getFeedbackIntakeStore } from "@/bot/store/feedbackIntakeStore";
 import { resolveCoachDisplayName } from "@/lib/dynasty/coachName";
+import { hasSupabaseServiceCredentials } from "@/lib/supabase/service";
+import { sanitizeNoDashes } from "@/lib/text/noDashes";
 import type { LeagueConfig } from "@/lib/types";
 
-export type { FeedbackKind, TriageTier };
-
-export type FeedbackParse =
-  | { matched: false }
-  | { matched: true; kind: FeedbackKind; content: string; truncated: boolean; empty: boolean };
+export {
+  detectFeedbackIntent,
+  MAX_FEEDBACK_CONTENT_LENGTH,
+  parseFeedbackIntake,
+  type FeedbackKind,
+  type FeedbackParse,
+  type IntakeIntent,
+  type TriageTier,
+};
 
 export interface FeedbackWebhookPayload {
   version: 1;
@@ -31,6 +47,23 @@ export interface FeedbackWebhookPayload {
   author: { discord_id: string; display_name: string };
   is_commissioner: boolean;
   triage_tier: TriageTier;
+  intake_source: IntakeSource;
+  commissioner_approved: boolean;
+  approved_by_discord_id: string | null;
+  referenced_message: null | {
+    id: string;
+    jump_url: string;
+    author: { discord_id: string | null; display_name: string | null };
+    content: string | null;
+    status: ReferencedMessageStatus;
+  };
+  requester: {
+    discord_user_id: string | null;
+    display_name: string | null;
+    channel_id: string | null;
+    message_id: string | null;
+    jump_url: string | null;
+  };
   guild_id: string;
   channel: { id: string; name: string | null };
   message: { id: string; jump_url: string };
@@ -58,125 +91,39 @@ export interface FeedbackIntakeDeps {
   getDynastyStatusSnapshot?: typeof getDynastyStatusSnapshot;
   listLinksForLeague?: (leagueId: number) => Promise<DynastyMemberLink[]>;
   webhookDeps?: DeliverFeedbackWebhookDeps;
+  hasSupabaseCredentials?: () => boolean;
+  loadReplyParent?: typeof loadReplyParent;
 }
 
-export const MAX_FEEDBACK_CONTENT_LENGTH = 2_000;
 export const MAX_FEEDBACK_ATTACHMENTS = 5;
 export const DEFAULT_FEEDBACK_COOLDOWN_MS = 30_000;
 export const FEEDBACK_WEBHOOK_TIMEOUT_MS = 5_000;
-const MIN_NON_WHITESPACE_CHARS = 3;
 const MAX_ERROR_SNIPPET_LENGTH = 200;
 
 export const EMPTY_FEEDBACK_REPLY =
   "Drop a quick note after `bug:` or `suggestion:` and I'll send it to the bot team!";
 export const INSERT_ERROR_REPLY =
   "I couldn't log that right now. Please try again in a minute.";
+export const DUPLICATE_PARENT_REPLY =
+  "This one is already logged for the bot team.";
 
 export const TIER_REPLIES: Record<TriageTier, string> = {
   auto_implement_commissioner:
-    "On it — logged and sent straight to the bot team to get started.",
+    "On it. Logged and sent straight to the bot team to get started.",
   auto_implement_bug:
-    "Got it — logged your bug report and sent it to the bot team to investigate and fix.",
+    "Got it. Logged your bug report and sent it to the bot team to investigate and fix.",
   queue_for_rob_approval:
-    "Got it — logged your suggestion and forwarded it to Rob for review.",
+    "Got it. Logged your suggestion and forwarded it to Rob for review.",
 };
-
-const INTAKE_PREFIX_REGEX =
-  /^(feature\s+request|bug\s+report|suggestion|feature|feedback|bug)\s*:\s*/i;
 
 let warnedWebhookNotConfigured = false;
 
 export function formatCooldownReply(remainingSec: number): string {
-  return `Give me a few seconds before logging another item — try again in ~${remainingSec}s.`;
+  return `Give me a few seconds before logging another item. Try again in about ${remainingSec} seconds.`;
 }
 
 export function getFeedbackTierReply(tier: TriageTier): string {
   return TIER_REPLIES[tier];
-}
-
-/**
- * Parse a mention-stripped, trimmed prompt for an explicit feedback/bug intake prefix.
- * Longer alternatives are matched first (`feature request` before `feature`,
- * `bug report` before `bug`). Non-matching prompts return `{ matched: false }`.
- */
-export function parseFeedbackIntake(prompt: string, attachmentCount = 0): FeedbackParse {
-  const match = INTAKE_PREFIX_REGEX.exec(prompt);
-  if (!match) {
-    return { matched: false };
-  }
-
-  const normalizedPrefix = match[1].toLowerCase().replace(/\s+/g, " ");
-  const kind: FeedbackKind =
-    normalizedPrefix === "bug" || normalizedPrefix === "bug report"
-      ? "bug"
-      : "suggestion";
-
-  const rawBody = prompt.slice(match[0].length);
-  const cleaned = rawBody
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-  const nonWhitespaceLength = Array.from(cleaned.replace(/\s+/g, "")).length;
-
-  if (cleaned.length === 0) {
-    if (attachmentCount > 0) {
-      return {
-        matched: true,
-        kind,
-        content: "(attachment only)",
-        truncated: false,
-        empty: false,
-      };
-    }
-    return {
-      matched: true,
-      kind,
-      content: "",
-      truncated: false,
-      empty: true,
-    };
-  }
-
-  if (nonWhitespaceLength < MIN_NON_WHITESPACE_CHARS) {
-    if (attachmentCount > 0) {
-      return {
-        matched: true,
-        kind,
-        content: cleaned,
-        truncated: false,
-        empty: false,
-      };
-    }
-    return {
-      matched: true,
-      kind,
-      content: cleaned,
-      truncated: false,
-      empty: true,
-    };
-  }
-
-  const codePoints = Array.from(cleaned);
-  if (codePoints.length > MAX_FEEDBACK_CONTENT_LENGTH) {
-    const truncatedContent = `${codePoints.slice(0, MAX_FEEDBACK_CONTENT_LENGTH - 1).join("")}…`;
-    return {
-      matched: true,
-      kind,
-      content: truncatedContent,
-      truncated: true,
-      empty: false,
-    };
-  }
-
-  return {
-    matched: true,
-    kind,
-    content: cleaned,
-    truncated: false,
-    empty: false,
-  };
 }
 
 export function classifyFeedbackTriageTier(
@@ -253,10 +200,17 @@ function truncateText(text: string, maxLength: number): string {
   return trimmed.slice(0, maxLength);
 }
 
-/**
- * POST a signed feedback payload to Discord Bot Manager's webhook routine.
- * Never throws; returns the delivery status to be recorded on the stored row.
- */
+function capCodePoints(text: string, maxLength: number): { text: string; truncated: boolean } {
+  const codePoints = Array.from(text);
+  if (codePoints.length <= maxLength) {
+    return { text, truncated: false };
+  }
+  return {
+    text: `${codePoints.slice(0, maxLength - 1).join("")}\u2026`,
+    truncated: true,
+  };
+}
+
 export async function deliverFeedbackWebhook(
   payload: FeedbackWebhookPayload,
   deps?: DeliverFeedbackWebhookDeps,
@@ -318,7 +272,7 @@ export async function deliverFeedbackWebhook(
 
 async function replySilently(message: Message, content: string): Promise<void> {
   await message.reply({
-    content,
+    content: sanitizeNoDashes(content),
     allowedMentions: { parse: [], repliedUser: false },
   });
 }
@@ -372,9 +326,164 @@ async function loadDynastyMemberLinks(deps?: FeedbackIntakeDeps): Promise<Dynast
   }
 }
 
+interface RequesterAttribution {
+  discordUserId: string | null;
+  displayName: string | null;
+  channelId: string | null;
+  messageId: string | null;
+  jumpUrl: string | null;
+}
+
+export function resolveRequesterAttribution(input: {
+  guildId: string;
+  submitterDiscordId: string;
+  submitterDisplayName: string;
+  submitterChannelId: string;
+  submitterMessageId: string;
+  replyParent: ReplyParentContext | null;
+}): RequesterAttribution {
+  const makeJump = (chId: string | null, msgId: string | null) =>
+    chId && msgId ? `https://discord.com/channels/${input.guildId}/${chId}/${msgId}` : null;
+
+  const parent = input.replyParent;
+  /* Rule 1: Direct submission, no reply */
+  if (!parent) {
+    return {
+      discordUserId: input.submitterDiscordId,
+      displayName: input.submitterDisplayName,
+      channelId: input.submitterChannelId,
+      messageId: input.submitterMessageId,
+      jumpUrl: makeJump(input.submitterChannelId, input.submitterMessageId),
+    };
+  }
+
+  /* Rule 5: Parent is a forward or authored by a bot -> fall back to submitter */
+  if (parent.status === "forward" || parent.authorIsBot) {
+    return {
+      discordUserId: input.submitterDiscordId,
+      displayName: input.submitterDisplayName,
+      channelId: input.submitterChannelId,
+      messageId: input.submitterMessageId,
+      jumpUrl: makeJump(input.submitterChannelId, input.submitterMessageId),
+    };
+  }
+
+  /* Rule 4: Parent deleted or unfetchable, author unknown */
+  if (parent.status === "deleted_or_unfetchable" || !parent.authorDiscordId) {
+    const chId = parent.channelId || input.submitterChannelId;
+    const msgId = parent.messageId;
+    return {
+      discordUserId: null,
+      displayName: null,
+      channelId: chId,
+      messageId: msgId,
+      jumpUrl: makeJump(chId, msgId),
+    };
+  }
+
+  /* Rule 3: Reply to submitter's own earlier message */
+  if (parent.authorDiscordId === input.submitterDiscordId) {
+    return {
+      discordUserId: input.submitterDiscordId,
+      displayName: input.submitterDisplayName,
+      channelId: parent.channelId,
+      messageId: parent.messageId,
+      jumpUrl: makeJump(parent.channelId, parent.messageId),
+    };
+  }
+
+  /* Rule 2: Reply to another member's message, parent fetched */
+  return {
+    discordUserId: parent.authorDiscordId,
+    displayName: parent.authorDisplayName,
+    channelId: parent.channelId,
+    messageId: parent.messageId,
+    jumpUrl: makeJump(parent.channelId, parent.messageId),
+  };
+}
+
+function buildStoredContent(input: {
+  intent: Exclude<IntakeIntent, { matched: false }>;
+  authorDisplayName: string;
+  replyParent: ReplyParentContext | null;
+}): { content: string; truncated: boolean } {
+  const { intent, authorDisplayName, replyParent } = input;
+  const hasUsableParent = replyParent !== null && replyParent.status !== "forward";
+
+  if (!hasUsableParent) {
+    if (intent.source === "prefix") {
+      return { content: intent.content, truncated: intent.truncated };
+    }
+    const capped = capCodePoints(intent.content, MAX_FEEDBACK_CONTENT_LENGTH);
+    return { content: capped.text, truncated: capped.truncated };
+  }
+
+  const lines: string[] = [];
+  if (intent.source === "commissioner_backlog") {
+    lines.push(
+      intent.approved
+        ? `Commissioner backlog request from ${authorDisplayName} (approved by Commissioner).`
+        : `Commissioner backlog request from ${authorDisplayName}.`,
+    );
+  }
+
+  const parentAuthor = replyParent.authorDisplayName ?? "a member";
+  if (replyParent.status === "ok" && replyParent.content) {
+    lines.push(`Replying to ${parentAuthor}: "${replyParent.content}"`);
+  } else {
+    lines.push(`Replying to ${parentAuthor}: (original message text unavailable to the bot)`);
+  }
+
+  lines.push(`${authorDisplayName} wrote: "${intent.content}"`);
+  lines.push(`Original message: ${replyParent.jumpUrl}`);
+
+  const combined = lines.join("\n");
+  const capped = capCodePoints(combined, MAX_FEEDBACK_CONTENT_LENGTH);
+  return {
+    content: capped.text,
+    truncated: capped.truncated || (intent.source === "prefix" && intent.truncated),
+  };
+}
+
+function buildTruthfulReply(input: {
+  intent: Exclude<IntakeIntent, { matched: false }>;
+  triageTier: TriageTier;
+  authorDisplayName: string;
+  replyParent: ReplyParentContext | null;
+  webhookDelivered: boolean;
+}): string {
+  const { intent, triageTier, authorDisplayName, replyParent, webhookDelivered } = input;
+
+  if (!webhookDelivered) {
+    return `Logged, ${authorDisplayName}. I saved it for the bot team, but the automatic handoff didn't go through, so it may be picked up on the next review.`;
+  }
+
+  if (intent.source === "commissioner_backlog") {
+    if (
+      replyParent &&
+      replyParent.status !== "forward" &&
+      (replyParent.status === "content_unavailable" ||
+        replyParent.status === "deleted_or_unfetchable")
+    ) {
+      return `Logged and approved, ${authorDisplayName}. I saved your note and a link to the original message, but I couldn't read the original text, so the bot team will open it from the link.`;
+    }
+    if (
+      replyParent &&
+      replyParent.status === "ok" &&
+      replyParent.authorDisplayName &&
+      replyParent.content
+    ) {
+      return `Logged and approved, ${authorDisplayName}. I sent ${replyParent.authorDisplayName}'s request to the bot team for the backlog.`;
+    }
+    return `Logged and approved, ${authorDisplayName}. I sent this to the bot team for the backlog.`;
+  }
+
+  return getFeedbackTierReply(triageTier);
+}
+
 /**
- * Handle an explicit `@bot bug:` / `@bot suggestion:` (and alias) intake message.
- * Returns `true` if the message matched an intake prefix (handled), `false` otherwise.
+ * Handle an explicit prefix or natural language backlog / approval mention.
+ * Returns true if the message matched an intake intent (handled), false otherwise.
  */
 export async function handleFeedbackIntake(
   message: Message<true>,
@@ -386,12 +495,37 @@ export async function handleFeedbackIntake(
   }
 
   const attachmentUrls = extractAttachmentUrls(message);
-  const parsed = parseFeedbackIntake(prompt, attachmentUrls.length);
-  if (!parsed.matched) {
+  const [member, links] = await Promise.all([
+    resolveGuildMember(message),
+    loadDynastyMemberLinks(deps),
+  ]);
+
+  const loadParent = deps?.loadReplyParent ?? loadReplyParent;
+  const replyParent = await loadParent(message, { links });
+
+  const leagueConfig = (deps?.getLeagueConfig ?? getLeagueConfig)();
+  const isCommissioner = hasCommissionerRole(member, leagueConfig);
+
+  const hasUsableParent = replyParent !== null && replyParent.status !== "forward";
+  const replyParentIsOtherUser =
+    hasUsableParent &&
+    !replyParent.authorIsBot &&
+    (replyParent.authorDiscordId === null || replyParent.authorDiscordId !== message.author.id);
+
+  const intent = detectFeedbackIntent({
+    prompt,
+    attachmentCount: attachmentUrls.length,
+    isCommissioner,
+    hasReplyParent: hasUsableParent,
+    replyParentIsOtherUser,
+    replyParentText: hasUsableParent ? replyParent.content : null,
+  });
+
+  if (!intent.matched) {
     return false;
   }
 
-  if (parsed.empty) {
+  if (intent.source === "prefix" && intent.empty) {
     await replySilently(message, EMPTY_FEEDBACK_REPLY);
     return true;
   }
@@ -403,15 +537,34 @@ export async function handleFeedbackIntake(
     return true;
   }
 
-  const [member, links] = await Promise.all([
-    resolveGuildMember(message),
-    loadDynastyMemberLinks(deps),
-  ]);
+  /* Truthful persistence guard: if no custom store is injected and Supabase creds are missing, fail truthfully. */
+  const hasCreds = deps?.hasSupabaseCredentials ?? hasSupabaseServiceCredentials;
+  if (!deps?.store && !hasCreds()) {
+    logError("Feedback intake aborted: Supabase service credentials are not configured.");
+    await replySilently(message, INSERT_ERROR_REPLY);
+    return true;
+  }
 
-  const leagueConfig = (deps?.getLeagueConfig ?? getLeagueConfig)();
-  const isCommissioner = hasCommissionerRole(member, leagueConfig);
-  const triageTier = classifyFeedbackTriageTier(parsed.kind, isCommissioner);
+  const store = deps?.store ?? getFeedbackIntakeStore();
 
+  /* Duplicate parent guard before insert or webhook. */
+  if (
+    hasUsableParent &&
+    replyParent.messageId &&
+    typeof store.hasActiveReferencedMessage === "function"
+  ) {
+    try {
+      const alreadyLogged = await store.hasActiveReferencedMessage(replyParent.messageId);
+      if (alreadyLogged) {
+        await replySilently(message, DUPLICATE_PARENT_REPLY);
+        return true;
+      }
+    } catch (error) {
+      logError("Failed to check duplicate referenced feedback message", error);
+    }
+  }
+
+  const triageTier = classifyFeedbackTriageTier(intent.kind, isCommissioner);
   const link = links.find((item) => item.discordUserId === message.author.id);
   const authorDisplayName = resolveCoachDisplayName({
     displayName: link?.displayName,
@@ -425,7 +578,30 @@ export async function handleFeedbackIntake(
       ? message.channel.name
       : null;
 
-  const store = deps?.store ?? getFeedbackIntakeStore();
+  const requester = resolveRequesterAttribution({
+    guildId: message.guildId,
+    submitterDiscordId: message.author.id,
+    submitterDisplayName: authorDisplayName,
+    submitterChannelId: message.channelId,
+    submitterMessageId: message.id,
+    replyParent,
+  });
+
+  const { content: storedContent, truncated } = buildStoredContent({
+    intent,
+    authorDisplayName,
+    replyParent,
+  });
+
+  const commissionerApproved =
+    intent.source === "commissioner_backlog" ? intent.approved : false;
+  const approvedByDiscordId = commissionerApproved ? message.author.id : null;
+
+  const combinedAttachments = [
+    ...attachmentUrls,
+    ...(hasUsableParent ? replyParent.attachmentUrls : []),
+  ].slice(0, MAX_FEEDBACK_ATTACHMENTS);
+
   cooldown.arm(message.author.id);
 
   let insertResult;
@@ -438,11 +614,23 @@ export async function handleFeedbackIntake(
       jumpUrl: message.url,
       authorDiscordId: message.author.id,
       authorDisplayName,
-      kind: parsed.kind,
-      content: parsed.content,
-      attachmentUrls,
+      kind: intent.kind,
+      content: storedContent,
+      attachmentUrls: combinedAttachments,
       isCommissioner,
       triageTier,
+      intakeSource: intent.source,
+      referencedMessageId: replyParent?.messageId ?? null,
+      referencedAuthorDiscordId: replyParent?.authorDiscordId ?? null,
+      referencedAuthorDisplayName: replyParent?.authorDisplayName ?? null,
+      referencedContent: replyParent?.content ?? null,
+      referencedStatus: replyParent?.status ?? null,
+      commissionerApproved,
+      approvedByDiscordId,
+      requesterDiscordUserId: requester.discordUserId,
+      requesterDisplayName: requester.displayName,
+      requesterChannelId: requester.channelId,
+      requesterMessageId: requester.messageId,
     });
   } catch (error) {
     logError("Failed to persist Discord feedback intake item", error);
@@ -457,15 +645,37 @@ export async function handleFeedbackIntake(
   const payload: FeedbackWebhookPayload = {
     version: 1,
     id: insertResult.id,
-    kind: parsed.kind,
-    content: parsed.content,
-    truncated: parsed.truncated,
+    kind: intent.kind,
+    content: storedContent,
+    truncated,
     author: {
       discord_id: message.author.id,
       display_name: authorDisplayName,
     },
     is_commissioner: isCommissioner,
     triage_tier: triageTier,
+    intake_source: intent.source,
+    commissioner_approved: commissionerApproved,
+    approved_by_discord_id: approvedByDiscordId,
+    referenced_message: replyParent
+      ? {
+          id: replyParent.messageId,
+          jump_url: replyParent.jumpUrl,
+          author: {
+            discord_id: replyParent.authorDiscordId,
+            display_name: replyParent.authorDisplayName,
+          },
+          content: replyParent.content,
+          status: replyParent.status,
+        }
+      : null,
+    requester: {
+      discord_user_id: requester.discordUserId,
+      display_name: requester.displayName,
+      channel_id: requester.channelId,
+      message_id: requester.messageId,
+      jump_url: requester.jumpUrl,
+    },
     guild_id: message.guildId,
     channel: {
       id: message.channelId,
@@ -475,11 +685,17 @@ export async function handleFeedbackIntake(
       id: message.id,
       jump_url: message.url,
     },
-    attachment_urls: attachmentUrls,
+    attachment_urls: combinedAttachments,
     submitted_at: message.createdAt.toISOString(),
   };
 
   const webhookResult = await deliverFeedbackWebhook(payload, deps?.webhookDeps);
+  if (webhookResult.deliveredAt === null) {
+    logWarn(
+      `Feedback intake webhook delivery failed (id=${insertResult.id}, error=${webhookResult.error ?? "unknown"})`,
+    );
+  }
+
   try {
     await store.markWebhookResult(insertResult.id, webhookResult);
   } catch (error) {
@@ -487,9 +703,17 @@ export async function handleFeedbackIntake(
   }
 
   logBot(
-    `Feedback intake logged (id=${insertResult.id}, kind=${parsed.kind}, tier=${triageTier}, truncated=${parsed.truncated}, delivered=${webhookResult.deliveredAt !== null})`,
+    `Feedback intake logged (id=${insertResult.id}, source=${intent.source}, kind=${intent.kind}, tier=${triageTier}, truncated=${truncated}, delivered=${webhookResult.deliveredAt !== null})`,
   );
 
-  await replySilently(message, getFeedbackTierReply(triageTier));
+  const replyText = buildTruthfulReply({
+    intent,
+    triageTier,
+    authorDisplayName,
+    replyParent,
+    webhookDelivered: webhookResult.deliveredAt !== null,
+  });
+
+  await replySilently(message, replyText);
   return true;
 }
