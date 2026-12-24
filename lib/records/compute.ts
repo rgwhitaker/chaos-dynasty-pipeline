@@ -10,7 +10,7 @@ import type {
   TeamStat,
 } from "cfb27-dynasty";
 import type { EloCoach, EloHistoryEntry } from "@/lib/elo";
-import { findWeekIndexByName, getWeekName } from "@/lib/weekSchedule";
+import { formatInGameWeekLabelFromRaw } from "@/lib/season/labels";
 import { extractBoxScorePlayers, resolvePlayerStat, resolveTeamStat } from "./statKeys";
 import { getRecordDefinition, type DraftResultRecord, type RecordCandidate } from "./types";
 
@@ -27,51 +27,7 @@ export function formatInGameWeekLabel(rawLabel: string | undefined, fallbackWeek
   if (!trimmed) {
     return typeof fallbackWeek === "number" && fallbackWeek >= 0 ? "Week " + fallbackWeek : "Regular Season";
   }
-
-  /* Strip leading year prefix like "2026 " */
-  const stripped = trimmed.replace(/^\d{4}\s*[-:]?\s*/i, "").trim().replace(/\s+/g, " ");
-
-  if (/^pre(?:season|[-\s]?season)?(?:\s*(?:wk\.?|week)\s*\d+)?$/i.test(stripped)) {
-    return "Preseason";
-  }
-
-  const regMatch = stripped.match(/^(?:reg(?:ular)?(?:\s*season)?)\s*[-:]?\s*(?:wk\.?|week)\s*(\d+)$/i);
-  if (regMatch) {
-    const gameWeek = Math.max(0, Number(regMatch[1]) - 1);
-    const idx = findWeekIndexByName("Week " + gameWeek);
-    return idx >= 0 ? getWeekName(idx) : "Week " + gameWeek;
-  }
-
-  if (/^(?:(?:post|postseason|post-season)\s+)?(?:conference\s+champ(?:ionship)?s?|conf\.?\s+champ(?:ionship)?s?|ccg)$/i.test(stripped)) {
-    return "Conference Championships";
-  }
-
-  if (/^(?:(?:post|postseason)\s+)?(?:national\s+champ(?:ionship)?|ncg|natty)$/i.test(stripped)) {
-    return "National Championship";
-  }
-
-  const bowlMatch = stripped.match(/^(?:(?:post|postseason)\s+)?bowls?\s*(?:wk\.?|week)?\s*([1-3])$/i);
-  if (bowlMatch) {
-    return "Bowl Week " + bowlMatch[1];
-  }
-
-  const weekMatch = stripped.match(/^week\s*(\d+)$/i);
-  if (weekMatch) {
-    return "Week " + Number(weekMatch[1]);
-  }
-
-  const wkMatch = stripped.match(/^wk\.?\s*(\d+)$/i);
-  if (wkMatch) {
-    const gameWeek = Math.max(0, Number(wkMatch[1]) - 1);
-    return "Week " + gameWeek;
-  }
-
-  const exactIdx = findWeekIndexByName(stripped);
-  if (exactIdx >= 0) {
-    return getWeekName(exactIdx);
-  }
-
-  return stripped;
+  return formatInGameWeekLabelFromRaw(trimmed, fallbackWeek);
 }
 
 export interface ComputeRecordsInput {

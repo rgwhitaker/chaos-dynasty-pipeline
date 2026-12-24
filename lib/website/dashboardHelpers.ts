@@ -1,3 +1,4 @@
+import { formatInGameWeekLabelFromRaw } from "@/lib/season/labels";
 import {
   buildCoachDisplayNameByTeamKey,
   buildCoachDisplayNameMap,
@@ -107,42 +108,12 @@ export function teamAccentColor(teamName: string): string {
 }
 
 /**
- * Normalize any period or week label to CFB 27 in-game terminology.
- * Never returns "Week 0" or raw Dynasty API period strings like "2026 PRE Wk 1".
+ * Normalize any period or week label to canonical CFB 27 in-game terminology.
+ * Preseason stays "Preseason"; regular-season Week 0 stays "Week 0";
+ * raw API strings like "2026 PRE Wk 1" or "2026 REG Wk 1" convert cleanly.
  */
 export function formatInGameWeekLabel(raw?: string | null): string {
-  if (!raw || !raw.trim()) return "Preseason";
-  const trimmed = raw.trim().replace(/\s+/g, " ");
-  const strippedYear = trimmed.replace(/^\d{4}\s*[-:]?\s*/, "").trim();
-
-  if (
-    /^pre(?:season|[-\s]?season)?(?:\s*(?:wk\.?|week)\s*\d+)?$/i.test(strippedYear) ||
-    /^week\s*0$/i.test(strippedYear) ||
-    /^reg(?:ular)?(?:\s*season)?\s*(?:wk\.?|week)\s*1$/i.test(strippedYear)
-  ) {
-    if (/^reg/i.test(strippedYear)) return "Week 1";
-    return "Preseason";
-  }
-
-  const regMatch = strippedYear.match(/^reg(?:ular)?(?:\s*season)?\s*[-:]?\s*(?:wk\.?|week)\s*(\d+)$/i);
-  if (regMatch) {
-    const n = Number(regMatch[1]);
-    return n <= 1 ? "Preseason" : `Week ${n - 1}`;
-  }
-
-  if (/^(?:(?:post|postseason)\s+)?(?:conference\s+champ|conf\.?\s+champ|ccg)/i.test(strippedYear)) {
-    return "Conference Championships";
-  }
-  if (/^(?:(?:post|postseason)\s+)?(?:national\s+champ|ncg|natty)/i.test(strippedYear)) {
-    return "National Championship";
-  }
-  const bowlMatch = strippedYear.match(/^(?:(?:post|postseason)\s+)?bowls?\s*(?:wk\.?|week)?\s*([1-3])$/i);
-  if (bowlMatch) {
-    return `Bowl Week ${bowlMatch[1]}`;
-  }
-
-  if (/^week\s*0$/i.test(trimmed)) return "Preseason";
-  return strippedYear || "Preseason";
+  return formatInGameWeekLabelFromRaw(raw);
 }
 
 export function formatEtDeadline(iso?: string | null): string | undefined {

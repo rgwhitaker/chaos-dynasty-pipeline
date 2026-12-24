@@ -64,12 +64,25 @@ export function stripAllSpeechTags(text: string): string {
   return tidy(text.replace(BRACKET_TAG_RE, " ").replace(WRAPPING_TAG_RE, " ").replace(/[\[\]]/g, " "));
 }
 
+/** TTS-only pronunciation rewrites so all-caps handles are spoken naturally instead of spelled out. */
+const TTS_PRONUNCIATION_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bJPATT\b/g, "Jay Pat"],
+];
+
+function applyTtsPronunciationRewrites(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of TTS_PRONUNCIATION_REWRITES) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
 /**
  * Prepares a turn for synthesis. xAI keeps allowed inline tags and drops everything else.
  * Other providers do not document these tags, so all tags are removed for them.
  */
 export function prepareTextForTts(text: string, providerId: string): string {
-  if (providerId !== "xai") return stripAllSpeechTags(text);
+  if (providerId !== "xai") return applyTtsPronunciationRewrites(stripAllSpeechTags(text));
   const kept = text
     .replace(BRACKET_TAG_RE, (whole, inner: string) => (isAllowedSpeechTag(inner) ? "[" + normalizeTagName(inner) + "]" : " "))
     .replace(BRACKET_TAG_RE, (whole) => "\u0001" + whole.slice(1, -1) + "\u0002")
@@ -77,5 +90,5 @@ export function prepareTextForTts(text: string, providerId: string): string {
     .replace(/[\[\]]/g, " ")
     .replace(/\u0001/g, "[")
     .replace(/\u0002/g, "]");
-  return tidy(kept);
+  return applyTtsPronunciationRewrites(tidy(kept));
 }
