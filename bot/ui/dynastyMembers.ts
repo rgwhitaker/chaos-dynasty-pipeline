@@ -16,6 +16,7 @@ import { getApiPeriodKey, getWeekIndexFromApiPeriod } from "@/bot/dynastyWeekSyn
 import { resolveEffectiveDeadline } from "@/bot/effectiveDeadline";
 import { logError, logWarn } from "@/bot/logger";
 import { getReadyStore } from "@/bot/store/readyStore";
+import { buildWeekAdvancedActionRow } from "@/bot/instantAdvanceButtons";
 import { siteUrl } from "@/lib/website/siteLinks";
 import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
@@ -335,7 +336,10 @@ export async function buildDynastyMembersMessage(
   return {
     content: "",
     embeds: [],
-    components: [new ActionRowBuilder<ButtonBuilder>().addComponents(...controls)],
+    components: [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(...controls),
+      buildWeekAdvancedActionRow(),
+    ],
     files: [attachment],
     allowedMentions: { parse: [] },
   };

@@ -11,7 +11,9 @@ import type {
   TeamStat,
 } from "cfb27-dynasty";
 import { fetchSendableTextChannel } from "@/bot/channels";
-import { getAnnounceChannelId, getDynastyApiKey, getStatusChannelId } from "@/bot/config";
+import { getAnnounceChannelId, getDynastyApiKey, getStatusChannelId, isOrganicPacingEnabled } from "@/bot/config";
+import type { ScheduledDropRow } from "@/bot/store/scheduledDropStore";
+import { parsePeriodKey } from "@/lib/season/labels";
 import { getDynastyApiClient, type DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { getApiPeriodDisplayName, getApiPeriodKey } from "@/bot/dynastyWeekSync";
 import { logBot, logError, logWarn } from "@/bot/logger";
@@ -278,15 +280,17 @@ export async function processLeagueRecordBook(
     if (inserted) eventsRecorded += 1;
   }
 
-  /* Post pending alerts for this league up to the weekly cap */
+  /* Post pending alerts immediately only when organic pacing is disabled; otherwise scheduled drops deliver them. */
   const pendingEvents = await store.listPendingEvents(leagueId);
-  const alertsPosted = await deliverPendingRecordAlerts(client, store, {
-    leagueId,
-    links: snapshot.links,
-    pendingEvents,
-    lastPersonaId: syncState?.lastPersonaId,
-    spacingMs: deps?.spacingMs ?? ALERT_SPACING_MS,
-  });
+  const alertsPosted = isOrganicPacingEnabled()
+    ? 0
+    : await deliverPendingRecordAlerts(client, store, {
+        leagueId,
+        links: snapshot.links,
+        pendingEvents,
+        lastPersonaId: syncState?.lastPersonaId,
+        spacingMs: deps?.spacingMs ?? ALERT_SPACING_MS,
+      });
 
   const updatedSync = await store.getSyncState(leagueId);
   await store.upsertSyncState({
@@ -647,4 +651,34 @@ export function formatRecordBookNewsletterSection(
     title: "Record Book Watch",
     markdown: lines.join("\n"),
   };
+}
+
+/**
+ * Deliver a single pending Record Book alert when an organic scheduled drop fires.
+ */
+export async function deliverOneRecordBookAlertDrop(
+  client: Client,
+  drop: ScheduledDropRow,
+  deps?: { store?: RecordBookStore },
+): Promise<{ posted: boolean; channelId?: string; messageId?: string; reason?: string }> {
+  const parsed = parsePeriodKey(drop.periodKey);
+  if (!parsed) return { posted: false, reason: "invalid_period_key" };
+  const leagueId = parsed.leagueId;
+  const store = deps?.store ?? getRecordBookStore();
+  const pending = await store.listPendingEvents(leagueId);
+  if (pending.length === 0) {
+    return { posted: false, reason: "no_pending_alert" };
+  }
+  const links = await getDynastyMemberLinkStore().listForLeague(leagueId).catch(() => []);
+  const syncState = await store.getSyncState(leagueId).catch(() => null);
+  const posted = await deliverPendingRecordAlerts(client, store, {
+    leagueId,
+    links,
+    pendingEvents: [pending[0]],
+    lastPersonaId: syncState?.lastPersonaId,
+    spacingMs: 0,
+  });
+  return posted > 0
+    ? { posted: true, channelId: getAnnounceChannelId() ?? getStatusChannelId() }
+    : { posted: false, reason: "cap" };
 }

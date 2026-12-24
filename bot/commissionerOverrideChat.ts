@@ -17,6 +17,7 @@ import {
   type ParsedCommissionerOverride,
 } from "@/bot/commissionerOverrideParser";
 import { getLeagueConfig } from "@/bot/config";
+import { releaseHeldGateByCommissioner } from "@/bot/syncGate";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { resolveEffectiveDeadline } from "@/bot/effectiveDeadline";
 import { logError } from "@/bot/logger";
@@ -109,6 +110,25 @@ export async function handleCommissionerOverrideMessage(
   prompt: string,
   deps: CommissionerOverrideChatDeps = {},
 ): Promise<boolean> {
+  if (/\brelease\s+held\s+week\b/i.test(prompt)) {
+    const member = await resolveMessageMember(message);
+    const config = deps.getLeagueConfig ? deps.getLeagueConfig() : getLeagueConfig();
+    if (!hasCommissionerRole(member, config)) {
+      await message.reply({
+        content: "Only a Commissioner can release a held weekly sync gate.",
+        allowedMentions: { parse: [], repliedUser: false },
+      });
+      return true;
+    }
+    const res = await releaseHeldGateByCommissioner(message.client);
+    await message.reply({
+      content: res.released
+        ? `Released the held sync gate for ${res.label}. Posting the week advance card and scheduling drops now.`
+        : "There is no held weekly sync gate waiting right now.",
+      allowedMentions: { parse: [], repliedUser: false },
+    });
+    return true;
+  }
   if (!matchesCommissionerOverrideIntent(prompt)) {
     return false;
   }

@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { AttachmentBuilder, type Client } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
-import { getAnnounceChannelId } from "@/bot/config";
+import { getAnnounceChannelId, isOrganicPacingEnabled } from "@/bot/config";
+import type { ScheduledDropRow } from "@/bot/store/scheduledDropStore";
+import { parsePeriodKey } from "@/lib/season/labels";
+import { siteUrl } from "@/lib/website/siteLinks";
 import type { Game, Standing } from "cfb27-dynasty";
 import { getLeagueConfig } from "@/bot/config";
 import {
@@ -39,6 +42,10 @@ import { generateBlitzXpostCopy } from "@/lib/grok/blitzScript";
 
 export function isBlitzXpostsEnabled(): boolean {
   return process.env.BLITZ_ROOM_ENABLED === "true" && process.env.BLITZ_XPOSTS_ENABLED !== "false";
+}
+
+export function buildBlitzXpostTeaser(personalityDisplayName: string): string {
+  return "New post from " + personalityDisplayName + " in The Chaos Blitz Room: " + siteUrl("/blitz-room");
 }
 
 function formatEtTimestamp(date: Date): string {
@@ -232,7 +239,7 @@ export async function deliverBlitzXposts(
         weekLabel,
       };
 
-      const contentLine = "**CHAOS BLITZ ROOM** · midweek take";
+      const contentLine = buildBlitzXpostTeaser(personality.displayName);
       let messageId: string;
       try {
         const png = await renderCommentaryCardPng(cardInput);
@@ -468,11 +475,137 @@ export async function processBlitzXposts(
 
   const events = detectBlitzEvents(detectionInput);
 
-  // Pending candidates from earlier polls still get their staggered delivery check.
+  if (isOrganicPacingEnabled()) {
+    const store = getBlitzRoomStore();
+    const stageIndex = stageIndexForWeek(weekIndex);
+    for (const evt of events) {
+      await store.upsertXpostCandidate({
+        leagueId,
+        seasonYear: period.season,
+        stageIndex,
+        weekIndex,
+        dedupeKey: evt.dedupeKey,
+        eventType: evt.eventType,
+        eventFacts: evt.facts,
+      });
+    }
+    return;
+  }
+
+  // Legacy mode when organic pacing is disabled: deliver immediately on staggered schedule.
   await deliverBlitzXposts(client, {
     leagueId,
     seasonYear: period.season,
     weekIndex,
     events,
   });
+}
+
+/**
+ * Deliver a single pending Blitz X-post candidate when a scheduled organic drop fires.
+ */
+export async function deliverOneBlitzXpostDrop(
+  client: Client,
+  drop: ScheduledDropRow,
+  deps?: { store?: BlitzRoomStore },
+): Promise<{ posted: boolean; channelId?: string; messageId?: string; reason?: string }> {
+  if (!isBlitzXpostsEnabled()) {
+    return { posted: false, reason: "disabled" };
+  }
+  const parsed = parsePeriodKey(drop.periodKey);
+  if (!parsed) {
+    return { posted: false, reason: "invalid_period_key" };
+  }
+  const leagueId = parsed.leagueId;
+  const store = deps?.store ?? getBlitzRoomStore();
+  const stageIndex = stageIndexForWeek(drop.weekIndex);
+  const weekLabel = formatBlitzWeekLabel(drop.weekIndex);
+
+  const pending = await store.listPendingXposts(leagueId, drop.seasonYear, stageIndex, drop.weekIndex);
+  if (pending.length === 0) {
+    return { posted: false, reason: "no_pending_candidate" };
+  }
+
+  const [blitzPosted, recordBookPosted] = await Promise.all([
+    store.countPostedBlitzXpostsForWeek(leagueId, drop.seasonYear, drop.weekIndex),
+    store.countPostedRecordBookAlertsForWeek(leagueId, drop.seasonYear, weekLabel),
+  ]);
+  const remaining = getRemainingSharedXpostSlots({
+    weekIndex: drop.weekIndex,
+    recordBookPostedCount: recordBookPosted,
+    blitzPostedCount: blitzPosted,
+  });
+  if (remaining <= 0) {
+    for (const row of pending) {
+      await store.markXpostStatus(row.id, "suppressed_cap");
+    }
+    return { posted: false, reason: "cap" };
+  }
+
+  const channelId = getAnnounceChannelId();
+  if (!channelId) return { posted: false, reason: "no_channel" };
+  const channel = await fetchSendableTextChannel(client, channelId);
+  if (!channel) return { posted: false, reason: "no_channel" };
+
+  const row = pending[0];
+  const claimToken = randomUUID();
+  const claimed = await store.claimXpost(row.id, claimToken);
+  if (!claimed) return { posted: false, reason: "claim_failed" };
+
+  try {
+    const recentIds = await store.getRecentCommentaryPersonalityIds(leagueId, 10);
+    const personality = routePersonalityForBlitzEvent({
+      eventType: row.eventType,
+      recentIds,
+      usedIds: new Set<string>(),
+      seed: row.dedupeKey,
+    });
+    const copyText = personality.leadPhrases[0] + " Big developments in " + weekLabel + ".";
+    const cardInput: CommentaryCardInput = {
+      personality,
+      headerPill: "CHAOS BLITZ ROOM  ·  MIDWEEK TAKE",
+      timestampLabel: formatEtTimestamp(new Date()),
+      copyText,
+      comparisonLeft: weekLabel,
+      comparisonRight: "Chaos Dynasty",
+      weekLabel,
+    };
+    const contentLine = buildBlitzXpostTeaser(personality.displayName);
+    let messageId: string;
+    try {
+      const png = await renderCommentaryCardPng(cardInput);
+      const attachment = new AttachmentBuilder(png, {
+        name: "chaos-blitz-xpost-" + row.id.slice(0, 8) + ".png",
+      });
+      const sent = await channel.send({
+        content: contentLine,
+        files: [attachment],
+        allowedMentions: { parse: [] },
+      });
+      messageId = sent.id;
+    } catch {
+      const sent = await channel.send({
+        content: contentLine + "\n\n" + buildCommentaryCardFallbackText(cardInput),
+        allowedMentions: { parse: [] },
+      });
+      messageId = sent.id;
+    }
+
+    await store.completeXpost({
+      xpostId: row.id,
+      claimToken,
+      personalityId: personality.id,
+      copyText,
+      channelId,
+      messageId,
+    });
+    return { posted: true, channelId, messageId };
+  } catch (error) {
+    await store.releaseXpost(
+      row.id,
+      claimToken,
+      error instanceof Error ? error.message : String(error),
+    );
+    throw error;
+  }
 }
