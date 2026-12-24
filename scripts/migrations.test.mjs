@@ -669,3 +669,73 @@ test("20261223000024_member_depth_charts.sql creates both RLS tables, revokes an
   assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
   assert.doesNotMatch(sqlText, /[\u2013\u2014\u2015]/);
 });
+
+test("20261224000025_depth_chart_previous_order.sql adds 5 nullable snapshot columns, constraints, mirrors schema.sql, and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261224000025_depth_chart_previous_order.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(
+    new URL("../supabase/schema.sql", import.meta.url),
+    "utf8",
+  );
+
+  for (const col of [
+    "previous_slots_json",
+    "previous_is_custom_edited",
+    "previous_strategy",
+    "previous_reason",
+    "previous_saved_at",
+  ]) {
+    assert.ok(sqlText.includes(col), `Missing column ${col} in 000025`);
+    assert.ok(schemaText.includes(col), `Missing column ${col} in schema.sql`);
+  }
+  assert.match(sqlText, /dynasty_member_depth_charts_previous_strategy_check/i);
+  assert.match(sqlText, /dynasty_member_depth_charts_previous_reason_check/i);
+  assert.match(sqlText, /dynasty_member_depth_charts_previous_consistency_check/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000025 byte-identically");
+});
+
+test("20261224000026_feedback_intake_reply_context.sql adds reply context and 6 requester columns, checks, indexes, backfill, mirrors schema.sql, and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261224000026_feedback_intake_reply_context.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(
+    new URL("../supabase/schema.sql", import.meta.url),
+    "utf8",
+  );
+
+  for (const col of [
+    "intake_source",
+    "referenced_message_id",
+    "referenced_author_discord_id",
+    "referenced_author_display_name",
+    "referenced_content",
+    "referenced_status",
+    "commissioner_approved",
+    "approved_by_discord_id",
+    "requester_discord_user_id",
+    "requester_display_name",
+    "requester_channel_id",
+    "requester_message_id",
+    "requester_notified_at",
+    "requester_notification_message_id",
+  ]) {
+    assert.ok(sqlText.includes(col), `Missing column ${col} in 000026`);
+    assert.ok(schemaText.includes(col), `Missing column ${col} in schema.sql`);
+  }
+  assert.match(sqlText, /dynasty_feedback_intake_source_check/i);
+  assert.match(sqlText, /dynasty_feedback_intake_referenced_status_check/i);
+  assert.match(sqlText, /dynasty_feedback_intake_referenced_message_idx/i);
+  assert.match(sqlText, /dynasty_feedback_intake_requester_notice_check/i);
+  assert.match(sqlText, /dynasty_feedback_intake_requester_pending_idx/i);
+  assert.match(sqlText, /update public\.dynasty_feedback_intake/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000026 byte-identically");
+});
