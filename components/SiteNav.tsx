@@ -14,6 +14,7 @@ const NAV_LINKS = [
   { href: "/records", label: "Record Book" },
   { href: "/newsletter", label: "Daily Drive" },
   { href: "/blitz-room", label: "Blitz Room" },
+  { href: "/sportsbook", label: "Sportsbook" },
 ] as const;
 
 export interface SiteNavProps {
