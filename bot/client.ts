@@ -1,5 +1,6 @@
 import { getApplicationId, getGuildId, getLeagueConfig, getMemoryChannelIds, isMessageLoggingEnabled } from "@/bot/config";
 import { logBot, logError, logWarn } from "@/bot/logger";
+import { installDiscordNoDashGuard } from "@/lib/text/noDashes";
 
 type DiscordClient = import("discord.js").Client;
 type DiscordInteraction = import("discord.js").Interaction;
@@ -190,6 +191,7 @@ async function createDiscordClient(): Promise<DiscordClient> {
     ],
   });
 
+  installDiscordNoDashGuard(client as unknown as Parameters<typeof installDiscordNoDashGuard>[0]);
   attachLifecycleListeners(client, Events);
 
   let logDiscordMessage: typeof import("@/bot/messageLog").logDiscordMessage | undefined;

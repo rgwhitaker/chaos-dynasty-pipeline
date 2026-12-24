@@ -86,7 +86,7 @@ test("register links the selected current API member to the Discord user", async
     teamKey: 101,
   }]);
   assert.equal(calls.dashboardUpdates, 1);
-  assert.match(replies[0].content, /Team One — Coach One/);
+  assert.match(replies[0].content, /Team One \(Coach One\)/);
   assert.match(replies[0].content, /In-game coach name: \*\*Smith\*\*/);
   assert.equal(calls.elo[0].discordUserId, "discord-1");
   assert.equal(calls.elo[0].coachName, "Smith");
@@ -127,7 +127,7 @@ test("register autocomplete searches API team names and user names", async () =>
 
   assert.deepEqual(
     JSON.parse(JSON.stringify(choices)),
-    [{ name: "Team Two — Coach Two (2002)", value: "2002" }],
+    [{ name: "Team Two (Coach Two, 2002)", value: "2002" }],
   );
 });
 
@@ -142,7 +142,7 @@ test("register autocomplete omits the pc-sync-01 sync account", async () => {
       respond: async (choices) => results.push(JSON.parse(JSON.stringify(choices))),
     });
   }
-  assert.deepEqual(results[0], [{ name: "Team One — Coach One (2001)", value: "2001" }]);
+  assert.deepEqual(results[0], [{ name: "Team One (Coach One, 2001)", value: "2001" }]);
   assert.deepEqual(results[1], []);
   assert.deepEqual(results[2], []);
 });
@@ -180,7 +180,7 @@ test("register supports 64-bit Dynasty member user IDs in autocomplete and execu
     respond: async (value) => { choices = value; },
   });
   assert.deepEqual(JSON.parse(JSON.stringify(choices)), [
-    { name: "Clemson — vAutoBoard (1005453896963)", value: "1005453896963" },
+    { name: "Clemson (vAutoBoard, 1005453896963)", value: "1005453896963" },
   ]);
 
   const replies = [];
@@ -224,7 +224,7 @@ test("register display_name sets normalized name, preserves when omitted, clears
   });
   assert.equal(calls1.links[0].displayName, "Rob");
   assert.match(replies1[0].content, /Shown as \*\*Rob\*\* on cards, newsletters, and recaps\./);
-  assert.match(replies1[0].content, /Team One — Coach One/);
+  assert.match(replies1[0].content, /Team One \(Coach One\)/);
 
   // Clear with '-'
   const { command: cmd2, calls: calls2 } = loadRegisterCommand(response, [
