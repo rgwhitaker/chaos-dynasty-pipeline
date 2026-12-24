@@ -11,7 +11,7 @@ function ledgerRequest(text: string): "table" | "coaches" | "teams" | "head-to-h
   if (/\b(?:elo|power\s+rank(?:ings?|ed|s)?|favou?red|favou?rites?|odds|win\s+probabilit(?:y|ies))\b/i.test(text)) return undefined;
   if (/\b(?:averages?|avg|mean|median|differentials?|margins?|points?|scoring|trends?|analy[sz]e|analysis|compare|comparison)\b/i.test(text) ||
     /\b(?:(?:19|20|21)\d{2}|2200)\b/.test(text) ||
-    /\b\d{1,3}\s*(?:to|[-–:])\s*\d{1,3}\b/i.test(text) ||
+    /\b\d{1,3}\s*(?:to|[-\u2013:])\s*\d{1,3}\b/i.test(text) ||
     /\b(?:home|away|season|week|postseason|playoffs?|bowl|championship|recent|last|latest|first)\b/i.test(text)) {
     return undefined;
   }

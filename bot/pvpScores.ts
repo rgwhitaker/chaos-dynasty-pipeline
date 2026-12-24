@@ -16,7 +16,7 @@ const EXTRACTION_TIMEOUT_MS = 30_000;
 
 function isPossibleReport(text: string): boolean {
   return /\b(score|scored|result|final|beat|beats|defeated|won|win|lost|loss|played|game|matchup|versus|vs)\b/i.test(text) ||
-    /\b\d{1,3}\s*[-–:]\s*\d{1,3}\b/.test(text);
+    /\b\d{1,3}\s*[-\u2013:]\s*\d{1,3}\b/.test(text);
 }
 
 function coachForProgram(assignments: CoachAssignment[], name: string): string | undefined {
