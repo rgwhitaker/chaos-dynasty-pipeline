@@ -1,5 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
+import { getLeagueConfig } from "@/bot/config";
+import { getSeasonContextService } from "@/bot/seasonContext";
 import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
+import { parseSeasonScopeParam } from "@/lib/season/scope";
 import { SiteNav } from "@/components/SiteNav";
 import { AI_DISCLOSURE_TEXT, EA_DISCLAIMER_TEXT } from "@/lib/blitzRoom/disclosure";
 import { formatRuntimeLabel } from "@/lib/blitzRoom/showNotes";
@@ -20,22 +23,37 @@ export default async function BlitzRoomArchivePage(props: {
   searchParams: Promise<{ season?: string; week?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const seasonFilter = searchParams.season ? Number(searchParams.season) : undefined;
   const weekFilter = searchParams.week ? Number(searchParams.week) : undefined;
 
   const configured = hasSupabaseServiceCredentials();
-  const [nav, episodes] = await Promise.all([
+  const [nav, seasons] = await Promise.all([
     loadNavMeta(),
     configured
-      ? getBlitzRoomStore()
-          .listDeliveredEpisodes({
-            seasonYear: Number.isFinite(seasonFilter) ? seasonFilter : undefined,
-            weekIndex: Number.isFinite(weekFilter) ? weekFilter : undefined,
-            limit: 100,
-          })
+      ? getSeasonContextService()
+          .listSeasons(getLeagueConfig().dynastyId)
           .catch(() => [])
       : Promise.resolve([]),
   ]);
+
+  const parsedScope = parseSeasonScopeParam(searchParams.season, seasons);
+  const seasonYearFilter =
+    parsedScope.scope.mode === "season"
+      ? parsedScope.scope.seasonYear
+      : parsedScope.scope.mode === "all_time"
+        ? undefined
+        : searchParams.season && /^\d{4}$/.test(searchParams.season.trim()) && seasons.length === 0
+          ? Number(searchParams.season.trim())
+          : undefined;
+
+  const episodes = configured
+    ? await getBlitzRoomStore()
+        .listDeliveredEpisodes({
+          seasonYear: seasonYearFilter,
+          weekIndex: Number.isFinite(weekFilter) ? weekFilter : undefined,
+          limit: 100,
+        })
+        .catch(() => [])
+    : [];
 
   const picksByEpisode = new Map<string, BlitzPvpPickRow[]>();
   if (configured && episodes.length > 0) {

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getLeagueConfig } from "@/bot/config";
+import { getSeasonContextService } from "@/bot/seasonContext";
 import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
 import {
   buildPodcastRssXml,
@@ -39,9 +41,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     });
   }
 
-  const episodes = hasSupabaseServiceCredentials()
-    ? await getBlitzRoomStore().listDeliveredEpisodes({ limit: 300 }).catch(() => [])
-    : [];
+  const [episodes, seasons] = hasSupabaseServiceCredentials()
+    ? await Promise.all([
+        getBlitzRoomStore().listDeliveredEpisodes({ limit: 300 }).catch(() => []),
+        getSeasonContextService().listSeasons(getLeagueConfig().dynastyId).catch(() => []),
+      ])
+    : [[], []];
+
+  const seasonNumbersByYear =
+    seasons.length > 0
+      ? new Map<number, number>(seasons.map((s) => [s.seasonYear, s.seasonNumber]))
+      : undefined;
 
   const xml = buildPodcastRssXml({
     appUrl,
@@ -49,6 +59,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     author: process.env.PODCAST_AUTHOR ?? "Chaos Dynasty",
     ownerEmail: process.env.PODCAST_OWNER_EMAIL ?? null,
     unlisted,
+    seasonNumbersByYear,
   });
 
   return new NextResponse(xml, {

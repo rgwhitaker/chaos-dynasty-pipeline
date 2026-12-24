@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import type { Client } from "discord.js";
+import { getLeagueConfig } from "@/bot/config";
 import { getDynastyApiClient, getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import { getSeasonContextService, resolveActiveSeasonYear } from "@/bot/seasonContext";
+import { isSeasonContextReadsEnabled } from "@/lib/season";
 import { getEloRankings } from "@/bot/elo";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import { getWeeklyRecruitingHighlights } from "@/bot/recruiting";
@@ -71,7 +74,7 @@ export async function enqueueBlitzEpisode(
   }
 
   const parsed = parseAnnouncementPeriodKey(announcement.periodKey);
-  const seasonYear = parsed?.season ?? new Date().getFullYear();
+  const seasonYear = parsed?.season ?? (await resolveActiveSeasonYear(announcement.dynastyId));
   const leagueId = parsed?.leagueId ?? null;
   const stageIndex = stageIndexForWeek(announcement.currentWeek);
   const weekLabel = formatBlitzWeekLabel(announcement.currentWeek);
@@ -279,8 +282,21 @@ export async function buildLivePacketForEpisode(
     vinnyLedger,
   });
 
-  const prevWeekIdx = episode.previousWeekIndex ?? Math.max(0, episode.weekIndex - 1);
-  const completedLastWeek = mappedGames.filter((g) => g.played && g.weekIndex === prevWeekIdx);
+  let prevWeekIdx = episode.previousWeekIndex ?? Math.max(0, episode.weekIndex - 1);
+  let prevSeasonYear = episode.seasonYear;
+  if (isSeasonContextReadsEnabled()) {
+    try {
+      const prevCursor = await getSeasonContextService().resolveWeekCursor(episode.dynastyId, "previous");
+      prevWeekIdx = prevCursor.weekIndex;
+      prevSeasonYear = prevCursor.seasonYear;
+    } catch {
+      /* Fall back to episode previousWeekIndex when season context is unavailable. */
+    }
+  }
+  const completedLastWeek =
+    prevSeasonYear === episode.seasonYear
+      ? mappedGames.filter((g) => g.played && g.weekIndex === prevWeekIdx)
+      : [];
   const upcomingGames = mappedGames.filter((g) => !g.played && g.weekIndex === episode.weekIndex);
 
   const recruitingFacts: string[] = [];
@@ -661,8 +677,8 @@ export async function runPilotDryRun(
   const store = options.store ?? getBlitzRoomStore();
   const memoryStore = options.memoryStore ?? getBlitzMemoryStore();
   const tts = options.tts ?? getBlitzTtsProvider();
-  const dynastyId = options.dynastyId ?? "default";
-  const seasonYear = options.seasonYear ?? new Date().getFullYear();
+  const dynastyId = options.dynastyId ?? getLeagueConfig().dynastyId;
+  const seasonYear = options.seasonYear ?? (await resolveActiveSeasonYear(dynastyId));
   const weekIndex = options.weekIndex ?? 0;
 
   const dryRunId = randomUUID().slice(0, 8);

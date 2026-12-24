@@ -6,7 +6,10 @@ import type {
   RosterPlayer,
   Standing,
 } from "cfb27-dynasty";
+import { getLeagueConfig } from "@/bot/config";
 import { getDynastyApiClient, getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import { getSeasonContextService } from "@/bot/seasonContext";
+import { isSeasonContextReadsEnabled } from "@/lib/season";
 import { getApiPeriodKey } from "@/bot/dynastyWeekSync";
 import { resolveEffectiveDeadline } from "@/bot/effectiveDeadline";
 import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
@@ -224,14 +227,22 @@ async function loadCoreLeagueBundle(): Promise<CoreLeagueBundle> {
   ]);
 
   const league = leagueResp?.data;
-  const leagueId = snapshot?.response.league_id ?? league?.league_id ?? 5659488;
-  const seasonYear = snapshot?.response.period.season ?? league?.calendar_year ?? 2026;
-  const rawWeekLabel = snapshot?.periodDisplayName ?? league?.season_text ?? "Preseason";
+  const supaReady = hasSupabaseServiceCredentials();
+  const seasonCtx =
+    supaReady && isSeasonContextReadsEnabled()
+      ? await safe(() => getSeasonContextService().getActiveSeasonContext(getLeagueConfig().dynastyId), undefined)
+      : undefined;
+  const leagueId = seasonCtx?.leagueId ?? snapshot?.response.league_id ?? league?.league_id ?? 5659488;
+  const seasonYear =
+    seasonCtx?.seasonYear ??
+    snapshot?.response.period.season ??
+    league?.calendar_year ??
+    league?.seasons?.[0] ??
+    0;
+  const rawWeekLabel = seasonCtx?.weekLabel ?? snapshot?.periodDisplayName ?? league?.season_text ?? "Preseason";
   const weekLabel = formatInGameWeekLabel(rawWeekLabel);
   const periodKey = snapshot ? getApiPeriodKey(snapshot.response) : undefined;
   const standings = standingsResp?.data ?? [];
-
-  const supaReady = hasSupabaseServiceCredentials();
   const [eloData, declarations, weekState] = await Promise.all([
     supaReady ? safe(() => getEloStore().loadRankings(leagueId), undefined) : Promise.resolve(undefined),
     supaReady && periodKey
@@ -284,7 +295,7 @@ async function loadCoreLeagueBundle(): Promise<CoreLeagueBundle> {
 
   const nextWeekLabel =
     weekLabel === "Preseason"
-      ? "Week 1"
+      ? "Week 0"
       : weekState
         ? formatInGameWeekLabel(getWeekName(weekState.weekNumber + 1))
         : "Next Week";
