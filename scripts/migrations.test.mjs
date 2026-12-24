@@ -596,3 +596,19 @@ test("20261223000022_admin_engineering_board.sql creates dynasty_engineering_tas
   assert.match(schemaText, /create or replace function public\.reorder_engineering_tasks/i);
   assert.match(schemaText, /create or replace function public\.claim_engineering_kickoff/i);
 });
+
+test("20261223000021_blitz_nullable_totals.sql is additive, idempotent, drops not null on over_under and picked_ou, and has zero double hyphens or em dashes", () => {
+  const sql = readFileSync(
+    new URL("../supabase/migrations/20261223000021_blitz_nullable_totals.sql", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(sql, /\u002d\u002d/, "SQL must use block comments only, zero double hyphens");
+  assert.doesNotMatch(sql, /\u2014/, "SQL must contain zero em dashes");
+  assert.match(sql, /alter table public\.dynasty_blitz_pvp_picks\s+alter column over_under drop not null/i);
+  assert.match(sql, /alter table public\.dynasty_blitz_pvp_picks\s+alter column picked_ou drop not null/i);
+  assert.doesNotMatch(sql, /\bdrop\s+table\b/i);
+
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(schemaText, /over_under numeric\(4,1\),/i);
+  assert.match(schemaText, /picked_ou text check \(picked_ou in \('over', 'under'\)\),/i);
+});
