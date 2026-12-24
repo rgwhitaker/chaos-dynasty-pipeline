@@ -645,7 +645,7 @@ test("status dashboard rows are Elo-sorted with preferred coach names and exclud
   assert.equal(input.readyCount, 4, "3 in-game ready plus 1 Discord declaration");
   assert.equal(input.coachCount, 7);
   assert.equal(input.members[1].declaredReady, true);
-  assert.equal(input.periodDisplayName, "Preseason");
+  assert.equal(input.periodDisplayName, "Preseason Setup");
   assert.equal(input.dynastyName, "Chaos Two");
 });
 
@@ -687,7 +687,7 @@ test("status dashboard survives standings and Elo outages", async () => {
 
 test("in-game week labels replace raw API period text", async () => {
   const ui = loadDynastyMembersUi([]);
-  assert.equal(ui.toInGameWeekLabel("2026 PRE Wk 1", 2026), "Preseason");
+  assert.equal(ui.toInGameWeekLabel("2026 PRE Wk 1", 2026), "Preseason Setup");
   assert.equal(ui.toInGameWeekLabel("2026 REG Wk 1", 2026), "Week 0");
   assert.equal(ui.toInGameWeekLabel("2026 REG Wk 5", 2026), "Week 4");
   assert.equal(ui.toInGameWeekLabel("Week 2"), "Week 2");

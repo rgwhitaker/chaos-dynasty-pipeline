@@ -2,8 +2,11 @@ import type { Client } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
 import { logBot, logWarn } from "@/bot/logger";
 import { getReadyStore } from "@/bot/store/readyStore";
-import { apiPeriodToScheduleIndex } from "@/lib/season/labels";
-import { getWeekName } from "@/lib/weekSchedule";
+import {
+  apiPeriodToScheduleIndex,
+  formatGranularWeekLabel,
+  formatGranularWeekLabelFromRaw,
+} from "@/lib/season/labels";
 
 export function getWeekIndexFromApiPeriod(
   period: MembersResponse["period"],
@@ -13,7 +16,14 @@ export function getWeekIndexFromApiPeriod(
 
 export function getApiPeriodDisplayName(period: MembersResponse["period"]): string {
   const weekIndex = getWeekIndexFromApiPeriod(period);
-  return weekIndex === undefined ? period.season_text : getWeekName(weekIndex);
+  if (weekIndex !== undefined) return formatGranularWeekLabel(weekIndex);
+  const raw = period.season_text;
+  /* Raw text that mentions a PRE period still maps to the granular index 0 label. */
+  if (/pre/i.test(raw)) {
+    const mapped = formatGranularWeekLabelFromRaw(raw);
+    return /^\d{4}\s+/.test(mapped) || /^preseason(?!\s+setup)/i.test(mapped) ? "Preseason Setup" : mapped;
+  }
+  return raw;
 }
 
 export function getApiPeriodKey(response: MembersResponse): string {

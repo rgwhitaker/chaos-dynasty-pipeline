@@ -20,6 +20,11 @@ type WeekState = Awaited<ReturnType<ReturnType<typeof getReadyStore>["getWeekSta
 import { MS_PER_HOUR } from "@/bot/time";
 import { formatDeadline } from "@/bot/ui/weekDeadline";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(week: { weekNumber: number; weekName: string }): string {
+  return week.weekNumber === 0 || week.weekName === "Preseason" ? "Preseason Setup" : week.weekName;
+}
+
 export const ALL_READY_KEY = "all-ready";
 export const DEADLINE_WARNING_12H_KEY = "deadline-warning-12h";
 export const DEADLINE_WARNING_6H_KEY = "deadline-warning-6h";
@@ -128,7 +133,7 @@ async function maybeSendAllReadyNotification(
   }
 
   const baseMessage =
-    `✅ All ${coaches.length} coaches are ready for **${week.weekName}**, time to advance the week in-game.`;
+    `✅ All ${coaches.length} coaches are ready for **${displayWeekName(week)}**, time to advance the week in-game.`;
   const content = commissionerRoleId
     ? `<@&${commissionerRoleId}> ${baseMessage}`
     : baseMessage;
@@ -231,8 +236,8 @@ async function maybeSendDeadlineReminder(
   const formattedDeadline = formatDeadline(effectiveIso) ?? effectiveIso;
   const content =
     due.kind === "overdue"
-      ? `🚨 **${week.weekName}** is past its advance deadline (${formattedDeadline}) and still waiting on ${unready.length} coach(es).\n${mentionsOrNames}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`
-      : `⏰ **Reminder: ${week.weekName}** is waiting on ${unready.length} coach(es).\n${mentionsOrNames}\n🗓️ Deadline: ${formattedDeadline}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`;
+      ? `🚨 **${displayWeekName(week)}** is past its advance deadline (${formattedDeadline}) and still waiting on ${unready.length} coach(es).\n${mentionsOrNames}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`
+      : `⏰ **Reminder: ${displayWeekName(week)}** is waiting on ${unready.length} coach(es).\n${mentionsOrNames}\n🗓️ Deadline: ${formattedDeadline}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`;
 
   try {
     await channel.send({

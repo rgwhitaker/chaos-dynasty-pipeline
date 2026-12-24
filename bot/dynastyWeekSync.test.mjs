@@ -155,7 +155,7 @@ test("preseason API period labels map to Preseason", () => {
   ]) {
     assert.equal(module.getWeekIndexFromApiPeriod({ season: 2026, season_text }), 0, season_text);
   }
-  assert.equal(module.getApiPeriodDisplayName({ season: 2026, season_text: "2026 PRE Wk 1" }), "Preseason");
+  assert.equal(module.getApiPeriodDisplayName({ season: 2026, season_text: "2026 PRE Wk 1" }), "Preseason Setup");
 });
 
 test("numbered and unknown API period labels keep their existing mapping", () => {
