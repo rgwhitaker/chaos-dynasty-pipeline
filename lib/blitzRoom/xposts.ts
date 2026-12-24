@@ -183,7 +183,7 @@ export interface DetectBlitzEventsInput {
     gameId: string;
     matchup: string;
     spreadHome: number;
-    overUnder: number;
+    overUnder: number | null;
     finalScore: string;
     blownCoverBy: number | null;
     totalDiff: number | null;
@@ -300,13 +300,13 @@ export function detectBlitzEvents(input: DetectBlitzEventsInput): DetectedBlitzE
         weekIndex: input.weekIndex,
         subjectCoach: pick.coachName ?? undefined,
         headline: pick.matchup + " blew the number by " + Math.max(spreadMiss, totalMiss).toFixed(1) + " points",
-        comparisonLeft: "Line " + pick.spreadHome.toFixed(1) + " / O/U " + pick.overUnder.toFixed(1),
+        comparisonLeft: "Line " + pick.spreadHome.toFixed(1) + (pick.overUnder !== null ? " / O/U " + pick.overUnder.toFixed(1) : ""),
         comparisonRight: "Final " + pick.finalScore,
         facts: { ...pick },
         allowedNumbers: [
           pick.spreadHome.toFixed(1),
           Math.abs(pick.spreadHome).toFixed(1),
-          pick.overUnder.toFixed(1),
+          ...(pick.overUnder !== null ? [pick.overUnder.toFixed(1)] : []),
           ...(spreadMiss > 0 ? [spreadMiss.toFixed(1)] : []),
           ...(totalMiss > 0 ? [totalMiss.toFixed(1)] : []),
           ...(pick.finalScore.match(/\d+/g) ?? []),
