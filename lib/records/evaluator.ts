@@ -7,6 +7,7 @@ import {
   type RecordDefinition,
   type RecordEventKind,
 } from "./types";
+import { isDynastySeasonYear } from "./dynastyScope";
 
 export interface EvaluateRecordBatchInput {
   leagueId: number;
@@ -16,6 +17,8 @@ export interface EvaluateRecordBatchInput {
   apiPeriodKey: string;
   /** True when evaluating during the league's first season (Season 1 single-season records seed silently). */
   isFirstSeason?: boolean;
+  /** Backstop: candidates whose season is missing or before this dynasty year are skipped entirely. */
+  dynastyStartYear?: number;
   /** Existing records keyed by recordKey. */
   existingRecords: ReadonlyMap<string, LeagueRecordRow>;
   candidates: readonly RecordCandidate[];
@@ -101,6 +104,13 @@ export function evaluateRecordBatch(input: EvaluateRecordBatchInput): EvaluatedR
   for (const candidate of input.candidates) {
     const def = getRecordDefinition(candidate.recordKey);
     if (!def) continue;
+
+    if (
+      input.dynastyStartYear !== undefined &&
+      !isDynastySeasonYear(candidate.season, input.dynastyStartYear)
+    ) {
+      continue;
+    }
 
     if (!meetsMinSample(def, candidate)) continue;
 

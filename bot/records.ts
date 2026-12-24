@@ -37,6 +37,7 @@ import {
 import { DEFAULT_ELO_K_FACTOR, replayEloGames } from "@/lib/elo";
 import { generateRecordBreakCopy } from "@/lib/grok/recordBreak";
 import { computeRecordCandidates } from "@/lib/records/compute";
+import { isDynastySeasonYear, resolveDynastyStartYear } from "@/lib/records/dynastyScope";
 import { evaluateRecordBatch } from "@/lib/records/evaluator";
 import {
   getPersonaById,
@@ -181,6 +182,7 @@ export async function processLeagueRecordBook(
   const seasonList = await fetchIsolated("seasons", () => api.listSeasons().then((r) => r.data), [period.season]);
   const seasons: number[] = seasonList.length > 0 ? seasonList : [period.season];
   const isFirstSeason = seasons.length <= 1;
+  const dynastyStartYear = await resolveDynastyStartYear(period.season);
 
   /* Fetch all played schedules across seasons */
   const scheduleBatches = await Promise.all(
@@ -216,7 +218,7 @@ export async function processLeagueRecordBook(
     fetchIsolated("team-stats", () => api.listTeamStats().then((r) => r.data), [] as TeamStat[]),
     fetchIsolated("player-stats", () => api.listPlayerStats().then((r) => r.data), [] as PlayerStat[]),
     fetchIsolated("careers", () => api.listCareers().then((r) => r.data), [] as PlayerCareer[]),
-    fetchIsolated("history", () => api.listLeagueHistory().then((r) => r.data), [] as HistoryEntry[]),
+    fetchIsolated("history", () => api.listLeagueHistory({ since: dynastyStartYear }).then((r) => r.data), [] as HistoryEntry[]),
     fetchIsolated("awards", () => api.listAwards({ season: period.season }).then((r) => r.data), [] as Award[]),
     fetchIsolated("recruiting-classes", () => api.listRecruitingClasses().then((r) => r.data), [] as RecruitingClass[]),
     fetchOptionalDraftResults(period.season),
@@ -236,9 +238,34 @@ export async function processLeagueRecordBook(
     ? replayEloGames(eloState.games, eloState.coaches, eloState.kFactor ?? DEFAULT_ELO_K_FACTOR).history
     : [];
 
+  /* Week 0 gate: before any dynasty game is played, evaluate nothing and post nothing */
+  const completedDynastyGames = allGames.filter(
+    (g: Game) => g.played === true && isDynastySeasonYear(g.season, dynastyStartYear),
+  ).length;
+  if (completedDynastyGames === 0) {
+    await store.upsertSyncState({
+      leagueId,
+      lastSeason: period.season,
+      lastPeriodId: period.id,
+      lastPeriodText: period.season_text,
+      lastDataVersion: dataVersion,
+      lastPersonaId: syncState?.lastPersonaId,
+      lastRunAt: new Date().toISOString(),
+    });
+    logBot("Record Book skipped evaluation: no completed dynasty games yet (dynasty start " + dynastyStartYear + ").");
+    return {
+      skipped: true,
+      candidatesEvaluated: 0,
+      recordsUpserted: 0,
+      eventsRecorded: 0,
+      alertsPosted: 0,
+    };
+  }
+
   const candidates = computeRecordCandidates({
     leagueId,
     currentSeason: period.season,
+    dynastyStartYear,
     currentWeekLabel: weekLabel,
     apiPeriodKey,
     members: snapshot.response.data,
@@ -266,6 +293,7 @@ export async function processLeagueRecordBook(
     weekLabel,
     apiPeriodKey,
     isFirstSeason,
+    dynastyStartYear,
     existingRecords: existingMap,
     candidates,
   });

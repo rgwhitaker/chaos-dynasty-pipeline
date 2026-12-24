@@ -11,6 +11,7 @@ import type {
 } from "cfb27-dynasty";
 import type { EloCoach, EloHistoryEntry } from "@/lib/elo";
 import { formatInGameWeekLabelFromRaw } from "@/lib/season/labels";
+import { DYNASTY_START_FALLBACK_YEAR, isDynastySeasonYear } from "./dynastyScope";
 import { extractBoxScorePlayers, resolvePlayerStat, resolveTeamStat } from "./statKeys";
 import { getRecordDefinition, type DraftResultRecord, type RecordCandidate } from "./types";
 
@@ -33,6 +34,8 @@ export function formatInGameWeekLabel(rawLabel: string | undefined, fallbackWeek
 export interface ComputeRecordsInput {
   leagueId: number;
   currentSeason: number;
+  /** First dynasty season year. Rows from earlier (real life) seasons are never counted. */
+  dynastyStartYear: number;
   currentWeekLabel: string;
   apiPeriodKey: string;
   members: readonly Member[];
@@ -131,9 +134,13 @@ function pushBestCandidate(
   }
 }
 
-function sortGamesChronologically(games: readonly Game[]): Game[] {
+function resolveFloor(input: ComputeRecordsInput): number {
+  return Number.isInteger(input.dynastyStartYear) ? input.dynastyStartYear : DYNASTY_START_FALLBACK_YEAR;
+}
+
+function sortGamesChronologically(games: readonly Game[], dynastyStartYear: number): Game[] {
   return [...games]
-    .filter((g) => g.played)
+    .filter((g) => g.played && isDynastySeasonYear(g.season, dynastyStartYear))
     .sort((a, b) => {
       if (a.season !== b.season) return a.season - b.season;
       if (a.week !== b.week) return a.week - b.week;
@@ -146,7 +153,7 @@ function computeScheduleRecords(
   index: ActiveCoachIndex,
   best: Map<string, RecordCandidate>,
 ): void {
-  const playedGames = sortGamesChronologically(input.games ?? []);
+  const playedGames = sortGamesChronologically(input.games ?? [], resolveFloor(input));
   if (playedGames.length === 0) return;
 
   const overallStreak = new Map<number, number>();
@@ -516,7 +523,9 @@ function computeEloRecords(
     return index.byUserName.get(normalizeKey(playerKey));
   };
 
+  const dynastyStartYear = resolveFloor(input);
   for (const entry of history) {
+    if (!isDynastySeasonYear(entry.season, dynastyStartYear)) continue;
     const coach = resolveByPlayerKey(entry.playerKey);
     if (!coach) continue;
 
@@ -579,8 +588,10 @@ function computeBoxScoreRecords(
     { recordKey: "sg_def_ints", stat: "defInts" },
   ];
 
+  const dynastyStartYear = resolveFloor(input);
   for (const game of games) {
     if (!game.played || !game.has_box_score || !game.box_score) continue;
+    if (!isDynastySeasonYear(game.season, dynastyStartYear)) continue;
     const homeCoach = resolveHumanFromSide(game.home, index);
     const awayCoach = resolveHumanFromSide(game.away, index);
     const isPvp = game.kind === "user_vs_user" && Boolean(homeCoach && awayCoach);
@@ -643,6 +654,14 @@ function computeSingleSeasonRecords(
   index: ActiveCoachIndex,
   best: Map<string, RecordCandidate>,
 ): void {
+  const dynastyStartYear = resolveFloor(input);
+  if (!isDynastySeasonYear(input.currentSeason, dynastyStartYear)) return;
+  /* Preseason stat rows cannot seed records before the current season has a played game */
+  const currentSeasonPlayed = (input.games ?? []).some(
+    (g) => g.played && g.season === input.currentSeason && isDynastySeasonYear(g.season, dynastyStartYear),
+  );
+  if (!currentSeasonPlayed) return;
+
   /* Single-season team stats */
   const teamMappings: Array<{ recordKey: string; stat: Parameters<typeof resolveTeamStat>[1] }> = [
     { recordKey: "ss_team_points", stat: "offPoints" },
@@ -732,8 +751,10 @@ function computeCareerRecords(
 
   for (const career of input.careers ?? []) {
     /* Strict scoping: sum ONLY seasons where user_controlled === true and school maps to an active human coach */
+    const dynastyStartYear = resolveFloor(input);
     const userSeasons = (career.seasons ?? []).filter((s) => {
       if (!s.user_controlled) return false;
+      if (!isDynastySeasonYear(s.season, dynastyStartYear)) return false;
       const bySchool = index.byTeamName.get(normalizeKey(s.school));
       const byCurrentTeam = index.byTeamKey.get(career.team_key);
       return Boolean(bySchool ?? byCurrentTeam);
@@ -803,7 +824,10 @@ function computeChampionshipsAndAwards(
     return index.byTeamName.get(normalizeKey(entry.team.name));
   };
 
+  const dynastyStartYear = resolveFloor(input);
   for (const entry of input.history ?? []) {
+    /* Real life history before the dynasty began is never credited to a coach */
+    if (!isDynastySeasonYear(entry.season, dynastyStartYear)) continue;
     const coach = resolveHistoryCoach(entry);
     if (!coach) continue;
 
@@ -895,8 +919,14 @@ function computeChampionshipsAndAwards(
   /* All-Americans (single season and franchise career) */
   const careerAaCounts = new Map<number, { count: number; latestSeason: number; teamName: string }>();
   for (const batch of input.allAmericansBySeason ?? []) {
+    if (!isDynastySeasonYear(batch.season, dynastyStartYear)) continue;
+    /* Final All American teams only; Preseason teams are projections */
+    const finalTeams = (batch.teams ?? []).filter(
+      (aaTeam) => typeof aaTeam.team === "string" && !/^\s*preseason/i.test(aaTeam.team),
+    );
+    if (finalTeams.length === 0) continue;
     const seasonPlayerKeys = new Map<number, Set<number>>();
-    for (const aaTeam of batch.teams) {
+    for (const aaTeam of finalTeams) {
       for (const player of aaTeam.players) {
         const coach = index.byTeamKey.get(player.team_key) ?? index.byTeamName.get(normalizeKey(player.team_name));
         if (!coach) continue;
@@ -956,8 +986,11 @@ function computeRecruitingAndDraftRecords(
   index: ActiveCoachIndex,
   best: Map<string, RecordCandidate>,
 ): void {
+  const dynastyStartYear = resolveFloor(input);
   for (const cls of input.recruitingClasses ?? []) {
     if (!cls.user_team) continue;
+    /* Missing or pre dynasty class years are dropped, never defaulted to the current season */
+    if (!isDynastySeasonYear(cls.class_year, dynastyStartYear)) continue;
     const coach = index.byTeamKey.get(cls.team_key) ?? index.byTeamName.get(normalizeKey(cls.name));
     if (!coach) continue;
 
@@ -1032,10 +1065,12 @@ function computeRecruitingAndDraftRecords(
 
   for (const pick of input.draftResults ?? []) {
     if (!pick.user_team) continue;
+    /* Missing or pre dynasty draft seasons are dropped, never defaulted to the current season */
+    if (!isDynastySeasonYear(pick.season, dynastyStartYear)) continue;
     const coach = index.byTeamKey.get(pick.team_key) ?? index.byTeamName.get(normalizeKey(pick.team_name));
     if (!coach) continue;
 
-    const season = pick.season ?? input.currentSeason;
+    const season = pick.season as number;
     const key = coach.user_id + ":" + season;
     const bucket = draftByCoachSeason.get(key) ?? {
       coach,
@@ -1103,7 +1138,7 @@ function computeRecruitingAndDraftRecords(
       holderPlayerKey: pick.player_key,
       holderPlayerName: playerName,
       holderPosition: pick.position,
-      season: pick.season ?? input.currentSeason,
+      season: pick.season as number,
       weekLabel: input.currentWeekLabel,
       apiPeriodKey: input.apiPeriodKey,
       metadata: { round: pick.round },
