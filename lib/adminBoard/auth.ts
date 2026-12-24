@@ -1,12 +1,18 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { isCommissionerChecksConfigured } from "@/lib/auth/discordOAuth";
+import {
+  hasCommissionerRoleStrict,
+  lookupGuildMember,
+  type GuildMemberLookupResult,
+} from "@/lib/auth/guildMember";
+import {
+  DISCORD_SESSION_COOKIE_NAME,
+  extractCookieValue,
+  verifySameOrigin,
+  verifySessionCookie,
+} from "@/lib/auth/session";
 import { hasSupabaseServiceCredentials } from "@/lib/supabase/service";
-
-export const ADMIN_BOARD_COOKIE_NAME = "chaos_admin_board";
-export const ADMIN_BOARD_SESSION_MAX_AGE_SECONDS = 604800;
-export const LOGIN_MAX_FAILED_ATTEMPTS = 5;
-export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-export const FAILED_LOGIN_DELAY_MS = 300;
 
 export const STEALTH_HEADERS: Readonly<Record<string, string>> = {
   "X-Robots-Tag": "noindex, nofollow, noarchive",
@@ -16,20 +22,20 @@ export const STEALTH_HEADERS: Readonly<Record<string, string>> = {
 };
 
 export interface BoardEnvConfig {
-  password: string;
-  sessionSecret: string;
   apiToken: string | null;
   webhookUrl: string | null;
   webhookSecret: string | null;
 }
 
+/**
+ * The board is available only when Discord login, commissioner role checks,
+ * and Supabase service credentials are all configured. There is no password.
+ */
 export function getBoardEnvConfig(
   env: NodeJS.ProcessEnv = process.env,
   hasSupabase: () => boolean = hasSupabaseServiceCredentials,
 ): BoardEnvConfig | null {
-  const password = env.ADMIN_BOARD_PASSWORD?.trim() ?? "";
-  const sessionSecret = env.ADMIN_BOARD_SESSION_SECRET?.trim() ?? "";
-  if (!password || !sessionSecret || !hasSupabase()) {
+  if (!isCommissionerChecksConfigured(env) || !hasSupabase()) {
     return null;
   }
 
@@ -37,13 +43,7 @@ export function getBoardEnvConfig(
   const webhookUrl = env.ENGINEERING_BOARD_WEBHOOK_URL?.trim() || null;
   const webhookSecret = env.ENGINEERING_BOARD_WEBHOOK_SECRET?.trim() || null;
 
-  return {
-    password,
-    sessionSecret,
-    apiToken,
-    webhookUrl,
-    webhookSecret,
-  };
+  return { apiToken, webhookUrl, webhookSecret };
 }
 
 export function isBoardConfigured(
@@ -59,11 +59,10 @@ export function timingSafeStringEqual(a: string, b: string): boolean {
   return timingSafeEqual(hashA, hashB);
 }
 
-export function verifyBoardPassword(submitted: string, expected: string): boolean {
-  if (!submitted || !expected) return false;
-  return timingSafeStringEqual(submitted, expected);
-}
-
+/**
+ * Optional machine credential for the engineering board sync script.
+ * This is not a login and is never accepted from the browser UI.
+ */
 export function verifyBearerToken(
   authorizationHeader: string | null | undefined,
   expectedToken: string | null | undefined,
@@ -74,212 +73,6 @@ export function verifyBearerToken(
   const candidate = match[1].trim();
   if (!candidate) return false;
   return timingSafeStringEqual(candidate, expectedToken);
-}
-
-export function signSessionToken(
-  sessionSecret: string,
-  expSeconds: number,
-): string {
-  const payload = `v1.${Math.floor(expSeconds)}`;
-  const sig = createHmac("sha256", sessionSecret)
-    .update(payload, "utf8")
-    .digest("base64url");
-  return `${payload}.${sig}`;
-}
-
-export function verifySessionToken(
-  token: string | null | undefined,
-  sessionSecret: string,
-  nowSeconds: number = Math.floor(Date.now() / 1000),
-): boolean {
-  if (!token || !sessionSecret) return false;
-  const parts = token.split(".");
-  if (parts.length !== 3) return false;
-
-  const [version, expStr, providedSig] = parts;
-  if (version !== "v1") return false;
-  if (!/^\d+$/.test(expStr)) return false;
-
-  const exp = Number.parseInt(expStr, 10);
-  if (!Number.isSafeInteger(exp) || exp <= nowSeconds) return false;
-  if (!providedSig) return false;
-
-  const expectedSig = createHmac("sha256", sessionSecret)
-    .update(`v1.${expStr}`, "utf8")
-    .digest("base64url");
-
-  const bufA = Buffer.from(providedSig, "utf8");
-  const bufB = Buffer.from(expectedSig, "utf8");
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
-}
-
-export function buildSessionCookieHeader(
-  token: string,
-  isProduction: boolean = process.env.NODE_ENV === "production",
-): string {
-  const parts = [
-    `${ADMIN_BOARD_COOKIE_NAME}=${token}`,
-    "HttpOnly",
-    "SameSite=Lax",
-    "Path=/",
-    `Max-Age=${ADMIN_BOARD_SESSION_MAX_AGE_SECONDS}`,
-  ];
-  if (isProduction) {
-    parts.push("Secure");
-  }
-  return parts.join("; ");
-}
-
-export function buildLogoutCookieHeader(
-  isProduction: boolean = process.env.NODE_ENV === "production",
-): string {
-  const parts = [
-    `${ADMIN_BOARD_COOKIE_NAME}=`,
-    "HttpOnly",
-    "SameSite=Lax",
-    "Path=/",
-    "Max-Age=0",
-  ];
-  if (isProduction) {
-    parts.push("Secure");
-  }
-  return parts.join("; ");
-}
-
-export function parseCookieValue(
-  cookieHeader: string | null | undefined,
-  cookieName: string = ADMIN_BOARD_COOKIE_NAME,
-): string | null {
-  if (!cookieHeader) return null;
-  const pairs = cookieHeader.split(";");
-  for (const pair of pairs) {
-    const idx = pair.indexOf("=");
-    if (idx === -1) continue;
-    const name = pair.slice(0, idx).trim();
-    if (name === cookieName) {
-      return pair.slice(idx + 1).trim();
-    }
-  }
-  return null;
-}
-
-export interface RateLimitCheck {
-  limited: boolean;
-  retryAfterSeconds: number;
-  remaining: number;
-}
-
-export interface LoginRateLimiter {
-  check(ip: string): RateLimitCheck;
-  recordFailure(ip: string): RateLimitCheck;
-  clear(ip: string): void;
-}
-
-export function createLoginRateLimiter(options?: {
-  maxAttempts?: number;
-  windowMs?: number;
-  now?: () => number;
-}): LoginRateLimiter {
-  const maxAttempts = options?.maxAttempts ?? LOGIN_MAX_FAILED_ATTEMPTS;
-  const windowMs = options?.windowMs ?? LOGIN_WINDOW_MS;
-  const now = options?.now ?? (() => Date.now());
-  const attemptsByIp = new Map<string, number[]>();
-
-  function prune(ip: string, currentMs: number): number[] {
-    const existing = attemptsByIp.get(ip);
-    if (!existing || existing.length === 0) return [];
-    const cutoff = currentMs - windowMs;
-    const recent = existing.filter((ts) => ts > cutoff);
-    if (recent.length === 0) {
-      attemptsByIp.delete(ip);
-    } else if (recent.length !== existing.length) {
-      attemptsByIp.set(ip, recent);
-    }
-    return recent;
-  }
-
-  function buildResult(recent: number[], currentMs: number): RateLimitCheck {
-    if (recent.length >= maxAttempts) {
-      const oldest = recent[0];
-      const retryAfterMs = Math.max(1000, oldest + windowMs - currentMs);
-      return {
-        limited: true,
-        retryAfterSeconds: Math.ceil(retryAfterMs / 1000),
-        remaining: 0,
-      };
-    }
-    return {
-      limited: false,
-      retryAfterSeconds: 0,
-      remaining: Math.max(0, maxAttempts - recent.length),
-    };
-  }
-
-  return {
-    check(ip: string): RateLimitCheck {
-      const currentMs = now();
-      const recent = prune(ip, currentMs);
-      return buildResult(recent, currentMs);
-    },
-    recordFailure(ip: string): RateLimitCheck {
-      const currentMs = now();
-      const recent = prune(ip, currentMs);
-      recent.push(currentMs);
-      attemptsByIp.set(ip, recent);
-      return buildResult(recent, currentMs);
-    },
-    clear(ip: string): void {
-      attemptsByIp.delete(ip);
-    },
-  };
-}
-
-const globalForRateLimiter = globalThis as typeof globalThis & {
-  adminBoardLoginLimiter?: LoginRateLimiter;
-};
-
-export function getSharedLoginRateLimiter(): LoginRateLimiter {
-  if (!globalForRateLimiter.adminBoardLoginLimiter) {
-    globalForRateLimiter.adminBoardLoginLimiter = createLoginRateLimiter();
-  }
-  return globalForRateLimiter.adminBoardLoginLimiter;
-}
-
-export function extractClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
-  return "unknown";
-}
-
-export function isSameOriginRequest(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-
-  let originHost: string;
-  try {
-    originHost = new URL(origin).host.toLowerCase();
-  } catch {
-    return false;
-  }
-
-  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-  const hostHeader = forwardedHost || request.headers.get("host")?.trim();
-  if (hostHeader) {
-    return originHost === hostHeader.toLowerCase();
-  }
-
-  try {
-    const requestHost = new URL(request.url).host.toLowerCase();
-    return originHost === requestHost;
-  } catch {
-    return false;
-  }
 }
 
 export function adminJson(
@@ -300,7 +93,7 @@ export function unavailableResponse(): NextResponse {
 }
 
 export type BoardAuthResult =
-  | { ok: true; kind: "cookie" | "bearer"; config: BoardEnvConfig }
+  | { ok: true; kind: "discord" | "bearer"; discordUserId: string | null; config: BoardEnvConfig }
   | { ok: false; response: NextResponse };
 
 export interface RequireBoardAuthOptions {
@@ -308,14 +101,25 @@ export interface RequireBoardAuthOptions {
   mutating?: boolean;
   env?: NodeJS.ProcessEnv;
   hasSupabase?: () => boolean;
+  lookupMember?: (userId: string) => Promise<GuildMemberLookupResult>;
   nowSeconds?: number;
 }
 
-export function requireBoardAuth(
+const MUTATING_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
+
+/**
+ * Strict Discord Commissioner gate for /api/admin/board/*.
+ * Mirrors requireCommissioner: 503 when unconfigured or Discord cannot be
+ * reached, 401 when signed out, 403 on cross-origin mutation or when the
+ * signed in user lacks the strict Commissioner role. No ManageGuild,
+ * Administrator, or password fallback.
+ */
+export async function requireBoardAuth(
   request: Request,
   options: RequireBoardAuthOptions = {},
-): BoardAuthResult {
-  const config = getBoardEnvConfig(options.env, options.hasSupabase);
+): Promise<BoardAuthResult> {
+  const env = options.env ?? process.env;
+  const config = getBoardEnvConfig(env, options.hasSupabase);
   if (!config) {
     return { ok: false, response: unavailableResponse() };
   }
@@ -323,22 +127,100 @@ export function requireBoardAuth(
   const allowBearer = options.allowBearer ?? true;
   const authHeader = request.headers.get("authorization");
   if (allowBearer && authHeader && verifyBearerToken(authHeader, config.apiToken)) {
-    return { ok: true, kind: "bearer", config };
+    return { ok: true, kind: "bearer", discordUserId: null, config };
   }
 
-  const cookieToken = parseCookieValue(request.headers.get("cookie"));
-  if (verifySessionToken(cookieToken, config.sessionSecret, options.nowSeconds)) {
-    if (options.mutating && !isSameOriginRequest(request)) {
-      return {
-        ok: false,
-        response: adminJson({ error: "Cross-origin request rejected" }, { status: 403 }),
-      };
-    }
-    return { ok: true, kind: "cookie", config };
+  const rawCookie = extractCookieValue(
+    request.headers.get("cookie"),
+    DISCORD_SESSION_COOKIE_NAME,
+  );
+  const session = verifySessionCookie(rawCookie, env.DISCORD_SESSION_SECRET, options.nowSeconds);
+  if (!session) {
+    return {
+      ok: false,
+      response: adminJson({ error: "Sign in with Discord is required" }, { status: 401 }),
+    };
   }
 
-  return {
-    ok: false,
-    response: adminJson({ error: "Unauthorized" }, { status: 401 }),
-  };
+  const mutating = options.mutating ?? MUTATING_METHODS.has(request.method.toUpperCase());
+  if (mutating && !verifySameOrigin(request)) {
+    return {
+      ok: false,
+      response: adminJson({ error: "Invalid request origin" }, { status: 403 }),
+    };
+  }
+
+  const lookupFn =
+    options.lookupMember ?? ((uid: string) => lookupGuildMember(uid, { live: true, env }));
+  const lookup = await lookupFn(session.uid).catch(
+    (): GuildMemberLookupResult => ({ status: "unknown" }),
+  );
+  if (lookup.status === "unknown") {
+    return {
+      ok: false,
+      response: adminJson(
+        { error: "Could not verify Discord role, try again" },
+        { status: 503 },
+      ),
+    };
+  }
+
+  if (!hasCommissionerRoleStrict(lookup, env)) {
+    return {
+      ok: false,
+      response: adminJson({ error: "Commissioner role is required" }, { status: 403 }),
+    };
+  }
+
+  return { ok: true, kind: "discord", discordUserId: session.uid, config };
+}
+
+export type BoardPageAccess =
+  | { kind: "unavailable" }
+  | { kind: "signed_out" }
+  | { kind: "unknown" }
+  | { kind: "forbidden" }
+  | { kind: "allowed"; discordUserId: string };
+
+export interface ResolveBoardPageAccessOptions {
+  env?: NodeJS.ProcessEnv;
+  hasSupabase?: () => boolean;
+  lookupMember?: (userId: string) => Promise<GuildMemberLookupResult>;
+  nowSeconds?: number;
+}
+
+/**
+ * Page level gate for /admin/board, using the same Discord session cookie and
+ * live strict Commissioner role check as /commissioner.
+ */
+export async function resolveBoardPageAccess(
+  sessionCookieValue: string | null | undefined,
+  options: ResolveBoardPageAccessOptions = {},
+): Promise<BoardPageAccess> {
+  const env = options.env ?? process.env;
+  if (!getBoardEnvConfig(env, options.hasSupabase)) {
+    return { kind: "unavailable" };
+  }
+
+  const session = verifySessionCookie(
+    sessionCookieValue,
+    env.DISCORD_SESSION_SECRET,
+    options.nowSeconds,
+  );
+  if (!session) {
+    return { kind: "signed_out" };
+  }
+
+  const lookupFn =
+    options.lookupMember ?? ((uid: string) => lookupGuildMember(uid, { live: true, env }));
+  const lookup = await lookupFn(session.uid).catch(
+    (): GuildMemberLookupResult => ({ status: "unknown" }),
+  );
+  if (lookup.status === "unknown") {
+    return { kind: "unknown" };
+  }
+  if (!hasCommissionerRoleStrict(lookup, env)) {
+    return { kind: "forbidden" };
+  }
+  return { kind: "allowed", discordUserId: session.uid };
 }

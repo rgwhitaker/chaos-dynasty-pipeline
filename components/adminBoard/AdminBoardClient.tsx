@@ -517,7 +517,10 @@ export function AdminBoardClient({ initialTasks }: AdminBoardClientProps) {
   async function handleLogout() {
     setLoggingOut(true);
     try {
-      await fetch("/api/admin/board/logout", { method: "POST" });
+      await fetch("/api/auth/discord/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
     } finally {
       router.refresh();
     }

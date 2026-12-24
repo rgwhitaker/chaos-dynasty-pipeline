@@ -743,7 +743,7 @@ export function CommissionerConsole({
             </h2>
           </div>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            The Engineering Board keeps its own password login.
+            The Engineering Board opens with your Discord Commissioner sign in.
           </p>
         </div>
         <Link
