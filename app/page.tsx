@@ -3,6 +3,7 @@ import Link from "next/link";
 import { SiteNav } from "@/components/SiteNav";
 import { StatusPill } from "@/components/StatusPill";
 import { TeamMedallion } from "@/components/TeamMedallion";
+import { XpostFeed } from "@/components/XpostFeed";
 import {
   BLITZ_COVER_URL,
   formatDurationSeconds,
@@ -14,8 +15,11 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage() {
-  const data = await loadDashboardData();
+export default async function DashboardPage(props: {
+  searchParams: Promise<{ season?: string }>;
+}) {
+  const searchParams = await props.searchParams;
+  const data = await loadDashboardData({ seasonParam: searchParams.season });
   const { nav, clock, coaches, latestEpisode, latestNewsletter, recentRecords, feeds } = data;
 
   const currentPhase = resolveSeasonPhase(clock.weekLabel);
@@ -464,6 +468,8 @@ export default async function DashboardPage() {
             </section>
           </div>
         </div>
+        {/* Chaos Dynasty X-Post Feed */}
+        <XpostFeed feed={data.xpostFeed} />
       </main>
     </div>
   );

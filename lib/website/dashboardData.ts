@@ -24,7 +24,19 @@ import { teamLogoSlug } from "@/bot/ui/teamLogos";
 import type { BlitzEpisodeRow } from "@/lib/blitzRoom/types";
 import type { EloHistoryEntry } from "@/lib/elo";
 import type { LeagueRecordEventRow, LeagueRecordRow } from "@/lib/records/types";
-import { hasSupabaseServiceCredentials } from "@/lib/supabase/service";
+import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
+import { parseSeasonScopeParam } from "@/lib/season/scope";
+import type { SeasonSummary } from "@/lib/season/types";
+import {
+  buildCoachNameAliases,
+  buildXpostFeedItems,
+  buildXpostSeasonOptions,
+  emptyXpostFeedCopy,
+  loadXpostFeedRows,
+  resolveXpostSeasonScope,
+  type XpostFeedData,
+  type XpostFeedQueryClient,
+} from "./xpostFeed";
 import { getWeekName } from "@/lib/weekSchedule";
 import {
   buildCoachPowerRows,
@@ -82,6 +94,7 @@ export interface DashboardPageData {
   syncKind: "Light" | "Weekly";
   feeds: DataFeedStatus[];
   apiAvailable: boolean;
+  xpostFeed: XpostFeedData;
 }
 
 export interface StandingsPageData {
@@ -331,11 +344,75 @@ export async function loadNavMeta(): Promise<NavMeta> {
   };
 }
 
-export async function loadDashboardData(): Promise<DashboardPageData> {
+export interface LoadDashboardDataOptions {
+  /** Raw ?season= query value: undefined (active), a 4 digit season year, or "all". */
+  seasonParam?: string;
+}
+
+async function loadXpostFeedForDashboard(
+  core: CoreLeagueBundle,
+  seasonParam: string | undefined,
+): Promise<XpostFeedData> {
+  const supaReady = hasSupabaseServiceCredentials();
+  const seasons: SeasonSummary[] = supaReady
+    ? await safe(() => getSeasonContextService().listSeasons(getLeagueConfig().dynastyId), [])
+    : [];
+  const parsed = parseSeasonScopeParam(seasonParam, seasons);
+  const rawParam = (seasonParam ?? "").trim();
+  const explicitYearFallback =
+    parsed.scope.mode === "active" && /^\d{4}$/.test(rawParam) && seasons.length === 0
+      ? Number(rawParam)
+      : undefined;
+  const resolved = resolveXpostSeasonScope({
+    scope: parsed.scope,
+    activeSeasonYear: core.seasonYear,
+    seasons,
+    explicitYearFallback,
+  });
+
+  let items: XpostFeedData["items"] = [];
+  if (supaReady) {
+    const rows = await safe(
+      () =>
+        loadXpostFeedRows(getSupabaseServiceClient() as unknown as XpostFeedQueryClient, {
+          leagueId: core.leagueId,
+          seasonYears: resolved.seasonYears,
+        }),
+      { blitzRows: [], recordBookRows: [] },
+    );
+    const snapshot = await safe(
+      () => getDynastyStatusSnapshot({ cacheMaxAgeMs: 15_000, timeoutMs: 8_000 }),
+      undefined,
+    );
+    const aliases = buildCoachNameAliases(snapshot?.response.data ?? [], snapshot?.links ?? []);
+    items = buildXpostFeedItems({
+      blitzRows: rows.blitzRows,
+      recordBookRows: rows.recordBookRows,
+      aliases,
+      seasonYears: resolved.seasonYears,
+    });
+  }
+  const empty = emptyXpostFeedCopy(resolved);
+  return {
+    items,
+    scopeMode: resolved.mode,
+    scopeLabel: resolved.label,
+    seasonOptions: buildXpostSeasonOptions(seasons, resolved, core.seasonYear),
+    allTimeHref: "/?season=all",
+    allTimeSelected: resolved.mode === "all_time",
+    activeHref: "/",
+    emptyTitle: empty.title,
+    emptyDetail: empty.detail,
+  };
+}
+
+export async function loadDashboardData(
+  options: LoadDashboardDataOptions = {},
+): Promise<DashboardPageData> {
   const core = await loadCoreLeagueBundle();
   const supaReady = hasSupabaseServiceCredentials();
 
-  const [episodes, latestNewsletter, records, recordEvents, scheduleCheck, rostersCheck, recruitsCheck] =
+  const [episodes, latestNewsletter, records, recordEvents, scheduleCheck, rostersCheck, recruitsCheck, xpostFeed] =
     await Promise.all([
       supaReady
         ? safe(() => getBlitzRoomStore().listDeliveredEpisodes({ limit: 1 }), [])
@@ -352,6 +429,7 @@ export async function loadDashboardData(): Promise<DashboardPageData> {
       safe(() => getDynastyApiClient().listSchedule({ season: core.seasonYear }, { timeoutMs: 4_000 }), undefined),
       safe(() => getDynastyApiClient().listRosters({ scope: "user" }, { timeoutMs: 4_000 }), undefined),
       safe(() => getDynastyApiClient().listRecruitingClasses(undefined, { timeoutMs: 4_000 }), undefined),
+      loadXpostFeedForDashboard(core, options.seasonParam),
     ]);
 
   const readyCount = core.coaches.filter((c) => c.readyStatus === "ready").length;
@@ -404,6 +482,7 @@ export async function loadDashboardData(): Promise<DashboardPageData> {
       hasRecords: records.length > 0,
     }),
     apiAvailable: core.apiAvailable,
+    xpostFeed,
   };
 }
 
