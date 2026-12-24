@@ -34,6 +34,7 @@ import { validateManualSlots } from "./slots";
 import {
   isDepthChartStrategy,
   type DepthChartOptimizeSource,
+  type DepthChartPreviousOrderInfo,
   type DepthChartPlayer,
   type DepthChartRationaleItem,
   type DepthChartRecord,
@@ -177,6 +178,26 @@ function buildResponsePayload(input: {
     aiStale,
     rateLimit: input.rateLimit,
     readOnly: input.readOnly,
+    previousOrder: buildPreviousOrderInfo(input.record),
+  };
+}
+
+export function buildPreviousOrderInfo(
+  record: DepthChartRecord | null | undefined,
+): DepthChartPreviousOrderInfo {
+  if (!record || !record.previousSlotsJson) {
+    return {
+      available: false,
+      savedAt: null,
+      reason: null,
+      wasCustomEdited: false,
+    };
+  }
+  return {
+    available: true,
+    savedAt: record.previousSavedAt,
+    reason: record.previousReason,
+    wasCustomEdited: Boolean(record.previousIsCustomEdited),
   };
 }
 
@@ -371,6 +392,7 @@ export interface OptimizeDepthChartResponse {
   rosterHash: string;
   aiStale: boolean;
   rateLimit: DepthChartResponsePayload["rateLimit"];
+  previousOrder: DepthChartPreviousOrderInfo;
 }
 
 export async function optimizeDepthChart(
@@ -478,6 +500,7 @@ export async function optimizeDepthChart(
 
       let version = existing.version;
       let isCustomEdited = existing.isCustomEdited;
+      let updatedRecord: DepthChartRecord | null = existing;
 
       if (!previewOnly && existing.isCustomEdited) {
         const saved = await repo.resetToSlots({
@@ -486,6 +509,7 @@ export async function optimizeDepthChart(
           activeStrategy: strategy,
           rosterHash,
           slotsJson: cachedSlots,
+          reason: "ai_optimize",
         });
         if (!saved.ok) {
           return {
@@ -498,6 +522,7 @@ export async function optimizeDepthChart(
         }
         version = saved.record.version;
         isCustomEdited = saved.record.isCustomEdited;
+        updatedRecord = saved.record;
       }
 
       const rateLimit = evaluateRateLimit(recentRuns, nowMs, limits).info;
@@ -517,6 +542,7 @@ export async function optimizeDepthChart(
           rosterHash,
           aiStale: false,
           rateLimit,
+          previousOrder: buildPreviousOrderInfo(updatedRecord),
         },
       };
     }
@@ -546,6 +572,7 @@ export async function optimizeDepthChart(
 
       let version = existing?.version ?? 0;
       let isCustomEdited = existing?.isCustomEdited ?? false;
+      let updatedRecord: DepthChartRecord | null = existing;
 
       if (!previewOnly) {
         const saved = await repo.saveAi({
@@ -572,6 +599,7 @@ export async function optimizeDepthChart(
         }
         version = saved.record.version;
         isCustomEdited = saved.record.isCustomEdited;
+        updatedRecord = saved.record;
       }
 
       const rateLimit = evaluateRateLimit(recentRuns, nowMs, limits).info;
@@ -591,6 +619,7 @@ export async function optimizeDepthChart(
           rosterHash,
           aiStale: false,
           rateLimit,
+          previousOrder: buildPreviousOrderInfo(updatedRecord),
         },
       };
     }
@@ -674,6 +703,7 @@ export async function optimizeDepthChart(
 
     let version = existing?.version ?? 0;
     let isCustomEdited = existing?.isCustomEdited ?? false;
+    let updatedRecord: DepthChartRecord | null = existing;
 
     if (!previewOnly) {
       const saved = await repo.saveAi({
@@ -700,6 +730,7 @@ export async function optimizeDepthChart(
       }
       version = saved.record.version;
       isCustomEdited = saved.record.isCustomEdited;
+      updatedRecord = saved.record;
     }
 
     return {
@@ -718,6 +749,7 @@ export async function optimizeDepthChart(
         rosterHash,
         aiStale: false,
         rateLimit: updatedRateLimit,
+        previousOrder: buildPreviousOrderInfo(updatedRecord),
       },
     };
   });
@@ -813,5 +845,169 @@ export async function resetDepthChart(
       readOnly: false,
       rateLimit,
     }),
+  };
+}
+
+export type RevertDepthChartResponse = DepthChartResponsePayload & {
+  revert: {
+    rosterAdjusted: boolean;
+  };
+};
+
+export async function revertDepthChart(
+  viewer: DepthChartViewerContext,
+  input: { version: unknown },
+  deps: DepthChartServiceDeps = {},
+): Promise<DepthChartServiceResult<RevertDepthChartResponse>> {
+  if (typeof input.version !== "number" || !Number.isInteger(input.version) || input.version < 0) {
+    return { ok: false, status: 400, body: { error: "version must be a non-negative integer." } };
+  }
+
+  const env = deps.env ?? process.env;
+  const nowMs = (deps.now ?? Date.now)();
+  const repo = deps.repository ?? getDefaultRepository();
+  const season = await (deps.getActiveSeason ?? (() => defaultGetActiveSeason(env)))();
+
+  let rosterData: { rows: RawRosterPlayerRow[]; teamName?: string };
+  try {
+    rosterData = await (deps.fetchTeamRoster ?? defaultFetchTeamRoster)(viewer.teamKey);
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      body: { error: "Could not load live roster from Dynasty API. Please try again." },
+    };
+  }
+
+  const players = normalizeRoster(rosterData.rows, viewer.teamKey);
+  const rosterHash = computeRosterHash(players);
+  const teamName = rosterData.teamName || viewer.teamName;
+  const ownerKey = {
+    dynastyId: season.dynastyId,
+    seasonNumber: season.seasonNumber,
+    teamKey: viewer.teamKey,
+    discordUserId: viewer.discordUserId,
+  };
+
+  const sinceIso = new Date(nowMs - DAY_MS).toISOString();
+  const [existing, recentRuns] = await Promise.all([
+    repo.getByOwner(ownerKey),
+    repo.listRecentRuns(viewer.discordUserId, sinceIso),
+  ]);
+  const rateLimit = evaluateRateLimit(recentRuns, nowMs, readRateLimitConfig(env)).info;
+
+  if (!existing || existing.previousSlotsJson === null) {
+    return {
+      ok: false,
+      status: 409,
+      body: { error: "There is no previous order to revert to." },
+    };
+  }
+
+  if (existing.version !== input.version) {
+    const currentState = buildResponsePayload({
+      season,
+      teamKey: viewer.teamKey,
+      teamName,
+      coachDisplayName: viewer.displayName,
+      players,
+      rosterHash,
+      record: existing,
+      readOnly: false,
+      rateLimit,
+    });
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: "Your depth chart changed in another tab. Reload to see the latest.",
+        current: currentState,
+      },
+    };
+  }
+
+  const currentPlayerKeys = new Set(players.map((p) => p.playerKey));
+  let previousHadPlayers = false;
+  let previousMatchedAnyPlayer = false;
+  for (const list of Object.values(existing.previousSlotsJson)) {
+    if (!Array.isArray(list)) continue;
+    for (const key of list) {
+      previousHadPlayers = true;
+      if (currentPlayerKeys.has(key)) {
+        previousMatchedAnyPlayer = true;
+      }
+    }
+  }
+  const restored = reconcileSavedSlots(existing.previousSlotsJson, players);
+  const restoredAllEmpty = Object.values(restored.slots).every((list) => list.length === 0);
+
+  if (previousHadPlayers && (!previousMatchedAnyPlayer || restoredAllEmpty)) {
+    return {
+      ok: false,
+      status: 409,
+      body: { error: "Your previous order no longer matches your current roster." },
+    };
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const saved = await repo.revertToPrevious({
+    ...ownerKey,
+    expectedVersion: input.version,
+    rosterHash,
+    slotsJson: restored.slots,
+    isCustomEdited: existing.previousIsCustomEdited ?? true,
+    activeStrategy: existing.previousStrategy ?? existing.activeStrategy,
+    previousPatch: {
+      previousSlotsJson: structuredClone(existing.slotsJson),
+      previousIsCustomEdited: existing.isCustomEdited,
+      previousStrategy: existing.activeStrategy,
+      previousReason: "revert",
+      previousSavedAt: nowIso,
+    },
+  });
+
+  if (!saved.ok) {
+    const currentState = buildResponsePayload({
+      season,
+      teamKey: viewer.teamKey,
+      teamName,
+      coachDisplayName: viewer.displayName,
+      players,
+      rosterHash,
+      record: saved.current,
+      readOnly: false,
+      rateLimit,
+    });
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: "Your depth chart changed in another tab. Reload to see the latest.",
+        current: currentState,
+      },
+    };
+  }
+
+  const payload = buildResponsePayload({
+    season,
+    teamKey: viewer.teamKey,
+    teamName,
+    coachDisplayName: viewer.displayName,
+    players,
+    rosterHash,
+    record: saved.record,
+    readOnly: false,
+    rateLimit,
+  });
+
+  return {
+    ok: true,
+    status: 200,
+    body: {
+      ...payload,
+      revert: {
+        rosterAdjusted: restored.changed,
+      },
+    },
   };
 }

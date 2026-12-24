@@ -136,6 +136,14 @@ export interface DepthChartRationaleItem {
 }
 
 export type DepthChartAiSource = "grok" | "deterministic";
+export type DepthChartPreviousReason = "ai_optimize" | "reset" | "revert";
+
+export interface DepthChartPreviousOrderInfo {
+  available: boolean;
+  savedAt: string | null;
+  reason: DepthChartPreviousReason | null;
+  wasCustomEdited: boolean;
+}
 export type DepthChartOptimizeSource = "grok" | "deterministic" | "cache";
 
 export type DepthChartRunStatus =
@@ -169,6 +177,11 @@ export interface DepthChartRecord {
   isCustomEdited: boolean;
   version: number;
   aiGeneratedAt: string | null;
+  previousSlotsJson: Partial<Record<string, number[]>> | null;
+  previousIsCustomEdited: boolean | null;
+  previousStrategy: DepthChartStrategy | null;
+  previousReason: DepthChartPreviousReason | null;
+  previousSavedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -214,4 +227,5 @@ export interface DepthChartResponsePayload {
   aiStale: boolean;
   rateLimit: DepthChartRateLimitInfo;
   readOnly: boolean;
+  previousOrder: DepthChartPreviousOrderInfo | null;
 }
