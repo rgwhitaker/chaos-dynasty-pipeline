@@ -515,3 +515,56 @@ test("20261223000019_shared_season_state.sql defines RLS, service_role grants, s
   assert.match(sql, /create or replace function public\.apply_season_transition/i);
   assert.match(sql, /on conflict \(dynasty_id, season_year\) do nothing/i);
 });
+
+test("20261223000020_instant_sync_and_organic_pacing.sql is additive, enables RLS, defines RPCs, grants service_role only, and has zero double hyphens or em dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261223000020_instant_sync_and_organic_pacing.sql", import.meta.url),
+    "utf8",
+  );
+  for (const tbl of [
+    "dynasty_instant_advance_checks",
+    "dynasty_week_sync_gates",
+    "dynasty_scheduled_drops",
+  ]) {
+    assert.match(sqlText, new RegExp("create table if not exists public\\." + tbl, "i"));
+    assert.match(sqlText, new RegExp("alter table public\\." + tbl + " enable row level security", "i"));
+    assert.match(sqlText, new RegExp("grant select, insert, update, delete on public\\." + tbl + " to service_role", "i"));
+  }
+  for (const fn of [
+    "claim_instant_advance_check",
+    "finish_instant_advance_check",
+    "upsert_week_sync_gate",
+    "cancel_stale_scheduled_drops",
+    "claim_scheduled_drop",
+    "finish_scheduled_drop",
+    "release_week_announcement",
+  ]) {
+    assert.match(sqlText, new RegExp("create or replace function public\\." + fn, "i"));
+    assert.match(sqlText, new RegExp("revoke all on function public\\." + fn, "i"));
+    assert.match(sqlText, new RegExp("grant execute on function public\\." + fn, "i"));
+  }
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /\u2014/);
+
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(schemaText, /create table if not exists public\.dynasty_instant_advance_checks/i);
+  assert.match(schemaText, /create table if not exists public\.dynasty_week_sync_gates/i);
+  assert.match(schemaText, /create table if not exists public\.dynasty_scheduled_drops/i);
+});
+
+test("release_week_announcement targets public.dynasty_week_announcements without updated_at", () => {
+  for (const rel of [
+    "supabase/migrations/20261223000020_instant_sync_and_organic_pacing.sql",
+    "supabase/schema.sql",
+  ]) {
+    const sql = readFileSync(new URL("../" + rel, import.meta.url), "utf8");
+    const fnMatch = sql.match(/create or replace function public\.release_week_announcement[\s\S]*?\$\$;/i);
+    assert.ok(fnMatch, "release_week_announcement function not found in " + rel);
+    const fnBody = fnMatch[0];
+    assert.match(fnBody, /update\s+public\.dynasty_week_announcements/i);
+    assert.doesNotMatch(fnBody, /update\s+public\.week_announcements\b/i);
+    assert.doesNotMatch(fnBody, /\bupdated_at\b/i);
+    assert.match(fnBody, /case\s+when\s+status\s*=\s*'pending'/i);
+  }
+});

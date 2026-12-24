@@ -152,6 +152,7 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
     },
     "@/bot/logger": { logError: (...args) => { throw new Error(args.join(" ")); } },
     "@/bot/feedbackIntake": { handleFeedbackIntake: async () => false },
+    "@/bot/instantAdvance": { handleInstantAdvanceMessage: async () => false },
     "@/bot/commissionerOverrideChat": { handleCommissionerOverrideMessage: async () => false },
     "@/bot/blitzRoomChat": { handleBlitzRoomMessage: async () => false },
     "@/bot/memory": memory,
