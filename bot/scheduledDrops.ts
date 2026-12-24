@@ -10,6 +10,7 @@ import {
 } from "@/bot/config";
 import { logBot, logError } from "@/bot/logger";
 import { deliverOneRecordBookAlertDrop } from "@/bot/records";
+import { deliverOneRumorMillXpostDrop } from "@/bot/rumorMill";
 import { getSeasonContextService } from "@/bot/seasonContext";
 import { getReadyStore } from "@/bot/store/readyStore";
 import {
@@ -28,6 +29,10 @@ export interface ScheduledDropDispatchDeps {
     drop: ScheduledDropRow,
   ) => Promise<{ posted: boolean; channelId?: string; messageId?: string; reason?: string }>;
   deliverRecordBookAlert?: (
+    client: Client,
+    drop: ScheduledDropRow,
+  ) => Promise<{ posted: boolean; channelId?: string; messageId?: string; reason?: string }>;
+  deliverRumorMillXpost?: (
     client: Client,
     drop: ScheduledDropRow,
   ) => Promise<{ posted: boolean; channelId?: string; messageId?: string; reason?: string }>;
@@ -142,6 +147,28 @@ export async function processScheduledDrops(
           claimToken,
           status: res.reason === "cap" ? "skipped_cap" : "skipped_stale",
           error: res.reason ?? "no_pending_alert",
+        });
+      }
+      return { dispatched: 1, staleMarked };
+    }
+
+    if (drop.kind === "rumor_mill") {
+      const deliver = deps.deliverRumorMillXpost ?? deliverOneRumorMillXpostDrop;
+      const res = await deliver(client, drop);
+      if (res.posted) {
+        await dropStore.finishDrop({
+          id: drop.id,
+          claimToken,
+          status: "posted",
+          channelId: res.channelId ?? null,
+          messageId: res.messageId ?? null,
+        });
+      } else {
+        await dropStore.finishDrop({
+          id: drop.id,
+          claimToken,
+          status: res.reason === "cap" ? "skipped_cap" : "skipped_stale",
+          error: res.reason ?? "no_pending_rumor",
         });
       }
       return { dispatched: 1, staleMarked };

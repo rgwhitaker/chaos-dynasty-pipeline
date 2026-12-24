@@ -29,8 +29,8 @@ import {
   buildFallbackBlitzXpostCopy,
   detectBlitzEvents,
   computeStaggeredBlitzXpostTimes,
-  getRemainingSharedXpostSlots,
-  getSharedWeeklyXpostCap,
+  getRemainingNonRumorXpostSlots,
+  getBaseWeeklyNonRumorXpostCap,
   isStaggeredBlitzXpostDue,
   isWithinCooldownOrQuietWindow,
   routePersonalityForBlitzEvent,
@@ -131,7 +131,7 @@ export async function deliverBlitzXposts(
     store.getLastBlitzXpostPostedAt(options.leagueId),
   ]);
 
-  let remainingSlots = getRemainingSharedXpostSlots({
+  let remainingSlots = getRemainingNonRumorXpostSlots({
     weekIndex: options.weekIndex,
     recordBookPostedCount: recordBookPosted,
     blitzPostedCount: blitzPosted,
@@ -168,7 +168,7 @@ export async function deliverBlitzXposts(
         leagueId: options.leagueId,
         seasonYear: options.seasonYear,
         periodKey: options.periodKey ?? String(options.seasonYear) + ":" + String(options.weekIndex),
-        slotCount: getSharedWeeklyXpostCap(options.weekIndex),
+        slotCount: getBaseWeeklyNonRumorXpostCap(options.weekIndex),
         weekStartedAtMs,
         deadlineMs: deadlineMs ?? null,
       });
@@ -530,7 +530,7 @@ export async function deliverOneBlitzXpostDrop(
     store.countPostedBlitzXpostsForWeek(leagueId, drop.seasonYear, drop.weekIndex),
     store.countPostedRecordBookAlertsForWeek(leagueId, drop.seasonYear, weekLabel),
   ]);
-  const remaining = getRemainingSharedXpostSlots({
+  const remaining = getRemainingNonRumorXpostSlots({
     weekIndex: drop.weekIndex,
     recordBookPostedCount: recordBookPosted,
     blitzPostedCount: blitzPosted,

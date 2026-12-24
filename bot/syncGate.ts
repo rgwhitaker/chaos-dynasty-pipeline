@@ -12,6 +12,7 @@ import {
 import { getDynastyApiClient, getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { recomputeCfbAnalyticsForGate } from "@/bot/analyticsRecompute";
 import { capturePeriodSnapshotsForGate } from "@/bot/periodSnapshots";
+import { generateRumorMillForGate } from "@/bot/rumorMill";
 import { syncEloRankings } from "@/bot/elo";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import { processLeagueRecordBook } from "@/bot/records";
@@ -19,6 +20,7 @@ import { getSeasonContextService } from "@/bot/seasonContext";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
 import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
 import { getRecordBookStore } from "@/bot/store/recordBookStore";
+import { getRumorMillStore } from "@/lib/rumorMill";
 import { getScheduledDropStore, type ScheduledDropStore } from "@/bot/store/scheduledDropStore";
 import { getSyncGateStore, type SyncGateStore } from "@/bot/store/syncGateStore";
 import { processWeekAnnouncements } from "@/bot/weekAnnouncementDelivery";
@@ -61,6 +63,7 @@ export interface SyncGateDeps {
   processRecordBookOnRelease?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
   recomputeAnalytics?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
   capturePeriodSnapshots?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
+  generateRumorMill?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
   notifyCommissioner?: (
     client: Client,
     leagueId: number,
@@ -74,7 +77,7 @@ export interface SyncGateDeps {
     seasonYear: number,
     weekIndex: number,
     weekLabel: string,
-  ) => Promise<{ recordBookPosted: number; blitzPosted: number; pendingRecordBook: number }>;
+  ) => Promise<{ recordBookPosted: number; blitzPosted: number; pendingRecordBook: number; rumorMillPosted?: number; pendingRumorMill?: number }>;
   cancelPriorBlitzEpisodes?: (dynastyId: string, currentPeriodKey: string) => Promise<number>;
   dispatchDueDrops?: (client: Client) => Promise<unknown>;
 }
@@ -185,6 +188,10 @@ async function runDefaultSilentComputations(
     await captureSnapshots(client, gate).catch((err) =>
       logError("Period snapshot capture on gate release failed", err),
     );
+    const generateRumors = deps.generateRumorMill ?? generateRumorMillForGate;
+    await generateRumors(client, gate).catch((err) =>
+      logError("Rumor Mill generation on gate release failed", err),
+    );
     if (!deps.syncEloOnRelease && !deps.processRecordBookOnRelease && !deps.recomputeAnalytics) {
       const service = getSeasonContextService();
       await service.getActiveSeasonContext(gate.dynastyId).catch(() => undefined);
@@ -220,21 +227,38 @@ async function planDropsForGate(
     }
   }
 
-  let counts = { recordBookPosted: 0, blitzPosted: 0, pendingRecordBook: 0 };
+  let counts: {
+    recordBookPosted: number;
+    blitzPosted: number;
+    pendingRecordBook: number;
+    rumorMillPosted?: number;
+    pendingRumorMill?: number;
+  } = {
+    recordBookPosted: 0,
+    blitzPosted: 0,
+    pendingRecordBook: 0,
+    rumorMillPosted: 0,
+    pendingRumorMill: undefined,
+  };
   if (deps.getSharedCapCounts) {
     counts = await deps.getSharedCapCounts(leagueId, gate.seasonYear, gate.weekIndex, weekLabel);
   } else if (leagueId > 0) {
     const blitzStore = getBlitzRoomStore();
     const rbStore = getRecordBookStore();
-    const [rbPosted, blitzPosted, pendingRb] = await Promise.all([
+    const rumorStore = getRumorMillStore();
+    const [rbPosted, blitzPosted, pendingRb, rumorPosted, pendingRumors] = await Promise.all([
       blitzStore.countPostedRecordBookAlertsForWeek(leagueId, gate.seasonYear, weekLabel).catch(() => 0),
       blitzStore.countPostedBlitzXpostsForWeek(leagueId, gate.seasonYear, gate.weekIndex).catch(() => 0),
       rbStore.listPendingEvents(leagueId).catch(() => []),
+      rumorStore.countPostedForWeek(gate.dynastyId, gate.seasonYear, gate.weekIndex).catch(() => 0),
+      rumorStore.countPendingForPeriod(gate.dynastyId, gate.periodKey).catch(() => 0),
     ]);
     counts = {
       recordBookPosted: rbPosted,
       blitzPosted,
       pendingRecordBook: pendingRb.length,
+      rumorMillPosted: rumorPosted,
+      pendingRumorMill: pendingRumors,
     };
   }
 
@@ -251,6 +275,8 @@ async function planDropsForGate(
     recordBookPostedCount: counts.recordBookPosted,
     blitzXpostsPostedCount: counts.blitzPosted,
     pendingRecordBookCount: counts.pendingRecordBook,
+    rumorMillPostedCount: counts.rumorMillPosted ?? 0,
+    pendingRumorMillCount: counts.pendingRumorMill,
   });
 
   if (planned.length === 0) return 0;
