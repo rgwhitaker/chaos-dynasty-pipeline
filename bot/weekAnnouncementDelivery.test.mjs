@@ -270,7 +270,7 @@ test("normal 0 -> 1 row still posts Preseason -> Week 0 with card and buttons", 
   });
   await x.process();
   assert.equal(x.sent.length, 1);
-  assert.match(x.sent[0][1].content, /Preseason → Week 0/);
+  assert.match(x.sent[0][1].content, /Preseason Setup → Week 0/);
   assert.equal(x.sent[0][1].files.length, 1);
   assert.equal(x.sent[0][1].components.length, 2);
 });

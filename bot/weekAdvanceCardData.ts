@@ -47,6 +47,11 @@ import {
   getWeekName,
 } from "@/lib/weekSchedule";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 export interface WeekAdvanceAnnouncementLike {
   periodKey: string;
   previousWeek: number;
@@ -444,7 +449,7 @@ function safeInGameEditionWeekLabel(edition: NewsletterEdition): string | undefi
   for (const candidate of candidates) {
     if (!candidate) continue;
     const idx = normalizeScheduleWeekIndex(candidate, edition.season);
-    if (idx !== undefined) return getWeekName(idx);
+    if (idx !== undefined) return displayWeekName(idx);
   }
   return undefined;
 }
@@ -524,7 +529,7 @@ export async function buildWeekAdvanceCardInput(
   const isKickoff = announcement.currentWeek === 0 || announcement.currentWeek === 1;
   const currentWeekDef = getWeekByIndex(announcement.currentWeek);
   const isGameWeek = Boolean(currentWeekDef?.isGameWeek);
-  const currentWeekName = getWeekName(announcement.currentWeek);
+  const currentWeekName = displayWeekName(announcement.currentWeek);
 
   const getApi = () => getDynastyApiClient();
 

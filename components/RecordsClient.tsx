@@ -20,7 +20,7 @@ export function RecordsClient({ records }: RecordsClientProps) {
       <section className="cd-card p-8 text-center">
         <div className="mx-auto max-w-xl space-y-3">
           <span className="inline-flex rounded-full bg-[var(--status-discord-bg)] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--status-discord)]">
-            Preseason Baseline
+            Season Baseline
           </span>
           <h2 className="font-display text-2xl font-extrabold uppercase tracking-wide text-[var(--text-primary)]">
             No League Records Set Yet

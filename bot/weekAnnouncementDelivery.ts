@@ -24,6 +24,11 @@ import { getSeasonRepository } from "@/bot/seasonContext";
 import { parsePeriodKey } from "@/lib/season/labels";
 import { getWeekName } from "@/lib/weekSchedule";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 
 function buildCardAttachmentFilename(periodKey: string): string {
@@ -35,8 +40,8 @@ function buildCardAttachmentFilename(periodKey: string): string {
 }
 
 function buildCardAltText(announcement: ClaimedWeekAnnouncement): string {
-  const prevName = getWeekName(announcement.previousWeek);
-  const currName = getWeekName(announcement.currentWeek);
+  const prevName = displayWeekName(announcement.previousWeek);
+  const currName = displayWeekName(announcement.currentWeek);
   const formattedDeadline = formatEasternDeadline(announcement.deadline);
   if (!formattedDeadline) {
     return `Week advance: ${prevName} to ${currName}.`;
@@ -112,8 +117,8 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
   const allowedMentions: NonNullable<MessageCreateOptions["allowedMentions"]> = leagueRoleId
     ? { roles: [leagueRoleId] }
     : { parse: [] };
-  const prevName = getWeekName(announcement.previousWeek);
-  const currName = getWeekName(announcement.currentWeek);
+  const prevName = displayWeekName(announcement.previousWeek);
+  const currName = displayWeekName(announcement.currentWeek);
   const components = [
     buildWeekAdvanceButtons(announcement.periodKey),
     buildWeekAdvancedActionRow(announcement.periodKey),
@@ -172,7 +177,7 @@ async function escalate(client: Client, announcement: ClaimedWeekAnnouncement): 
   }
   return notifyCommissioners(
     client, Number(leagueIdText), announcement.periodKey, "week-announcement",
-    `The announcement for ${getWeekName(announcement.previousWeek)} → ${getWeekName(announcement.currentWeek)} ` +
+    `The announcement for ${displayWeekName(announcement.previousWeek)} → ${displayWeekName(announcement.currentWeek)} ` +
       "failed three times. Please notify the league and check the announcement channel and bot permissions.",
   );
 }
@@ -204,7 +209,7 @@ export async function processWeekAnnouncements(client: Client): Promise<void> {
     if (skipDecision.skip) {
       /* Same in-bot week within the same season (e.g. PRE Wk 1 -> PRE Wk 2): nothing to announce or escalate. */
       logBot(
-        `Skipping same-week announcement for ${announcement.periodKey} (${getWeekName(announcement.currentWeek)}).`,
+        `Skipping same-week announcement for ${announcement.periodKey} (${displayWeekName(announcement.currentWeek)}).`,
       );
       await store.finish(announcement, true);
       continue;
