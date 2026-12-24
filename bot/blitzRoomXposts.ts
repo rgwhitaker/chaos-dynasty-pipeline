@@ -401,7 +401,7 @@ export function buildBlitzXpostDetectionInput(
     gameId: string;
     matchup: string;
     spreadHome: number;
-    overUnder: number;
+    overUnder: number | null;
     finalScore: string;
     blownCoverBy: number | null;
     totalDiff: number | null;
@@ -412,7 +412,7 @@ export function buildBlitzXpostDetectionInput(
     if (p.atsResult !== "loss" && p.ouResult !== "loss") continue;
     const actualMargin = p.homeScore - p.awayScore;
     const blownCoverBy = p.blownCoverBy ?? Math.abs(actualMargin + p.spreadHome);
-    const totalDiff = Math.abs(p.homeScore + p.awayScore - p.overUnder);
+    const totalDiff = p.overUnder !== null ? Math.abs(p.homeScore + p.awayScore - p.overUnder) : null;
     gradedPicks.push({
       gameId: p.gameId,
       matchup: p.homeTeamName + " vs " + p.awayTeamName,
