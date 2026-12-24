@@ -46,8 +46,10 @@ function setup(seasonText = "2033 Wk 1", imageFails = false) {
     setImage(url) { this.image = url; return this; }
   }
   const weekSchedule = load("../lib/weekSchedule.ts");
+  const seasonLabels = load("../lib/season/labels.ts", { "@/lib/weekSchedule": weekSchedule });
   const weekSync = load("./dynastyWeekSync.ts", {
     "@/lib/weekSchedule": weekSchedule,
+    "@/lib/season/labels": seasonLabels,
     "@/bot/logger": {},
     "@/bot/store/readyStore": {},
   });
@@ -134,7 +136,7 @@ test("poster failure is reported without posting or recording delivery and relea
 
 test("matchups use the explicit main channel or announcements, never the status fallback", () => {
   const env = { MATCHUP_CHANNEL_ID: "main", ANNOUNCE_CHANNEL_ID: "announcements", STATUS_CHANNEL_ID: "dashboard" };
-  const config = load("./config.ts", { "@/lib/elo": load("../lib/elo.ts") }, { process: { env } });
+  const config = load("./config.ts", { "@/lib/elo": load("../lib/elo.ts", { "@/lib/season/rollover": load("../lib/season/rollover.ts") }) }, { process: { env } });
   assert.equal(config.getMatchupChannelId(), "main");
   env.MATCHUP_CHANNEL_ID = " ";
   assert.equal(config.getMatchupChannelId(), "announcements");

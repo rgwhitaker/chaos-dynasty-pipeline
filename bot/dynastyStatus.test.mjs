@@ -13,6 +13,10 @@ function loadModule(path, dependencies) {
   const exports = {};
   vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console, process: { env: {} } })(exports, (name) => {
     if (name in dependencies) return dependencies[name];
+    if (name === "@/lib/season/labels") {
+      const ws = dependencies["@/lib/weekSchedule"] ?? loadModule("../lib/weekSchedule.ts", {});
+      return loadModule("../lib/season/labels.ts", { "@/lib/weekSchedule": ws });
+    }
     throw new Error(`Unexpected dependency: ${name}`);
   });
   return exports;

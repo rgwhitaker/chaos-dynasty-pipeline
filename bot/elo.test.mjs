@@ -18,7 +18,8 @@ function loadModule(path, dependencies = {}) {
   return exports;
 }
 
-const elo = loadModule("../lib/elo.ts");
+const rollover = loadModule("../lib/season/rollover.ts");
+const elo = loadModule("../lib/elo.ts", { "@/lib/season/rollover": rollover });
 const coachName = loadModule("../lib/dynasty/coachName.ts");
 const ledger = loadModule("./eloLedger.ts", { "@/lib/elo": elo });
 

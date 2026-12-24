@@ -61,6 +61,20 @@ function loadWeekSync({ syncResult, announceChannelId = "announce-channel" } = {
     if (name === "@/bot/ui/weekDeadline") {
       return { formatDeadline: (deadline) => deadline ? "tomorrow" : undefined };
     }
+    if (name === "@/lib/season/labels") {
+      const compile = (rel) => ts.transpileModule(readFileSync(new URL(rel, import.meta.url), "utf8"), {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      }).outputText;
+      const wrap = (code) => "(function(exports, require) {" + code + "\n})";
+      const wsMod = {};
+      vm.runInNewContext(wrap(compile("../lib/weekSchedule.ts")), { console })(wsMod, () => {});
+      const labelsMod = {};
+      vm.runInNewContext(wrap(compile("../lib/season/labels.ts")), { console })(
+        labelsMod,
+        (dep) => (dep === "@/lib/weekSchedule" ? wsMod : {}),
+      );
+      return labelsMod;
+    }
     if (name === "@/lib/weekSchedule") {
       return {
         findWeekIndexByName: (name) => weekNames.findIndex(
