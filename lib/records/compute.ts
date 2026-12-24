@@ -24,11 +24,7 @@ export function isHumanMember(member: { user_name?: string | null }): boolean {
 }
 
 export function formatInGameWeekLabel(rawLabel: string | undefined, fallbackWeek?: number): string {
-  const trimmed = (rawLabel ?? "").trim();
-  if (!trimmed) {
-    return typeof fallbackWeek === "number" && fallbackWeek >= 0 ? "Week " + fallbackWeek : "Regular Season";
-  }
-  return formatInGameWeekLabelFromRaw(trimmed, fallbackWeek);
+  return formatInGameWeekLabelFromRaw(rawLabel, fallbackWeek);
 }
 
 export interface ComputeRecordsInput {

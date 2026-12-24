@@ -12,7 +12,7 @@ import { getReadyStore } from "@/bot/store/readyStore";
 import { teamLogoSlug } from "@/bot/ui/teamLogos";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 import { toTeamPageSlug } from "@/lib/website/dashboardHelpers";
-import { getWeekName } from "@/lib/weekSchedule";
+import { formatGranularWeekLabel } from "@/lib/season/labels";
 import { formatEtDateTime } from "./etTime";
 
 export interface CommissionerCoachRow {
@@ -203,7 +203,7 @@ export async function loadCommissionerConsoleState(): Promise<CommissionerConsol
     coaches,
     timer: {
       weekNumber: weekState.weekNumber,
-      weekName: getWeekName(weekState.weekNumber),
+      weekName: formatGranularWeekLabel(weekState.weekNumber),
       isGameWeek: weekState.isGameWeek,
       apiPeriodKey: weekState.apiPeriodKey ?? null,
       effectiveDeadline,

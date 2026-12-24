@@ -44,6 +44,11 @@ import type {
   BlitzSwing,
 } from "./types";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 const SYNC_ACCOUNT = "pc-sync-01";
 
 export interface PacketMemberInput {
@@ -403,7 +408,7 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
         gameKey: g.key,
         seasonYear: g.season,
         weekIndex: g.weekIndex,
-        weekLabel: getWeekName(g.weekIndex),
+        weekLabel: displayWeekName(g.weekIndex),
         isPvp: Boolean(homeCoach && awayCoach),
         homeTeam: g.home.team,
         awayTeam: g.away.team,
@@ -424,9 +429,9 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
     isPilot: input.isPilot,
   });
 
-  const weekLabel = getWeekName(input.weekIndex);
+  const weekLabel = displayWeekName(input.weekIndex);
   const previousWeekLabel =
-    input.previousWeekIndex !== null ? getWeekName(input.previousWeekIndex) : null;
+    input.previousWeekIndex !== null ? displayWeekName(input.previousWeekIndex) : null;
 
   const phase: SeasonPhase =
     input.phase ??
@@ -518,7 +523,7 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
     gamesToScout.push({
       gameId: g.key,
       weekIndex: g.weekIndex,
-      weekLabel: getWeekName(g.weekIndex),
+      weekLabel: displayWeekName(g.weekIndex),
       kind: homeCoach && awayCoach ? "user_vs_user" : "user_vs_cpu",
       isLookahead: mode === "preseason_pilot" || mode === "preseason",
       homeTeamKey: g.home.team_key,
@@ -541,7 +546,7 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
     gamesToScout.push({
       gameId: g.key,
       weekIndex: g.weekIndex,
-      weekLabel: getWeekName(g.weekIndex),
+      weekLabel: displayWeekName(g.weekIndex),
       kind: "user_vs_user",
       isLookahead: true,
       homeTeamKey: g.home.team_key,
@@ -675,7 +680,7 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
 
   const lookaheadPvpLines = futurePvpGames.slice(0, 4).map((g) => ({
     weekIndex: g.weekIndex,
-    weekLabel: getWeekName(g.weekIndex),
+    weekLabel: displayWeekName(g.weekIndex),
     line: buildMatchupLine({
       gameId: g.key,
       homeTeamId: g.home.team_key,
