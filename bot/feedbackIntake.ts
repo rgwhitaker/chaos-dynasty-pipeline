@@ -419,7 +419,7 @@ function buildStoredContent(input: {
   }
 
   const lines: string[] = [];
-  if (intent.source === "commissioner_backlog") {
+  if ((intent.source === "commissioner_backlog" || intent.source === "commissioner_directive")) {
     lines.push(
       intent.approved
         ? `Commissioner backlog request from ${authorDisplayName} (approved by Commissioner).`
@@ -458,7 +458,7 @@ function buildTruthfulReply(input: {
     return `Logged, ${authorDisplayName}. I saved it for the bot team, but the automatic handoff didn't go through, so it may be picked up on the next review.`;
   }
 
-  if (intent.source === "commissioner_backlog") {
+  if ((intent.source === "commissioner_backlog" || intent.source === "commissioner_directive")) {
     if (
       replyParent &&
       replyParent.status !== "forward" &&
@@ -594,7 +594,7 @@ export async function handleFeedbackIntake(
   });
 
   const commissionerApproved =
-    intent.source === "commissioner_backlog" ? intent.approved : false;
+    (intent.source === "commissioner_backlog" || intent.source === "commissioner_directive") ? intent.approved : false;
   const approvedByDiscordId = commissionerApproved ? message.author.id : null;
 
   const combinedAttachments = [

@@ -13,7 +13,7 @@ export type TriageTier =
 
 export type FeedbackStatus = "new" | "triaged" | "planned" | "done" | "dismissed";
 
-export type IntakeSource = "prefix" | "commissioner_backlog" | "member_backlog";
+export type IntakeSource = "prefix" | "commissioner_backlog" | "member_backlog" | "commissioner_directive";
 
 export type ReferencedMessageStatus =
   | "ok"

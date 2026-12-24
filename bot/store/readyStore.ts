@@ -31,6 +31,11 @@ import type {
   WeekState,
 } from "@/lib/types";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 /** Input used to create a new team via the store. */
 export interface CreateTeamInput {
   /** Human-readable team name (already validated for length by the caller). */
@@ -292,7 +297,7 @@ export class InMemoryReadyStore implements ReadyStore {
       id: `${this.config.dynastyId}:week`,
       dynastyId: this.config.dynastyId,
       weekNumber: this.currentWeekIndex,
-      weekName: getWeekName(this.currentWeekIndex),
+      weekName: displayWeekName(this.currentWeekIndex),
       isGameWeek: week?.isGameWeek ?? false,
       deadline: this.deadline,
       apiPeriodKey: this.lastApiPeriodKey,
