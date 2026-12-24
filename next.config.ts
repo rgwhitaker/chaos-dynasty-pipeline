@@ -27,6 +27,9 @@ const nextConfig: NextConfig = {
       { source: "/commissioner/:path*", headers: STEALTH_HEADERS },
       { source: "/api/commissioner/:path*", headers: STEALTH_HEADERS },
       { source: "/api/auth/:path*", headers: STEALTH_HEADERS },
+      { source: "/depth-chart", headers: STEALTH_HEADERS },
+      { source: "/depth-chart/:path*", headers: STEALTH_HEADERS },
+      { source: "/api/depth-chart/:path*", headers: STEALTH_HEADERS },
     ];
   },
 };
