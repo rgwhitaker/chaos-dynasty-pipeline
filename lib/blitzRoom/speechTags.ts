@@ -66,7 +66,7 @@ export function stripAllSpeechTags(text: string): string {
 
 /** TTS-only pronunciation rewrites so all-caps handles are spoken naturally instead of spelled out. */
 const TTS_PRONUNCIATION_REWRITES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\bJPATT\b/g, "Jay Pat"],
+  [/\bJPATT\b/gi, "Jay Pat"],
 ];
 
 function applyTtsPronunciationRewrites(text: string): string {

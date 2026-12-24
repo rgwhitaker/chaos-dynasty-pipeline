@@ -166,8 +166,8 @@ function unitProfile(teamId: number, roster: readonly PlayerRosterInput[]): Unit
   };
 }
 
-function speedText(p: PlayerRosterInput | null): string {
-  if (!p) return "none";
+function speedText(p: PlayerRosterInput | null): string | null {
+  if (!p) return null;
   const s = speedOf(p);
   return p.name + (s !== null ? " speed " + s : " OVR " + p.overall);
 }
@@ -181,8 +181,12 @@ export function buildUnitSpeedMatchup(
   const pa = unitProfile(a.teamId, roster);
   const pb = unitProfile(b.teamId, roster);
   const notes: string[] = [];
-  if (pa.fastestWr || pb.topCb) notes.push(a.team + " fastest WR " + speedText(pa.fastestWr) + " versus " + b.team + " top CB " + speedText(pb.topCb));
-  if (pb.fastestWr || pa.topCb) notes.push(b.team + " fastest WR " + speedText(pb.fastestWr) + " versus " + a.team + " top CB " + speedText(pa.topCb));
+  const aWr = speedText(pa.fastestWr);
+  const bCb = speedText(pb.topCb);
+  if (aWr && bCb) notes.push(a.team + " fastest WR " + aWr + " versus " + b.team + " top CB " + bCb);
+  const bWr = speedText(pb.fastestWr);
+  const aCb = speedText(pa.topCb);
+  if (bWr && aCb) notes.push(b.team + " fastest WR " + bWr + " versus " + a.team + " top CB " + aCb);
   if (pa.passRush !== null && pb.oline !== null) notes.push(a.team + " pass rush " + pa.passRush + " versus " + b.team + " O line " + pb.oline);
   if (pb.passRush !== null && pa.oline !== null) notes.push(b.team + " pass rush " + pb.passRush + " versus " + a.team + " O line " + pa.oline);
   if (pa.offense !== null && pb.defense !== null) notes.push(a.team + " offense " + pa.offense + " versus " + b.team + " defense " + pb.defense);
@@ -227,17 +231,6 @@ export function buildPlayerInsights(options: {
       const a = teamById.get(g.awayTeamId);
       const b = teamById.get(g.homeTeamId);
       if (a && b) pairs.push(["upcoming_pvp", a, b]);
-    }
-    if (pairs.length === 0 && spotlights.length >= 2) {
-      const ranked = spotlights
-        .map((s) => ({ s, top: Math.max(s.qb?.ovr ?? 0, s.playmaker?.ovr ?? 0) }))
-        .sort((x, y) => y.top - x.top)
-        .slice(0, 3)
-        .map((x) => options.teams.find((t) => t.coach === x.s.coach && t.team === x.s.team))
-        .filter((t): t is PlayerTeamRef => Boolean(t));
-      for (let i = 0; i < ranked.length; i += 1) {
-        for (let j = i + 1; j < ranked.length; j += 1) pairs.push(["top_team_comparison", ranked[i], ranked[j]]);
-      }
     }
     const matchups = pairs
       .slice(0, 4)

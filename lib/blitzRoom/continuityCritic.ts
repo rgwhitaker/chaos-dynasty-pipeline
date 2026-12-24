@@ -69,6 +69,8 @@ export function buildContinuityCriticPrompt(
     "[ANTI-SLOP BLACKLIST]",
     ANTI_SLOP_PHRASES.join(", "),
     "",
+    "4. DBM-38 Scouting, Agenda, and Speed-Is-King checks: confirm each Dev lookup is two-sided (names players or units on both sides) and tied to a packet comparison, confirm zero generic team OVR vs OVR filler, confirm the episode follows the EpisodeAgenda season moment (for example an opening kickoff framed as the appetizer), confirm Vinny gives PvP matchups headline billing first with a benign celebrity anecdote and never cites a flat 54.5 default total, and confirm hosts sound like online dynasty players who know speed wins reps (4+ speed gap is a mismatch/red flag, 6+ is cooked, overall never cancels speed, and schematic counters never excuse a mismatch).",
+    "",
     'Return ONLY JSON: {"passed": boolean, "toneFidelity": [{"speaker"?: "moe"|"ice"|"vinny"|"dev", "turnIndex"?: number, "issue": string}], "banterQuality": [{"turnIndex"?: number, "issue": string}], "callbackAccuracy": [{"turnIndex"?: number, "issue": string}]}',
   ].join("\n");
 
@@ -79,6 +81,8 @@ export function buildContinuityCriticPrompt(
     "Vinny board:",
     JSON.stringify(packet.vinny),
     ...(packet.players ? ["Players:", JSON.stringify(packet.players)] : []),
+    ...(packet.agenda ? ["Episode agenda:", JSON.stringify(packet.agenda)] : []),
+    ...(packet.bettingBoard ? ["Structured Vinny board:", JSON.stringify(packet.bettingBoard)] : []),
     "Script:",
     JSON.stringify(script),
   ].join("\n");
