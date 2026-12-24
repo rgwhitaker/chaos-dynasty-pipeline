@@ -496,3 +496,22 @@ test("20261223000018_chaos_blitz_room.sql is additive, enables RLS, defines RPCs
   assert.match(schemaText, /create table if not exists public\.dynasty_blitz_episode_memory/i);
   assert.match(schemaText, /create or replace view public\.dynasty_commentary_posts/i);
 });
+
+test("20261223000019_shared_season_state.sql defines RLS, service_role grants, single-active index, RPC, and idempotent backfill", () => {
+  const sql = readFileSync(
+    new URL("../supabase/migrations/20261223000019_shared_season_state.sql", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(sql, /\u002d\u002d/, "SQL must use block comments only, zero double hyphens");
+  assert.doesNotMatch(sql, /\u2014/, "SQL must contain zero em dashes");
+  assert.match(sql, /create table if not exists public\.dynasty_seasons/i);
+  assert.match(sql, /create table if not exists public\.dynasty_season_state/i);
+  assert.match(sql, /create table if not exists public\.dynasty_season_transitions/i);
+  assert.match(sql, /create unique index if not exists dynasty_seasons_one_active_idx/i);
+  assert.match(sql, /alter table public\.dynasty_seasons enable row level security/i);
+  assert.match(sql, /alter table public\.dynasty_season_state enable row level security/i);
+  assert.match(sql, /alter table public\.dynasty_season_transitions enable row level security/i);
+  assert.match(sql, /to service_role/i);
+  assert.match(sql, /create or replace function public\.apply_season_transition/i);
+  assert.match(sql, /on conflict \(dynasty_id, season_year\) do nothing/i);
+});
