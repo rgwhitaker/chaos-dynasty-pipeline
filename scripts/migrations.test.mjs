@@ -754,5 +754,21 @@ test("20261224000027_feedback_intake_commissioner_directive.sql allows commissio
   assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
   assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
   assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
-  assert.ok(schemaText.trimEnd().endsWith(sqlText.trim()), "schema.sql must mirror 000027 byte-identically at the end");
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000027 byte-identically");
+});
+
+test("20261224000028_season_close_and_period_snapshots.sql creates snapshot and immutable archive tables, mirrors schema.sql, and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261224000028_season_close_and_period_snapshots.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(sqlText, /create table if not exists public\.dynasty_period_snapshots/i);
+  assert.match(sqlText, /create table if not exists public\.dynasty_season_archives/i);
+  assert.match(sqlText, /prevent_season_archive_mutation/i);
+  assert.match(sqlText, /dynasty_season_archives_immutable_trg/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.trimEnd().endsWith(sqlText.trim()), "schema.sql must mirror 000028 byte-identically at the end");
 });

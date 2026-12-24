@@ -14,6 +14,7 @@ const loader = createTsLoader({
     getDynastyStatusSnapshot: async () => { throw new Error("not used"); },
   },
   "@/bot/analyticsRecompute": { recomputeCfbAnalyticsForGate: async () => {} },
+  "@/bot/periodSnapshots": { capturePeriodSnapshotsForGate: async () => {} },
   "@/bot/elo": { syncEloRankings: async () => {} },
   "@/bot/records": { processLeagueRecordBook: async () => ({}) },
   "@/bot/seasonContext": {
