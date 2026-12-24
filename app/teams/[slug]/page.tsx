@@ -139,8 +139,7 @@ export default async function TeamDetailPage(props: {
             </div>
             {!scheduleSynced || games.length === 0 ? (
               <p className="rounded-xl border border-[var(--border-main)] bg-[var(--bg-elevated)] p-4 text-sm text-[var(--text-secondary)]">
-                Schedule populates automatically after the first weekly deep sync following
-                Preseason.
+                Schedule populates automatically after the first weekly deep sync of the season.
               </p>
             ) : (
               <div className="flex flex-col gap-2">
@@ -224,7 +223,7 @@ export default async function TeamDetailPage(props: {
             {!recruitingSynced || !recruitingClass ? (
               <p className="rounded-xl border border-[var(--border-main)] bg-[var(--bg-elevated)] p-4 text-sm text-[var(--text-secondary)]">
                 Recruiting class rank and committed prospects populate once the first weekly deep
-                sync runs after Preseason.
+                sync runs after the first weekly advance.
               </p>
             ) : (
               <div className="space-y-3">

@@ -33,6 +33,11 @@ import { generateNarrative } from "@/lib/grok/client";
 import type { LeagueConfig } from "@/lib/types";
 import { getWeekName } from "@/lib/weekSchedule";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 const CLARIFICATION_HELP = [
   "I couldn't tell the exact override you want. Supported phrasings include:",
   "• `pause deadline` / `hold the clock`",
@@ -211,7 +216,7 @@ export async function handleCommissionerOverrideMessage(
 
   // Inspect / status (§2.5)
   if (parsed.kind === "status") {
-    let apiLabel = getWeekName(weekState.weekNumber);
+    let apiLabel = displayWeekName(weekState.weekNumber);
     try {
       const snap = await (deps.getDynastyStatusSnapshot ?? getDynastyStatusSnapshot)({
         cacheMaxAgeMs: 60_000,
@@ -240,7 +245,7 @@ export async function handleCommissionerOverrideMessage(
           : "Not set";
 
     const statusLines = [
-      `**Effective Week:** ${getWeekName(weekState.weekNumber)}`,
+      `**Effective Week:** ${displayWeekName(weekState.weekNumber)}`,
       `**Deadline:** ${deadlineLine}`,
       `**Source:** ${sourceText}`,
       `**API Period:** ${apiLabel}`,
@@ -282,7 +287,7 @@ export async function handleCommissionerOverrideMessage(
   }
   if (parsed.kind === "week" && parsed.weekIndex === weekState.weekNumber) {
     await message.reply({
-      content: `The current week is already **${getWeekName(weekState.weekNumber)}**. Nothing changed.`,
+      content: `The current week is already **${displayWeekName(weekState.weekNumber)}**. Nothing changed.`,
       allowedMentions: { parse: [] },
     });
     return true;

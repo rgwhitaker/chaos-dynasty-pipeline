@@ -29,6 +29,11 @@ import { formatDeadline } from "@/bot/ui/weekDeadline";
 import type { LeagueConfig, WeekState } from "@/lib/types";
 import { getWeekByIndex, getWeekName } from "@/lib/weekSchedule";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 export const COMM_OVERRIDE_PREFIX = "comm-override:";
 export const PROPOSAL_TTL_MS = 5 * 60 * 1000;
 
@@ -210,13 +215,13 @@ export function buildProposalEmbed(
   now: Date = new Date(),
 ): EmbedBuilder {
   const lines: string[] = [];
-  const currentWeekName = getWeekName(week.weekNumber);
+  const currentWeekName = displayWeekName(week.weekNumber);
 
   if (mutation.kind === "week" || mutation.kind === "week+deadline") {
-    const nextWeekName = getWeekName(mutation.weekIndex);
+    const nextWeekName = displayWeekName(mutation.weekIndex);
     lines.push(`**Week:** ${currentWeekName} → **${nextWeekName}**`);
   } else if (mutation.kind === "clear" && week.overrideWeekSet && week.overridePrevWeek !== undefined) {
-    lines.push(`**Week:** ${currentWeekName} → **${getWeekName(week.overridePrevWeek)}** (restored)`);
+    lines.push(`**Week:** ${currentWeekName} → **${displayWeekName(week.overridePrevWeek)}** (restored)`);
   } else {
     lines.push(`**Week:** ${currentWeekName} *(unchanged)*`);
   }
@@ -266,7 +271,7 @@ export function buildPublicNotice(
   after: WeekState,
   mutation: OverrideMutation,
 ): string {
-  const weekName = getWeekName(after.weekNumber);
+  const weekName = displayWeekName(after.weekNumber);
   if (mutation.kind === "pause") {
     return `Commissioner update: the **${weekName}** advance clock is paused until further notice.`;
   }
@@ -404,7 +409,7 @@ export async function handleCommissionerOverrideButton(
         logError("Failed to refresh #week-advances after override undo", err),
       );
       await interaction.update({
-        content: `↩️ Override undone. Restored **${getWeekName(restored.weekNumber)}** (${restored.overridePaused ? "DEADLINE PAUSED" : restored.deadline ? formatIsoEastern(restored.deadline) : "no deadline"}).`,
+        content: `↩️ Override undone. Restored **${displayWeekName(restored.weekNumber)}** (${restored.overridePaused ? "DEADLINE PAUSED" : restored.deadline ? formatIsoEastern(restored.deadline) : "no deadline"}).`,
         embeds: [],
         components: [],
         allowedMentions: { parse: [] },
@@ -570,7 +575,7 @@ export async function handleCommissionerOverrideButton(
   );
 
   const summaryLines = [
-    `✅ **Commissioner override applied** for **${getWeekName(afterState.weekNumber)}**.`,
+    `✅ **Commissioner override applied** for **${displayWeekName(afterState.weekNumber)}**.`,
     afterState.overridePaused
       ? "**Deadline:** DEADLINE PAUSED (clock held by commissioner)"
       : afterState.deadline
