@@ -4,6 +4,7 @@ import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { formatEloContext, getEloRankings } from "@/bot/elo";
 import { logError } from "@/bot/logger";
 import { handleFeedbackIntake } from "@/bot/feedbackIntake";
+import { handleInstantAdvanceMessage } from "@/bot/instantAdvance";
 import { handleBlitzRoomMessage } from "@/bot/blitzRoomChat";
 import { handleCoachNameMessage } from "@/bot/coachRegistration";
 import { handleCommissionerOverrideMessage } from "@/bot/commissionerOverrideChat";
@@ -141,6 +142,7 @@ export async function handleBotMention(message: Message): Promise<void> {
     return;
   }
 
+  if (await handleInstantAdvanceMessage(message, prompt)) return;
   if (await handleCommissionerOverrideMessage(message, prompt)) return;
   if (await handleBlitzRoomMessage(message, prompt)) return;
   if (await handleCoachNameMessage(message, prompt)) return;

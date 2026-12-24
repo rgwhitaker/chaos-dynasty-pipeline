@@ -1,11 +1,11 @@
 import type { Client } from "discord.js";
-import { areMatchupPreviewsEnabled, getDynastyApiKey } from "@/bot/config";
+import { areMatchupPreviewsEnabled, getDynastyApiKey, getLeagueConfig, isOrganicPacingEnabled, isSyncGateEnabled } from "@/bot/config";
 import { logBot, logError } from "@/bot/logger";
 import { pruneExpiredMemories } from "@/bot/memory";
 import { updateStatusDashboard } from "@/bot/statusDashboard";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
-import { syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
+import { getApiPeriodKey, syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
 import { syncSeasonContextFromSnapshot } from "@/bot/seasonContext";
 import { processDynastyAdvanceNotifications } from "@/bot/dynastyAdvanceNotifications";
 import { processDynastyEarlyAdvance } from "@/bot/dynastyEarlyAdvance";
@@ -17,6 +17,9 @@ import { processLeagueRecordBook } from "@/bot/records";
 import { processBlitzEpisodes } from "@/bot/blitzRoom";
 import { processBlitzXposts } from "@/bot/blitzRoomXposts";
 import { processWeekAnnouncements } from "@/bot/weekAnnouncementDelivery";
+import { stopAllBurstWatches } from "@/bot/instantAdvance";
+import { processScheduledDrops } from "@/bot/scheduledDrops";
+import { ensureSyncGateTickRunning, evaluateActiveGates, isPeriodGateWaiting, openOrSupersedeGateForTransition, stopSyncGateTick } from "@/bot/syncGate";
 import { MS_PER_MINUTE } from "@/bot/time";
 
 export const MEMORY_PRUNE_INTERVAL_MS = 30 * MS_PER_MINUTE;
@@ -143,12 +146,35 @@ async function pollDynastyApi(client: Client): Promise<void> {
     return;
   }
 
-  // Phase 1: silent data syncs first, so the advance cards show fresh Elo and the new deadline.
+  // Phase 1: open any weekly sync gate before enqueuing week announcements so announcementTimer cannot race it.
+  let transitionResult: Awaited<ReturnType<typeof syncSeasonContextFromSnapshot>> | undefined;
+  await runStep("Failed to synchronize shared season context", async () => {
+    transitionResult = await syncSeasonContextFromSnapshot(snapshot);
+  });
+  const dynastyId = getLeagueConfig().dynastyId;
+  const periodKey = getApiPeriodKey(snapshot.response);
+  if (isSyncGateEnabled()) {
+    if (transitionResult?.changed && transitionResult.outcome !== "initial_sync" && transitionResult.event) {
+      await runStep("Failed to open weekly sync completion gate", () =>
+        openOrSupersedeGateForTransition(client, {
+          dynastyId,
+          periodKey,
+          transitionId: transitionResult!.transitionId,
+          seasonYear: transitionResult!.event!.to.seasonYear,
+          weekIndex: transitionResult!.event!.to.weekIndex,
+          phase: transitionResult!.event!.to.phase,
+          apiPeriodId: snapshot.response.period.id,
+          periodFirstSeenAt: snapshot.response.period.first_seen_at,
+          detectedBy: "poll",
+        }),
+      );
+    }
+    await runStep("Failed to evaluate active weekly sync gates", () =>
+      evaluateActiveGates(client, { existingMembers: snapshot.response }),
+    );
+  }
   await runStep("Failed to synchronize the calendar from Dynasty API data", () =>
     syncDynastyWeekFromSnapshot(client, snapshot),
-  );
-  await runStep("Failed to synchronize shared season context", () =>
-    syncSeasonContextFromSnapshot(snapshot),
   );
   await runEloSync(client, snapshot);
   await runStep("Failed to process the Dynasty early-advance deadline", () =>
@@ -158,22 +184,34 @@ async function pollDynastyApi(client: Client): Promise<void> {
     processDynastyAdvanceNotifications(client, snapshot),
   );
 
-  // Phase 2: primary advance notification and persistent status card, the first Discord outputs.
+  // Phase 2: primary advance notification and persistent status card, gated while weekly sync is pending.
   await runStep("Week announcement processing failed", () => runWeekAnnouncements(client, true));
+
+  const gateWaiting = isSyncGateEnabled()
+    ? await isPeriodGateWaiting(dynastyId, periodKey).catch(() => false)
+    : false;
+  if (gateWaiting) {
+    // Hold persistent status card and Phase 3/4 Discord posts while the Weekly Sync Completion Gate is waiting.
+    return;
+  }
+
   await runStep("Failed to refresh the persistent week advances status card", () =>
     updateStatusDashboard(client, snapshot),
   );
 
   // Phase 3: secondary league updates. Each step is isolated so one failure never blocks the rest.
   await runRecordBook(client, snapshot);
-  await runStep("Failed to post the preseason roster analysis", () =>
-    processRosterAnalysis(client, snapshot),
-  );
-  await runScheduledMatchups(client);
-  await runStep("Failed to process recruiting news", () => processRecruitingNews(client, snapshot));
-  await runStep("Failed to process the weekly Daily Drive edition", () =>
-    runScheduledNewsletter(client, snapshot),
-  );
+  if (!isOrganicPacingEnabled()) {
+    // Heavy Discord dumps are retired when organic pacing is enabled; they live on the website and card buttons.
+    await runStep("Failed to post the preseason roster analysis", () =>
+      processRosterAnalysis(client, snapshot),
+    );
+    await runScheduledMatchups(client);
+    await runStep("Failed to process recruiting news", () => processRecruitingNews(client, snapshot));
+    await runStep("Failed to process the weekly Daily Drive edition", () =>
+      runScheduledNewsletter(client, snapshot),
+    );
+  }
   await runStep("Failed to process Chaos Blitz Room mid-week X-posts", () =>
     processBlitzXposts(client, snapshot),
   );
@@ -215,11 +253,24 @@ export function startScheduler(client: Client): void {
   void runWeekAnnouncements(client).catch((error) => logError("Week announcement processing failed", error));
   const announcementTimer = setInterval(() => {
     void runWeekAnnouncements(client).catch((error) => logError("Week announcement processing failed", error));
+    if (isOrganicPacingEnabled()) {
+      void processScheduledDrops(client).catch((error) => logError("Scheduled drop dispatch failed", error));
+    }
     // Without Dynasty API polling there is no end-of-poll worker, so drain episodes here instead.
     if (!getDynastyApiKey() && !globalForScheduler.apiStatusPollRunning) {
       void runBlitzRoomWorker(client);
     }
   }, WEEK_ANNOUNCEMENT_CHECK_MS);
+
+  if (isSyncGateEnabled()) {
+    void evaluateActiveGates(client)
+      .then((res) => {
+        if (res.waitingRemaining > 0) {
+          ensureSyncGateTickRunning(client);
+        }
+      })
+      .catch((error) => logError("Initial sync gate resume failed", error));
+  }
   announcementTimer.unref?.();
   globalForScheduler.weekAnnouncementTimer = announcementTimer;
 
@@ -250,5 +301,7 @@ export function stopScheduler(): void {
     clearInterval(globalForScheduler.apiStatusRefreshTimer);
     globalForScheduler.apiStatusRefreshTimer = undefined;
   }
+  stopSyncGateTick();
+  stopAllBurstWatches();
   globalForScheduler.botSchedulerStarted = false;
 }

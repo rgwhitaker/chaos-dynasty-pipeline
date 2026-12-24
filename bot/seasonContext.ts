@@ -14,6 +14,7 @@ import {
   type SeasonContextService,
   type SeasonRepository,
   type SeasonTransitionEvent,
+  type SeasonTransitionResult,
 } from "@/lib/season";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 
@@ -85,7 +86,7 @@ export function getSeasonContextService(): SeasonContextService {
  */
 export async function syncSeasonContextFromSnapshot(
   snapshot: DynastyStatusSnapshot,
-): Promise<void> {
+): Promise<SeasonTransitionResult> {
   const dynastyId = getLeagueConfig().dynastyId;
   const service = getSeasonContextService();
   const weekState = await getReadyStore().getWeekState();
@@ -120,6 +121,8 @@ export async function syncSeasonContextFromSnapshot(
   } catch (error) {
     logError("Season context shadow check failed", error);
   }
+
+  return result;
 }
 
 /**
