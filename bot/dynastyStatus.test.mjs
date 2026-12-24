@@ -115,6 +115,7 @@ function loadDynastyStatus({ apiKey = "test-key", response = makeResponse(), fai
 function loadDynastyMembersUi(posterCalls = [], options = {}) {
   return loadModule("./ui/dynastyMembers.ts", {
     "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://chaos-dynasty-pipeline-production.up.railway.app" + (p === "/" ? "" : p) },
+    "@/bot/instantAdvanceButtons": { buildWeekAdvancedActionRow: () => ({ type: 1, components: [] }) },
     "discord.js": discord,
     "@/bot/dynastyMembers": loadModule("./dynastyMembers.ts", { "@/lib/dynasty/coachName": loadModule("../lib/dynasty/coachName.ts", {}) }),
     "@/bot/dynastyWeekSync": options.realWeekSync ?? {

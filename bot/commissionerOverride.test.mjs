@@ -140,6 +140,7 @@ function loadChatAndButtons({ commissionerRoleId = "comm-role-1" } = {}) {
   const buttons = loadTsModule("./commissionerOverrideButtons.ts", {
     "discord.js": discordJs,
     "@/bot/config": { getLeagueConfig: () => ({ commissionerRoleId }) },
+    "@/bot/syncGate": { releaseHeldGateByCommissioner: async () => ({ released: false, label: null }) },
     "@/bot/effectiveDeadline": effectiveDeadline,
     "@/bot/logger": { logBot: (m) => logs.push(m), logError: (m, e) => errors.push([m, e]) },
     "@/bot/permissions": permissions,
@@ -157,6 +158,7 @@ function loadChatAndButtons({ commissionerRoleId = "comm-role-1" } = {}) {
     "@/bot/commissionerOverrideButtons": buttons,
     "@/bot/commissionerOverrideParser": parser,
     "@/bot/config": { getLeagueConfig: () => ({ commissionerRoleId }) },
+    "@/bot/syncGate": { releaseHeldGateByCommissioner: async () => ({ released: false, label: null }) },
     "@/bot/dynastyStatus": {
       getDynastyStatusSnapshot: async () => ({ periodDisplayName: "Preseason" }),
     },
@@ -751,6 +753,7 @@ test("Primary JPATT workflow: pause in Preseason -> zero reminders & PAUSED post
   const posterInputs = [];
   const membersUi = loadTsModule("./ui/dynastyMembers.ts", {
     "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://chaos-dynasty-pipeline-production.up.railway.app" + (p === "/" ? "" : p) },
+    "@/bot/instantAdvanceButtons": { buildWeekAdvancedActionRow: () => ({ type: 1, components: [] }) },
     "discord.js": {
       ActionRowBuilder: makeFakeDiscordJs().ActionRowBuilder,
       AttachmentBuilder: class { constructor(buf, opts) { this.buf = buf; this.opts = opts; } },
@@ -913,6 +916,7 @@ test("Dashboard & Option C card: week override shows in-game label & valid deadl
   const posterInputs = [];
   const membersUi = loadTsModule("./ui/dynastyMembers.ts", {
     "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://chaos-dynasty-pipeline-production.up.railway.app" + (p === "/" ? "" : p) },
+    "@/bot/instantAdvanceButtons": { buildWeekAdvancedActionRow: () => ({ type: 1, components: [] }) },
     "discord.js": {
       ActionRowBuilder: makeFakeDiscordJs().ActionRowBuilder,
       AttachmentBuilder: class { constructor(buf, opts) { this.buf = buf; this.opts = opts; } },

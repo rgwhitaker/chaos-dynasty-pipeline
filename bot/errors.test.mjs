@@ -88,12 +88,12 @@ test("stopScheduler and stopOnedriveMonitor clear their intervals when stopDisco
 
   const schedMod = { exports: {} };
   const schedDeps = {
-    "@/bot/config": { getDynastyApiKey: () => "key", areMatchupPreviewsEnabled: () => false },
+    "@/bot/config": { getDynastyApiKey: () => "key", areMatchupPreviewsEnabled: () => false, getLeagueConfig: () => ({ dynastyId: "default" }), isSyncGateEnabled: () => false, isOrganicPacingEnabled: () => false },
     "@/bot/logger": { logBot: () => {}, logError: () => {} },
     "@/bot/memory": { pruneExpiredMemories: async () => {} },
     "@/bot/statusDashboard": { updateStatusDashboard: async () => {} },
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => ({ response: {} }) },
-    "@/bot/dynastyWeekSync": { syncDynastyWeekFromSnapshot: async () => {} },
+    "@/bot/dynastyWeekSync": { getApiPeriodKey: () => "1:2026:1", syncDynastyWeekFromSnapshot: async () => {} },
     "@/bot/dynastyAdvanceNotifications": { processDynastyAdvanceNotifications: async () => {} },
     "@/bot/dynastyEarlyAdvance": { processDynastyEarlyAdvance: async () => {} },
     "@/bot/rosterAnalysis": { processRosterAnalysis: async () => {} },
@@ -101,6 +101,9 @@ test("stopScheduler and stopOnedriveMonitor clear their intervals when stopDisco
     "@/bot/elo": { syncEloRankings: async () => {} },
     "@/bot/records": { processLeagueRecordBook: async () => ({ skipped: true, candidatesEvaluated: 0, recordsUpserted: 0, eventsRecorded: 0, alertsPosted: 0 }) },
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
+    "@/bot/instantAdvance": { stopAllBurstWatches: () => {} },
+    "@/bot/scheduledDrops": { processScheduledDrops: async () => ({ dispatched: 0, staleMarked: 0 }) },
+    "@/bot/syncGate": { ensureSyncGateTickRunning: () => {}, evaluateActiveGates: async () => ({ evaluated: 0, waitingRemaining: 0 }), isPeriodGateWaiting: async () => false, openOrSupersedeGateForTransition: async () => ({}), stopSyncGateTick: () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
   };
   vm.runInNewContext(`(function(exports, require, module) {${transpile(new URL("./scheduler.ts", import.meta.url))}\n})`, sharedCtx)(

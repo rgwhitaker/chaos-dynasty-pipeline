@@ -802,6 +802,7 @@ test("handleBotMention ignores DMs, bypasses Grok & 1800-char cap for intake, an
     "@/bot/dynastyStatus": { getDynastyStatusSnapshot: async () => undefined },
     "@/bot/elo": { formatEloContext: () => "", getEloRankings: async () => null },
     "@/bot/logger": { logError: () => {} },
+    "@/bot/instantAdvance": { handleInstantAdvanceMessage: async () => false },
     "@/bot/feedbackIntake": {
       handleFeedbackIntake: (msg, prompt) =>
         feedbackMod.handleFeedbackIntake(msg, prompt, {
