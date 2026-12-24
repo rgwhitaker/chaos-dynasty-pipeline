@@ -25,6 +25,7 @@ import type { MatchupUnitComparison } from "./scouting";
 import type {
   BlitzEpisodePacket,
   BlitzScript,
+  BlitzScriptTurn,
   QualityGateFailure,
 } from "./types";
 
@@ -346,6 +347,95 @@ function checkSpeedMetaRules(
   }
 }
 
+function normalizeSegmentKind(segment: string | undefined): string | null {
+  if (!segment) return null;
+  return segment === "intro" ? "cold_open" : segment;
+}
+
+function agendaSegmentMatchupPairs(
+  seg: NonNullable<BlitzEpisodePacket["agenda"]>["segments"][number],
+  packet: BlitzEpisodePacket,
+): Array<[string[], string[]]> {
+  const pairs: Array<[string[], string[]]> = [];
+  for (const mId of seg.requiredMatchupIds) {
+    const m = packet.scouting?.matchups.find((x) => x.gameId === mId);
+    if (!m) continue;
+    const sides = [m.home, m.away].map((side) =>
+      [side.team, side.coach].filter((v): v is string => Boolean(v)).map((v) => v.toLowerCase()).filter((v) => v.length >= 3),
+    );
+    if (sides[0].length > 0 && sides[1].length > 0) pairs.push([sides[0], sides[1]]);
+  }
+  return pairs;
+}
+
+function mentionsMatchup(text: string, pairs: Array<[string[], string[]]>): boolean {
+  return pairs.some(
+    (pair) =>
+      pair[0].some((tok) => text.includes(tok)) &&
+      pair[1].some((tok) => text.includes(tok)),
+  );
+}
+
+/**
+ * The script model sometimes omits agendaSegmentId even though the prompt requires it.
+ * When no turn carries an id, infer ids from the turn segment kind and agenda order so
+ * coverage is judged on content. Turns whose kind matches no agenda segment stay untagged,
+ * and a partially tagged script is left untouched so bad ids still fail.
+ */
+export function inferMissingAgendaSegmentIds(script: BlitzScript, packet: BlitzEpisodePacket): BlitzScript {
+  const agenda = packet.agenda;
+  if (!agenda || agenda.segments.length === 0) return script;
+  const isDisclosure = (t: BlitzScriptTurn) => t.segment === "disclosure" || t.text.trim() === AI_DISCLOSURE_TEXT;
+  const contentTurns = script.turns.filter((t) => !isDisclosure(t));
+  if (contentTurns.length === 0 || contentTurns.some((t) => t.agendaSegmentId)) return script;
+
+  const segments = agenda.segments;
+  const ids = new Map<BlitzScriptTurn, string>();
+  let cursor = 0;
+  let i = 0;
+  while (i < script.turns.length) {
+    const turn = script.turns[i];
+    if (isDisclosure(turn)) {
+      i += 1;
+      continue;
+    }
+    const kind = normalizeSegmentKind(turn.segment);
+    let j = i;
+    while (
+      j + 1 < script.turns.length &&
+      !isDisclosure(script.turns[j + 1]) &&
+      normalizeSegmentKind(script.turns[j + 1].segment) === kind
+    ) {
+      j += 1;
+    }
+    const run = script.turns.slice(i, j + 1);
+    const candidates: number[] = [];
+    for (let k = cursor; k < segments.length; k += 1) {
+      if (normalizeSegmentKind(segments[k].segment) === kind) candidates.push(k);
+    }
+    if (kind && candidates.length > 0) {
+      let ci = 0;
+      for (const t of run) {
+        const text = t.text.toLowerCase();
+        while (ci + 1 < candidates.length) {
+          const hitsNext = mentionsMatchup(text, agendaSegmentMatchupPairs(segments[candidates[ci + 1]], packet));
+          const hitsCur = mentionsMatchup(text, agendaSegmentMatchupPairs(segments[candidates[ci]], packet));
+          if (hitsNext && !hitsCur) ci += 1;
+          else break;
+        }
+        ids.set(t, segments[candidates[ci]].id);
+      }
+      cursor = candidates[ci];
+    }
+    i = j + 1;
+  }
+
+  return {
+    ...script,
+    turns: script.turns.map((t) => (ids.has(t) ? { ...t, agendaSegmentId: ids.get(t) } : { ...t })),
+  };
+}
+
 /**
  * Stage A deterministic pre-publish quality gate (DBM-38 Section 7).
  */
@@ -355,7 +445,7 @@ export function runDeterministicQualityGate(
   options?: { hasIntro?: boolean },
 ): DeterministicGateResult {
   const baseValidation = validateBlitzScript(rawScript, packet);
-  const script = baseValidation.script;
+  const script = inferMissingAgendaSegmentIds(baseValidation.script, packet);
   const failures: QualityGateFailure[] = baseValidation.failures.map((f) => ({
     code: f.code,
     stage: "stage_a",
