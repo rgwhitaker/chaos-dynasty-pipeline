@@ -96,14 +96,24 @@ export function NavAuthControl() {
           className="absolute right-0 z-50 mt-1.5 w-48 rounded-xl border border-[var(--border-main)] bg-[var(--bg-surface)] p-1.5 shadow-lg"
         >
           {viewer.teamSlug ? (
-            <Link
-              role="menuitem"
-              href={`/teams/${viewer.teamSlug}`}
-              onClick={() => setMenuOpen(false)}
-              className="block rounded-lg px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
-            >
-              My Team
-            </Link>
+            <>
+              <Link
+                role="menuitem"
+                href={`/teams/${viewer.teamSlug}`}
+                onClick={() => setMenuOpen(false)}
+                className="block rounded-lg px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+              >
+                My Team
+              </Link>
+              <Link
+                role="menuitem"
+                href="/depth-chart"
+                onClick={() => setMenuOpen(false)}
+                className="block rounded-lg px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+              >
+                My Depth Chart
+              </Link>
+            </>
           ) : null}
 
           {viewer.isCommissioner ? (

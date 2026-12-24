@@ -88,6 +88,12 @@ export function MyTeamStrip({ weekLabel, coaches, scheduleGames }: MyTeamStripPr
           My Roster
         </Link>
         <Link
+          href="/depth-chart"
+          className="rounded-lg border border-[var(--accent-stroke)] bg-[var(--accent-tint)] px-3 py-1.5 text-xs font-bold text-[var(--accent-primary)] transition hover:opacity-90"
+        >
+          My Depth Chart
+        </Link>
+        <Link
           href="/sportsbook"
           className="rounded-lg border border-[var(--border-main)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--accent-stroke)]"
         >
