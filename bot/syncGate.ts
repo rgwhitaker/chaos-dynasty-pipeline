@@ -74,6 +74,7 @@ export interface SyncGateDeps {
     weekLabel: string,
   ) => Promise<{ recordBookPosted: number; blitzPosted: number; pendingRecordBook: number }>;
   cancelPriorBlitzEpisodes?: (dynastyId: string, currentPeriodKey: string) => Promise<number>;
+  dispatchDueDrops?: (client: Client) => Promise<unknown>;
 }
 
 function getDefaultProbe(): DynastySyncProbe {
@@ -298,6 +299,15 @@ export async function executeGateRelease(
         fanoutCompletedAt: now.toISOString(),
       })) ?? current;
     }
+
+    /* Last step after sync data, Elo, records, and analytics: dispatch any due drop now (the Blitz episode) instead of waiting for the next poll tick. */
+    const dispatchDue = deps.dispatchDueDrops ?? (async (c: Client) => {
+      const { processScheduledDrops } = await import("@/bot/scheduledDrops");
+      return processScheduledDrops(c);
+    });
+    await dispatchDue(client).catch((err) =>
+      logError("Immediate scheduled drop dispatch after gate release failed", err),
+    );
   }
 
   return current;

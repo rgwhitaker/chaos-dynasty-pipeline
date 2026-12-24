@@ -1,4 +1,4 @@
-/* DST-safe America/New_York waking-hours math and deterministic organic drop planner (DBM-35 Section 3.4). */
+/* DST-safe America/New_York waking-hours math and deterministic organic drop planner. The Blitz Room episode is immediate after sync; only X-post highlights are paced. */
 
 export type OrganicDropKind = "blitz_episode" | "blitz_xpost" | "record_book_alert" | "marquee";
 
@@ -24,15 +24,12 @@ export interface PlanOrganicDropsInput {
 
 export const WAKING_START_MINUTE_ET = 9 * 60; // 9:00 AM ET
 export const WAKING_END_MINUTE_ET = 22 * 60 + 30; // 10:30 PM ET
-export const BLITZ_WINDOW_MIN_MS = 6 * 3600_000;
-export const BLITZ_WINDOW_MAX_MS = 28 * 3600_000;
 export const HIGHLIGHT_WINDOW_MIN_MS = 3 * 3600_000;
 export const HIGHLIGHT_WINDOW_MAX_MS = 48 * 3600_000;
 export const MIN_DROP_GAP_MS = 6 * 3600_000;
 export const TARGET_DROP_GAP_MS = 8 * 3600_000;
 export const MIN_GAP_FROM_T0_MS = 3 * 3600_000;
 export const MIN_GAP_FROM_BLITZ_MS = 3 * 3600_000;
-export const BLITZ_DEADLINE_BUFFER_MS = 4 * 3600_000;
 export const HIGHLIGHT_DEADLINE_BUFFER_MS = 2 * 3600_000;
 
 const ET_FORMATTER = new Intl.DateTimeFormat("en-US", {
@@ -232,22 +229,12 @@ export function planOrganicDrops(input: PlanOrganicDropsInput): PlannedDropSlot[
   const placedMs: number[] = [];
   let blitzMs: number | null = null;
 
-  /* 1. Plan Blitz Room episode first */
+  /* 1. Blitz Room episode is not time gated: it runs immediately once the weekly sync gate opens, at any hour. */
   if (input.includeBlitzEpisode) {
-    const startMs = Math.max(t0Ms + BLITZ_WINDOW_MIN_MS, nowMs);
-    const rawEnd = t0Ms + BLITZ_WINDOW_MAX_MS;
-    const endMs = deadlineMs !== null ? Math.min(rawEnd, deadlineMs - BLITZ_DEADLINE_BUFFER_MS) : rawEnd;
-    const intervals = intersectWithEtWakingHours(startMs, endMs);
-    const seed = fnv1a32(`${input.dynastyId}:${input.periodKey}:blitz_episode:0`);
-    const rand = mulberry32(seed);
-    const picked = sampleUniformFromIntervals(intervals, rand);
-    if (picked === null) {
-      results.push({ kind: "blitz_episode", slot: 0, scheduledFor: null, skipReason: "no_feasible_window" });
-    } else {
-      blitzMs = picked;
-      placedMs.push(picked);
-      results.push({ kind: "blitz_episode", slot: 0, scheduledFor: new Date(picked) });
-    }
+    const immediateMs = nowMs;
+    blitzMs = immediateMs;
+    placedMs.push(immediateMs);
+    results.push({ kind: "blitz_episode", slot: 0, scheduledFor: new Date(immediateMs) });
   }
 
   /* 2. Plan highlight drops (blitz_xpost / record_book_alert) */
