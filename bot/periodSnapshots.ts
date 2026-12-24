@@ -13,13 +13,18 @@ import { getRecordBookStore } from "@/bot/store/recordBookStore";
 import type { SyncGateStore } from "@/bot/store/syncGateStore";
 import type { WeekSyncGateRow } from "@/lib/pacing/syncGate";
 import {
+  archiveFullRosterToStorage,
   buildSeasonCloseBundle,
   capturePeriodSnapshots,
+  createSupabaseFullRosterObjectStorage,
   emptyVinnySeasonLedger,
   InMemorySeasonArchiveStore,
   parsePeriodKey,
   SupabaseSeasonArchiveStore,
+  SupabaseFullRosterStorageIndexStore,
   type CloseSeasonPayload,
+  type FullRosterObjectStorage,
+  type FullRosterStorageIndexStore,
   type DynastyEndpointFetcher,
   type SeasonArchiveStore,
   type VinnySeasonLedger,
@@ -78,6 +83,52 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
   });
 }
 
+export const FULL_ROSTER_STORAGE_TIMEOUT_MS = 120_000;
+
+/**
+ * Save the full league roster (scope=all) for this period to private Storage.
+ * Non fatal: any failure is logged and retried by the next scheduler catch-up.
+ */
+export async function archiveFullRosterForPeriod(input: {
+  dynastyId: string;
+  leagueId: number;
+  seasonYear: number;
+  weekIndex: number | null;
+  periodKey: string;
+  apiPeriodId: number | null;
+  trigger: "gate_release" | "scheduler";
+}): Promise<void> {
+  if (!hasSupabaseServiceCredentials() || !getDynastyApiKey()) return;
+  try {
+    const client = getSupabaseServiceClient();
+    const indexStore: FullRosterStorageIndexStore = new SupabaseFullRosterStorageIndexStore(client);
+    const storage: FullRosterObjectStorage = createSupabaseFullRosterObjectStorage(client);
+    const result = await withTimeout(
+      archiveFullRosterToStorage({
+        dynastyId: input.dynastyId,
+        leagueId: input.leagueId,
+        seasonYear: input.seasonYear,
+        weekIndex: input.weekIndex,
+        periodKey: input.periodKey,
+        apiPeriodId: input.apiPeriodId,
+        indexStore,
+        storage,
+        fetchEndpoint: createLiveDynastyEndpointFetcher(),
+        logger: { warn: (msg) => logWarn(msg) },
+      }),
+      FULL_ROSTER_STORAGE_TIMEOUT_MS,
+      "Full roster storage archive",
+    );
+    if (result.status !== "skipped_indexed") {
+      logBot(
+        `Full roster storage archive (${input.trigger}, ${input.periodKey}): status=${result.status}, path=${result.storagePath}, items=${result.itemCount}, raw=${(result.rawBytes / 1024 / 1024).toFixed(2)}MB, stored=${(result.storedBytes / 1024 / 1024).toFixed(2)}MB`,
+      );
+    }
+  } catch (error) {
+    logError(`Full roster storage archive (${input.trigger}, ${input.periodKey}) failed; will retry on catch-up`, error);
+  }
+}
+
 export async function capturePeriodSnapshotsForGate(
   _client: Client,
   gate: WeekSyncGateRow,
@@ -87,6 +138,7 @@ export async function capturePeriodSnapshotsForGate(
   const leagueId = parsed?.leagueId ?? 0;
   if (leagueId <= 0) return;
 
+  try {
   const result = await withTimeout(
     capturePeriodSnapshots({
       dynastyId: gate.dynastyId,
@@ -108,6 +160,19 @@ export async function capturePeriodSnapshotsForGate(
       `Period snapshot gate capture (${gate.periodKey}): status=${result.status}, captured=${result.capturedCount}, rosters=${result.rosterTeamCount}, skipped=${result.skippedCount}, failed=${result.failedEndpoints.length}, stored=${(result.totalStoredBytes / 1024).toFixed(1)}KB`,
     );
   }
+  } catch (error) {
+    logError(`Period snapshot gate capture (${gate.periodKey}) failed; will retry on catch-up`, error);
+  }
+
+  await archiveFullRosterForPeriod({
+    dynastyId: gate.dynastyId,
+    leagueId,
+    seasonYear: gate.seasonYear,
+    weekIndex: gate.weekIndex,
+    periodKey: gate.periodKey,
+    apiPeriodId: gate.apiPeriodId,
+    trigger: "gate_release",
+  });
 }
 
 export async function maybeCatchUpPeriodSnapshots(
@@ -146,6 +211,16 @@ export async function maybeCatchUpPeriodSnapshots(
   } catch (error) {
     logError("Period snapshot scheduler catch-up failed", error);
   }
+
+  await archiveFullRosterForPeriod({
+    dynastyId,
+    leagueId: snapshot.response.league_id,
+    seasonYear: snapshot.response.period.season,
+    weekIndex,
+    periodKey,
+    apiPeriodId: snapshot.response.period.id,
+    trigger: "scheduler",
+  });
 }
 
 function summarizeVinnyPicks(

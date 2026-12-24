@@ -770,5 +770,20 @@ test("20261224000028_season_close_and_period_snapshots.sql creates snapshot and 
   assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
   assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
   assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
-  assert.ok(schemaText.trimEnd().endsWith(sqlText.trim()), "schema.sql must mirror 000028 byte-identically at the end");
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000028 byte-identically");
+});
+
+test("20261224000029_full_roster_storage_index.sql creates the private bucket and storage index table, mirrors schema.sql, and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261224000029_full_roster_storage_index.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(sqlText, /'dynasty-period-snapshots', 'dynasty-period-snapshots', false/);
+  assert.match(sqlText, /create table if not exists public\.dynasty_period_storage_objects/i);
+  assert.match(sqlText, /unique \(dynasty_id, period_key, endpoint, scope\)/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.trimEnd().endsWith(sqlText.trim()), "schema.sql must mirror 000029 byte-identically at the end");
 });
