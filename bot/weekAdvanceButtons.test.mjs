@@ -277,10 +277,10 @@ test("Matchup Previews replies ephemerally with coach slate + PvP section, handl
   assert.equal(i1.defers[0].ephemeral, true);
   assert.equal(h.wasGenerateAndPostCalled(), false);
   const text = i1.replies[0].content;
-  assert.match(text, /Oregon.*Alonius38.*vs #3 Ohio State — Home/);
-  assert.match(text, /Miami.*Dodgerblue2544.*— Bye/);
+  assert.match(text, /Oregon.*Alonius38.*vs #3 Ohio State \(Home\)/);
+  assert.match(text, /Miami.*Dodgerblue2544.*: Bye/);
   assert.match(text, /User vs user/);
-  assert.match(text, /Projected: Ohio State 29 – 27 Oregon/);
+  assert.match(text, /Projected: Ohio State 29-27 Oregon/);
   assert.match(text, /H2H: Oregon 2-1/);
 
   // Stale button prepends note

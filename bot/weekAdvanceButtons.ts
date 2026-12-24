@@ -128,7 +128,7 @@ function extractPostWeekName(messageContent?: string): string | undefined {
 }
 
 function formatStandingSummary(standing?: Standing): string {
-  if (!standing) return "Record —";
+  if (!standing) return "Record n/a";
   const record = standing.record?.trim() || `${standing.wins}-${standing.losses}`;
   const rank = standing.rank > 0 ? `#${standing.rank} · ` : "";
   return `${rank}${record} (OVR ${standing.overall} / OFF ${standing.offense} / DEF ${standing.defense})`;
@@ -289,7 +289,7 @@ async function handleMatchupPreviewsClick(
         displayNameByTeam,
       );
       if (!game) {
-        lines.push(`• **${coach.team_name}** (${coachDisplayName}) — Bye`);
+        lines.push(`• **${coach.team_name}** (${coachDisplayName}): Bye`);
         continue;
       }
       const isHome = game.home.team_key === coach.team_key;
@@ -299,7 +299,7 @@ async function handleMatchupPreviewsClick(
       const rankPrefix = rank && rank > 0 ? `#${rank} ` : "";
       const siteLabel = isHome ? "Home" : "Away";
       const sep = isHome ? "vs" : "@";
-      lines.push(`• **${coach.team_name}** (${coachDisplayName}) ${sep} ${rankPrefix}${opp.team} — ${siteLabel}`);
+      lines.push(`• **${coach.team_name}** (${coachDisplayName}) ${sep} ${rankPrefix}${opp.team} (${siteLabel})`);
     }
 
     const pvpGames: Game[] = [];
@@ -348,7 +348,7 @@ async function handleMatchupPreviewsClick(
           `**${game.away.team}** @ **${game.home.team}**`,
           `  ${game.away.team}: ${formatStandingSummary(awayStanding)}`,
           `  ${game.home.team}: ${formatStandingSummary(homeStanding)}`,
-          `  Projected: ${game.away.team} ${projection.projectedAwayScore} – ${projection.projectedHomeScore} ${game.home.team} (${game.home.team} ${(projection.homeWinProbability * 100).toFixed(0)}%)${h2hText}`,
+          `  Projected: ${game.away.team} ${projection.projectedAwayScore}-${projection.projectedHomeScore} ${game.home.team} (${game.home.team} ${(projection.homeWinProbability * 100).toFixed(0)}%)${h2hText}`,
         );
       });
     }
@@ -426,7 +426,7 @@ async function handleDailyDriveClick(
       edition.editorial?.sections?.slate?.trim() ||
       edition.sections?.results?.trim() ||
       edition.sections?.slate?.trim();
-    const lines: string[] = [`📰 **The Daily Drive** — **${headline}**`];
+    const lines: string[] = [`📰 **The Daily Drive**: **${headline}**`];
     if (subhead) {
       lines.push(`*${subhead}*`);
     }

@@ -37,7 +37,7 @@ export function DepthChartClient({ previewTeamKey = null }: DepthChartClientProp
   const [activeTab, setActiveTab] = useState<DepthChartTab>("offense");
   const [isDirty, setIsDirty] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [busyAction, setBusyAction] = useState<"optimize" | "save" | "reset" | null>(null);
+  const [busyAction, setBusyAction] = useState<"optimize" | "save" | "reset" | "revert" | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [conflictActive, setConflictActive] = useState(false);
@@ -169,6 +169,37 @@ export function DepthChartClient({ previewTeamKey = null }: DepthChartClientProp
     }
   }
 
+  async function saveDraftIfDirty(): Promise<number | null> {
+    if (!data || !draftSlots || data.readOnly) return null;
+    if (!isDirty) return data.version;
+    try {
+      const res = await fetch("/api/depth-chart", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slots: draftSlots, version: data.version }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        setConflictActive(true);
+        setErrorMessage("Your depth chart changed in another tab. Reload to see the latest.");
+        return null;
+      }
+      if (!res.ok) {
+        setErrorMessage(body.error ?? "Could not save depth chart.");
+        return null;
+      }
+      const updated = body as DepthChartResponsePayload;
+      setData(updated);
+      setDraftSlots(updated.slots);
+      setIsDirty(false);
+      return updated.version;
+    } catch {
+      setErrorMessage("Network error while saving depth chart.");
+      return null;
+    }
+  }
+
   async function handleOptimize(forceRegenerate: boolean, deterministicOnly = false) {
     if (!data || data.readOnly) return;
     setBusyAction("optimize");
@@ -177,6 +208,8 @@ export function DepthChartClient({ previewTeamKey = null }: DepthChartClientProp
     setConflictActive(false);
     setRateLimitBanner(null);
     try {
+      const activeVersion = await saveDraftIfDirty();
+      if (activeVersion === null) return;
       const res = await fetch("/api/depth-chart/optimize", {
         method: "POST",
         credentials: "same-origin",
@@ -186,7 +219,7 @@ export function DepthChartClient({ previewTeamKey = null }: DepthChartClientProp
           forceRegenerate,
           coachNote,
           deterministicOnly,
-          version: data.version,
+          version: activeVersion,
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -228,20 +261,23 @@ export function DepthChartClient({ previewTeamKey = null }: DepthChartClientProp
               rosterHash: body.rosterHash,
               aiStale: body.aiStale,
               rateLimit: body.rateLimit,
+              previousOrder: body.previousOrder ?? prev.previousOrder,
             }
           : prev,
       );
       setDraftSlots(body.slots);
       setIsDirty(false);
-      setStatusMessage(
-        body.note
-          ? String(body.note)
-          : body.source === "cache"
-            ? "Loaded cached AI depth chart."
-            : body.source === "grok"
-              ? "AI depth chart generated and saved."
-              : "Rules based depth chart applied and saved.",
-      );
+      const baseMsg = body.note
+        ? String(body.note)
+        : body.source === "cache"
+          ? "Loaded cached AI depth chart."
+          : body.source === "grok"
+            ? "AI depth chart generated and saved."
+            : "Rules based depth chart applied and saved.";
+      const revertHint = body.previousOrder?.available
+        ? " You can use Revert to Previous Order to go back."
+        : "";
+      setStatusMessage(`${baseMsg}${revertHint}`);
     } catch {
       setErrorMessage("Network error while optimizing depth chart.");
     } finally {
@@ -256,11 +292,13 @@ export function DepthChartClient({ previewTeamKey = null }: DepthChartClientProp
     setStatusMessage(null);
     setConflictActive(false);
     try {
+      const activeVersion = await saveDraftIfDirty();
+      if (activeVersion === null) return;
       const res = await fetch("/api/depth-chart/reset", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ version: data.version }),
+        body: JSON.stringify({ version: activeVersion }),
       });
       const body = await res.json().catch(() => ({}));
       if (res.status === 409) {
@@ -276,9 +314,62 @@ export function DepthChartClient({ previewTeamKey = null }: DepthChartClientProp
       setData(updated);
       setDraftSlots(updated.slots);
       setIsDirty(false);
-      setStatusMessage("Reset to recommended depth chart.");
+      const revertHint = updated.previousOrder?.available
+        ? " You can use Revert to Previous Order to go back."
+        : "";
+      setStatusMessage(`Reset to recommended depth chart.${revertHint}`);
     } catch {
       setErrorMessage("Network error while resetting depth chart.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleRevert() {
+    if (!data || data.readOnly) return;
+    setBusyAction("revert");
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setConflictActive(false);
+    const priorReason = data.previousOrder?.reason ?? null;
+    try {
+      const activeVersion = await saveDraftIfDirty();
+      if (activeVersion === null) return;
+      const res = await fetch("/api/depth-chart/revert", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: activeVersion }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        if (body.current) {
+          setConflictActive(true);
+        }
+        setErrorMessage(body.error ?? "Could not revert depth chart.");
+        return;
+      }
+      if (!res.ok) {
+        setErrorMessage(body.error ?? "Could not revert depth chart.");
+        return;
+      }
+      const updated = body as DepthChartResponsePayload & { revert?: { rosterAdjusted?: boolean } };
+      setData(updated);
+      setDraftSlots(updated.slots);
+      setSelectedStrategy(updated.strategy);
+      setIsDirty(false);
+      const baseToast =
+        priorReason === "revert"
+          ? "Switched back to the other saved order."
+          : priorReason === "reset"
+            ? "Restored your previous order from before Reset to AI."
+            : "Restored your previous order from before AI optimize.";
+      const adjustedNote = updated.revert?.rosterAdjusted
+        ? " Some players who left your roster were removed."
+        : "";
+      setStatusMessage(`${baseToast}${adjustedNote}`);
+    } catch {
+      setErrorMessage("Network error while reverting depth chart.");
     } finally {
       setBusyAction(null);
     }
@@ -393,10 +484,12 @@ export function DepthChartClient({ previewTeamKey = null }: DepthChartClientProp
         readOnly={data.readOnly}
         busyAction={busyAction}
         rateLimit={data.rateLimit}
+        previousOrder={data.previousOrder}
         onSelectStrategy={setSelectedStrategy}
         onCoachNoteChange={setCoachNote}
         onOptimize={(force) => void handleOptimize(force, false)}
         onReset={() => void handleReset()}
+        onRevert={() => void handleRevert()}
         onSave={() => void handleSave()}
       />
 

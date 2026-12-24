@@ -3,6 +3,7 @@
 import {
   DEPTH_CHART_STRATEGIES,
   STRATEGY_META,
+  type DepthChartPreviousOrderInfo,
   type DepthChartRateLimitInfo,
   type DepthChartStrategy,
 } from "@/lib/depthChart/types";
@@ -14,13 +15,45 @@ export interface StrategyBarProps {
   isCustomEdited: boolean;
   aiStale: boolean;
   readOnly: boolean;
-  busyAction: "optimize" | "save" | "reset" | null;
+  busyAction: "optimize" | "save" | "reset" | "revert" | null;
   rateLimit: DepthChartRateLimitInfo;
+  previousOrder: DepthChartPreviousOrderInfo | null;
   onSelectStrategy: (strategy: DepthChartStrategy) => void;
   onCoachNoteChange: (value: string) => void;
   onOptimize: (forceRegenerate: boolean) => void;
   onReset: () => void;
+  onRevert: () => void;
   onSave: () => void;
+}
+
+function formatSavedTime(savedAt: string | null): string {
+  if (!savedAt) return "";
+  const date = new Date(savedAt);
+  if (Number.isNaN(date.getTime())) return "";
+  try {
+    const formatted = new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(date);
+    return ` (saved ${formatted})`;
+  } catch {
+    return "";
+  }
+}
+
+function getRevertTitle(previousOrder: DepthChartPreviousOrderInfo | null): string {
+  if (!previousOrder?.available) {
+    return "No previous order saved yet";
+  }
+  const base =
+    previousOrder.reason === "reset"
+      ? "Restores the order you had before Reset to AI"
+      : previousOrder.reason === "revert"
+        ? "Switches back to the order you just reverted from"
+        : "Restores the order you had before AI optimize";
+  return `${base}${formatSavedTime(previousOrder.savedAt)}`;
 }
 
 export function StrategyBar({
@@ -32,13 +65,17 @@ export function StrategyBar({
   readOnly,
   busyAction,
   rateLimit,
+  previousOrder,
   onSelectStrategy,
   onCoachNoteChange,
   onOptimize,
   onReset,
+  onRevert,
   onSave,
 }: StrategyBarProps) {
   const isBusy = busyAction !== null;
+  const canRevert = Boolean(previousOrder?.available) && !isBusy && !readOnly;
+  const revertTitle = getRevertTitle(previousOrder);
 
   return (
     <section className="cd-card flex flex-col gap-4 p-4">
@@ -150,6 +187,17 @@ export function StrategyBar({
               className="min-h-[44px] rounded-xl border border-[var(--border-main)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--text-secondary)] transition hover:border-[var(--accent-stroke)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busyAction === "reset" ? "Resetting..." : "Reset to AI"}
+            </button>
+
+            <button
+              type="button"
+              disabled={!canRevert}
+              onClick={onRevert}
+              title={revertTitle}
+              aria-label={!previousOrder?.available ? "No previous order saved yet" : revertTitle}
+              className="min-h-[44px] rounded-xl border border-[var(--border-main)] bg-[var(--bg-surface)] px-3 text-xs font-bold text-[var(--text-secondary)] transition hover:border-[var(--accent-stroke)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busyAction === "revert" ? "Reverting..." : "Revert to Previous Order"}
             </button>
 
             <button
