@@ -69,6 +69,7 @@ export interface BlitzRoomStore {
     nextAttemptAt?: string | null;
   }): Promise<boolean>;
   requeueHeldEpisode(id: string): Promise<void>;
+  rejectHeldEpisode(id: string): Promise<void>;
   cancelQueuedEpisodesForPriorPeriods(dynastyId: string, currentPeriodKey: string): Promise<number>;
   listDeliveredEpisodes(options?: {
     dynastyId?: string;
@@ -191,9 +192,9 @@ function mapPickRow(row: Record<string, unknown>): BlitzPvpPickRow {
     homeCoachName: row.home_coach_name ? String(row.home_coach_name) : null,
     awayCoachName: row.away_coach_name ? String(row.away_coach_name) : null,
     spreadHome: Number(row.spread_home),
-    overUnder: Number(row.over_under),
+    overUnder: row.over_under === null || row.over_under === undefined ? null : Number(row.over_under),
     pickedSide: row.picked_side as "home" | "away",
-    pickedOu: row.picked_ou as "over" | "under",
+    pickedOu: (row.picked_ou as "over" | "under" | null) ?? null,
     isBestBet: Boolean(row.is_best_bet),
     vinnyNote: row.vinny_note ? String(row.vinny_note) : null,
     homeScore: row.home_score != null ? Number(row.home_score) : null,
@@ -380,6 +381,17 @@ export class InMemoryBlitzRoomStore implements BlitzRoomStore {
       }
     }
     return canceled;
+  }
+
+  async rejectHeldEpisode(id: string): Promise<void> {
+    const ep = this.episodes.get(id);
+    if (!ep) return;
+    ep.status = "failed";
+    ep.errorMessage = "Rejected by commissioner";
+    ep.attempts = 3;
+    ep.claimToken = null;
+    ep.leaseUntil = null;
+    ep.updatedAt = new Date().toISOString();
   }
 
   async listDeliveredEpisodes(options?: {
@@ -753,6 +765,20 @@ class SupabaseBlitzRoomStore implements BlitzRoomStore {
       .select("id");
     if (error) throw new Error("Failed to cancel prior-period Blitz episodes: " + error.message);
     return (data ?? []).length;
+  }
+
+  async rejectHeldEpisode(id: string): Promise<void> {
+    await this.client
+      .from("dynasty_blitz_episodes")
+      .update({
+        status: "failed",
+        error_message: "Rejected by commissioner",
+        attempts: 3,
+        claim_token: null,
+        lease_until: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id);
   }
 
   async listDeliveredEpisodes(options?: {

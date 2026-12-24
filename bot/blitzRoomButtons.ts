@@ -235,6 +235,17 @@ export async function handleBlitzRoomButton(interaction: ButtonInteraction): Pro
       return true;
     }
 
+    if (customId.startsWith("blitz:review:reject:")) {
+      const episodeId = customId.slice("blitz:review:reject:".length);
+      await store.rejectHeldEpisode(episodeId);
+      await interaction.reply({
+        content: "✖ Episode rejected by commissioner and will not be retried or posted.",
+        ephemeral: true,
+        allowedMentions: { parse: [] },
+      });
+      return true;
+    }
+
     if (customId.startsWith("blitz:review:regen:")) {
       const episodeId = customId.slice("blitz:review:regen:".length);
       await store.requeueHeldEpisode(episodeId);

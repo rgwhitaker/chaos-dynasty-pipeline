@@ -49,6 +49,10 @@ export function isBlitzOffseasonEnabled(): boolean {
   return process.env.BLITZ_OFFSEASON_ENABLED === "true";
 }
 
+export function isBlitzScriptApprovalRequired(): boolean {
+  return process.env.BLITZ_SCRIPT_APPROVAL_REQUIRED?.trim().toLowerCase() !== "false";
+}
+
 export function logBlitzDisabledOnce(): void {
   if (!loggedDisabledOnce) {
     loggedDisabledOnce = true;
@@ -336,12 +340,15 @@ export async function buildLivePacketForEpisode(
     completedLastWeekGames: completedLastWeek,
     upcomingGames,
     allCompletedSeasonGames: mappedGames.filter((g) => g.played),
+    allSeasonGames: mappedGames,
     gradedPicks,
     seasonPicksForRecord: seasonPicks,
     recruitingFacts,
     memory,
     playerRosters: playerData.rosters,
     playerStats: playerData.stats,
+    rosterFetchFailed: playerData.rosterFetchFailed,
+    rosterPeriodId: playerData.rosterPeriodId,
   });
 }
 
@@ -351,25 +358,57 @@ export async function buildLivePacketForEpisode(
  * empty lists and the packet simply omits player insights.
  */
 export async function loadBlitzPlayerData(): Promise<{
-  rosters: Array<{ player_key: number; team_key: number; name: string; position: string; overall: number; ratings?: Record<string, number> | null }>;
+  rosters: Array<{
+    player_key: number;
+    team_key: number;
+    name: string;
+    first_name?: string | null;
+    last_name?: string | null;
+    position: string;
+    archetype?: string | null;
+    overall: number;
+    class_year?: string | null;
+    dev_trait?: string | null;
+    ratings?: Record<string, number> | null;
+    injured?: boolean | null;
+    period_id?: number | null;
+  }>;
   stats: Array<{ player_key: number; team_key: number; name: string; position: string; overall: number; stats?: Record<string, number> | null }>;
+  rosterFetchFailed: boolean;
+  statsFetchFailed: boolean;
+  rosterPeriodId: number | null;
 }> {
   const api = getDynastyApiClient();
-  const safe = async <T>(label: string, fn: () => Promise<{ data?: T[] | null }>): Promise<T[]> => {
-    try {
-      const res = await fn();
-      return res?.data ?? [];
-    } catch (error) {
-      logWarn("Blitz Room player data unavailable (" + label + "); continuing without it");
-      void error;
-      return [];
-    }
-  };
+  let rosterFetchFailed = false;
+  let statsFetchFailed = false;
+  let rosterPeriodId: number | null = null;
+
   const [rosters, stats] = await Promise.all([
-    safe("rosters", () => api.listRosters()),
-    safe("player stats", () => api.listPlayerStats()),
+    (async () => {
+      try {
+        const res = await api.listRosters();
+        rosterPeriodId = res?.data?.[0]?.period_id ?? null;
+        return res?.data ?? [];
+      } catch (error) {
+        rosterFetchFailed = true;
+        logWarn("Blitz Room roster fetch failed; Data-Readiness Gate will evaluate hold");
+        void error;
+        return [];
+      }
+    })(),
+    (async () => {
+      try {
+        const res = await api.listPlayerStats();
+        return res?.data ?? [];
+      } catch (error) {
+        statsFetchFailed = true;
+        logWarn("Blitz Room player stats unavailable; continuing");
+        void error;
+        return [];
+      }
+    })(),
   ]);
-  return { rosters, stats };
+  return { rosters, stats, rosterFetchFailed, statsFetchFailed, rosterPeriodId };
 }
 
 export interface ProcessEpisodeDeps {
@@ -425,6 +464,30 @@ export async function processSingleClaimedEpisode(
         memoryStore,
       );
 
+  /* Pre-script Data-Readiness Gate (DBM-38 Section 5.5): hold BEFORE any LLM call when required inputs are missing. */
+  if (packet.readiness?.status === "hold") {
+    const readinessReport: QualityGateReport = {
+      passed: false,
+      attempts: [],
+      holdReason: "data_readiness",
+    };
+    await store.updateEpisodeFields(episode.id, {
+      packetJson: packet,
+      qualityGateReport: readinessReport,
+    });
+    await store.finishEpisode({
+      id: episode.id,
+      claimToken,
+      status: "needs_commissioner_review",
+      errorMessage: "Held by Data-Readiness Gate: " + packet.readiness.missing.map((m) => m.input).join(", "),
+    });
+    if (client && !episode.isDryRun) {
+      const notifyHold = deps.notifyHold ?? sendCommissionerHoldNotice;
+      await notifyHold(client, { ...episode, packetJson: packet }, readinessReport);
+    }
+    return { status: "needs_commissioner_review", report: readinessReport };
+  }
+
   const hasXaiKey = Boolean(process.env.XAI_API_KEY?.trim());
   const gateResult = await runScriptWithQualityGate({
     packet,
@@ -436,15 +499,23 @@ export async function processSingleClaimedEpisode(
     callCritic: deps.callCritic !== undefined ? deps.callCritic : hasXaiKey ? callGrokContinuityCritic : null,
   });
 
+  const requireApproval = !episode.isDryRun && isBlitzScriptApprovalRequired();
+  const finalReport: QualityGateReport = !gateResult.passed || !gateResult.script
+    ? { ...gateResult.report, holdReason: "quality_gate" }
+    : requireApproval
+      ? { ...gateResult.report, holdReason: "script_approval" }
+      : gateResult.report;
+
+  const transcriptText = gateResult.script ? formatTranscriptText(gateResult.script) : null;
   await store.updateEpisodeFields(episode.id, {
     packetJson: packet,
     scriptJson: gateResult.script,
-    qualityGateReport: gateResult.report,
-    scriptAttempts: gateResult.report.attempts.length,
+    qualityGateReport: finalReport,
+    scriptAttempts: finalReport.attempts.length,
     title: gateResult.script?.title ?? null,
     summary: gateResult.script?.summary ?? null,
     showNotes: gateResult.script ? gateResult.script.showNotes.join("\n") : null,
-    transcriptText: gateResult.script ? formatTranscriptText(gateResult.script) : null,
+    transcriptText,
   });
 
   if (!gateResult.passed || !gateResult.script) {
@@ -452,13 +523,39 @@ export async function processSingleClaimedEpisode(
       id: episode.id,
       claimToken,
       status: "needs_commissioner_review",
-      errorMessage: "Failed pre-publish quality gate after " + gateResult.report.attempts.length + " attempts.",
+      errorMessage: "Failed pre-publish quality gate after " + finalReport.attempts.length + " attempts.",
     });
     if (client && !episode.isDryRun) {
       const notifyHold = deps.notifyHold ?? sendCommissionerHoldNotice;
-      await notifyHold(client, episode, gateResult.report);
+      await notifyHold(client, { ...episode, packetJson: packet, scriptJson: gateResult.script, transcriptText }, finalReport);
     }
-    return { status: "needs_commissioner_review", report: gateResult.report };
+    return { status: "needs_commissioner_review", report: finalReport };
+  }
+
+  /* Commissioner Script Approval Gate (DBM-38 Section 9.1): default true */
+  if (requireApproval) {
+    await store.finishEpisode({
+      id: episode.id,
+      claimToken,
+      status: "needs_commissioner_review",
+      errorMessage: "Awaiting commissioner script approval.",
+    });
+    if (client) {
+      const notifyHold = deps.notifyHold ?? sendCommissionerHoldNotice;
+      await notifyHold(
+        client,
+        {
+          ...episode,
+          title: gateResult.script.title,
+          summary: gateResult.script.summary,
+          packetJson: packet,
+          scriptJson: gateResult.script,
+          transcriptText,
+        },
+        finalReport,
+      );
+    }
+    return { status: "needs_commissioner_review", report: finalReport };
   }
 
   return renderAndDeliverApprovedEpisode(client, episode, claimToken, packet, gateResult.script, deps);
