@@ -209,11 +209,10 @@ export default async function BlitzRoomArchivePage(props: {
                                 {p.spreadHome.toFixed(1)}
                               </td>
                               <td className="font-mono-tabular py-1.5 pr-3">
-                                {p.overUnder.toFixed(1)}
+                                {p.overUnder !== null ? p.overUnder.toFixed(1) : "N/A"}
                               </td>
                               <td className="py-1.5 pr-3">
-                                {p.pickedSide === "home" ? p.homeTeamName : p.awayTeamName} /{" "}
-                                {p.pickedOu.toUpperCase()}
+                                {p.pickedSide === "home" ? p.homeTeamName : p.awayTeamName}{p.pickedOu ? " / " + p.pickedOu.toUpperCase() : ""}
                               </td>
                               <td className="py-1.5 uppercase text-[var(--accent-primary)]">
                                 ATS: {p.atsResult} · O/U: {p.ouResult}
