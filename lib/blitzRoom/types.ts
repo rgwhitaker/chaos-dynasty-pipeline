@@ -1,4 +1,9 @@
+import type { EpisodeAgenda } from "./agenda";
+import type { VinnyBettingBoard } from "./bettingBoard";
 import type { BlitzPlayerInsights } from "./playerInsights";
+import type { ReadinessResult } from "./readiness";
+import type { BlitzScoutingPacket } from "./scouting";
+
 export type BlitzSpeaker = "moe" | "ice" | "vinny" | "dev";
 
 export type BlitzMode = "preseason_pilot" | "preseason" | "regular" | "postseason";
@@ -22,6 +27,8 @@ export type BlitzPickResult = "win" | "loss" | "push" | "pending" | "void";
 
 export type BlitzBoardKind = "pvp_lines" | "cpu_chalk" | "opening_futures";
 
+export type TotalBasis = "team_scoring" | "league_average" | "ratings_and_speed" | "none";
+
 export type BlitzXpostEventType =
   | "major_upset"
   | "close_loss_robbery"
@@ -43,6 +50,7 @@ export interface BlitzCoachPacket {
   name: string;
   team: string;
   teamId: number;
+  conference?: string | null;
   elo: number | null;
   eloRank: number | null;
   eloChange: number | null;
@@ -51,6 +59,9 @@ export interface BlitzCoachPacket {
   offense: number | null;
   defense: number | null;
   record: string | null;
+  conferenceRecord?: string | null;
+  wins?: number | null;
+  losses?: number | null;
 }
 
 export interface BlitzGameResult {
@@ -89,10 +100,13 @@ export interface BlitzPvpLine {
   awayCoachName: string | null;
   spreadHome: number;
   spokenSpread: string;
-  overUnder: number;
+  overUnder: number | null;
+  totalBasis?: TotalBasis;
+  moneylineHome?: string | null;
+  moneylineAway?: string | null;
   pickedSide: "home" | "away";
   pickedTeamName: string;
-  pickedOu: "over" | "under";
+  pickedOu: "over" | "under" | null;
   isBestBet: boolean;
   isLookahead: boolean;
   isCpuSpotlight: boolean;
@@ -114,9 +128,9 @@ export interface BlitzCpuSpotlight {
 export interface BlitzGradedPickSummary {
   matchup: string;
   spreadHome: number;
-  overUnder: number;
+  overUnder: number | null;
   pickedSide: "home" | "away";
-  pickedOu: "over" | "under";
+  pickedOu: "over" | "under" | null;
   finalScore: string;
   atsResult: BlitzPickResult;
   ouResult: BlitzPickResult;
@@ -206,6 +220,14 @@ export interface BlitzEpisodePacket {
   memory: BlitzMemory;
   /** Player spotlights, unit and speed matchups, and regular season usage. Omitted when no player data exists. */
   players?: BlitzPlayerInsights;
+  /** Deterministic phase-aware episode agenda (DBM-38). */
+  agenda?: EpisodeAgenda;
+  /** Deep roster positional profiles and two-sided matchup comparisons (DBM-38). */
+  scouting?: BlitzScoutingPacket;
+  /** Structured Vinny Castellano betting board with PvP headline billing (DBM-38). */
+  bettingBoard?: VinnyBettingBoard;
+  /** Pre-script Data-Readiness Gate outcome (DBM-38). */
+  readiness?: ReadinessResult;
   allowedNumbers: string[];
   allowedNames: string[];
 }
@@ -215,6 +237,7 @@ export interface BlitzScriptTurn {
   text: string;
   pause_after_ms?: number;
   segment?: BlitzSegment;
+  agendaSegmentId?: string;
 }
 
 export interface BlitzScript {
@@ -240,9 +263,12 @@ export interface QualityGateAttemptRecord {
   failures: QualityGateFailure[];
 }
 
+export type BlitzHoldReason = "quality_gate" | "data_readiness" | "script_approval";
+
 export interface QualityGateReport {
   passed: boolean;
   attempts: QualityGateAttemptRecord[];
+  holdReason?: BlitzHoldReason;
   approvedBy?: string;
   approvedAt?: string;
 }
@@ -307,9 +333,9 @@ export interface BlitzPvpPickRow {
   homeCoachName: string | null;
   awayCoachName: string | null;
   spreadHome: number;
-  overUnder: number;
+  overUnder: number | null;
   pickedSide: "home" | "away";
-  pickedOu: "over" | "under";
+  pickedOu: "over" | "under" | null;
   isBestBet: boolean;
   vinnyNote: string | null;
   homeScore: number | null;

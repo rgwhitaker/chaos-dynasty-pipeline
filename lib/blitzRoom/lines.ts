@@ -3,6 +3,7 @@ import type {
   BlitzOpeningFuture,
   BlitzPickResult,
   BlitzPvpLine,
+  TotalBasis,
 } from "./types";
 
 export interface TeamStrengthInput {
@@ -64,6 +65,19 @@ export function computePvpSpread(
   };
 }
 
+export function probabilityToAmericanOdds(prob: number, roundStep = 5): string {
+  const p = clamp(prob, 0.02, 0.98);
+  let raw: number;
+  if (p >= 0.5) {
+    raw = -(p / (1 - p)) * 100;
+  } else {
+    raw = ((1 - p) / p) * 100;
+  }
+  const rounded = Math.round(raw / roundStep) * roundStep;
+  if (rounded >= 0) return "+" + Math.max(100, rounded);
+  return String(Math.min(-105, rounded));
+}
+
 export interface OverUnderInput {
   homeGamesPlayed: number;
   awayGamesPlayed: number;
@@ -77,13 +91,27 @@ export interface OverUnderInput {
   offAway: number | null;
   defHome: number | null;
   defAway: number | null;
+  /**
+   * Optional speed mismatch boost (in points) from scouting SpeedGapVerdicts
+   * for early-season PvP dynamic totals (Rob's refinement).
+   */
+  speedMismatchBoost?: number | null;
+  /**
+   * When true (PvP games), derive a distinct early-season dynamic total from
+   * offensive/defensive unit ratings and speed mismatches when no game scoring exists yet.
+   * Never falls back to a flat hardcoded 54.5.
+   */
+  allowRatingsAndSpeedFallback?: boolean;
 }
 
 export function computePvpOverUnder(input: OverUnderInput): {
-  overUnder: number;
-  projectedTotal: number;
+  overUnder: number | null;
+  projectedTotal: number | null;
+  totalBasis: TotalBasis;
 } {
-  let base = 54.5;
+  let base: number | null = null;
+  let totalBasis: TotalBasis = "none";
+
   if (
     input.homeGamesPlayed >= 2 &&
     input.awayGamesPlayed >= 2 &&
@@ -98,18 +126,56 @@ export function computePvpOverUnder(input: OverUnderInput): {
         input.awayPointsForPerGame +
         input.awayPointsAgainstPerGame) /
       2;
+    totalBasis = "team_scoring";
   } else if (input.leagueCompletedGames >= 10 && input.leagueAvgTotalPoints !== null) {
     base = input.leagueAvgTotalPoints;
+    totalBasis = "league_average";
+  } else if (input.allowRatingsAndSpeedFallback) {
+    const hasRatings =
+      input.offHome !== null &&
+      input.offAway !== null &&
+      input.defHome !== null &&
+      input.defAway !== null;
+    const speedBoost =
+      typeof input.speedMismatchBoost === "number" && Number.isFinite(input.speedMismatchBoost)
+        ? clamp(input.speedMismatchBoost, -4, 8)
+        : 0;
+    if (hasRatings) {
+      /* Dynamic early-season PvP total from offensive/defensive unit ratings + speed mismatches */
+      const offAvg = (input.offHome! + input.offAway!) / 2;
+      const defAvg = (input.defHome! + input.defAway!) / 2;
+      const ratingDelta = offAvg - defAvg;
+      const offLevel = (offAvg - 85) * 0.45;
+      const defSuppression = (defAvg - 85) * 0.35;
+      base = 52 + offLevel - defSuppression + ratingDelta * 0.55 + speedBoost;
+      totalBasis = "ratings_and_speed";
+    } else if (speedBoost !== 0) {
+      base = 51 + speedBoost;
+      totalBasis = "ratings_and_speed";
+    }
+  }
+
+  if (base === null || totalBasis === "none") {
+    return {
+      overUnder: null,
+      projectedTotal: null,
+      totalBasis: "none",
+    };
   }
 
   let tilt = 0;
   if (
+    totalBasis !== "ratings_and_speed" &&
     input.offHome !== null &&
     input.offAway !== null &&
     input.defHome !== null &&
     input.defAway !== null
   ) {
-    tilt = clamp(0.15 * (((input.offHome + input.offAway) - (input.defHome + input.defAway)) / 2), -4, 4);
+    tilt = clamp(
+      0.15 * (((input.offHome + input.offAway) - (input.defHome + input.defAway)) / 2),
+      -4,
+      4,
+    );
   }
 
   const projectedTotal = base + tilt;
@@ -118,6 +184,7 @@ export function computePvpOverUnder(input: OverUnderInput): {
   return {
     overUnder: Math.round(overUnder * 10) / 10,
     projectedTotal: Math.round(projectedTotal * 10) / 10,
+    totalBasis,
   };
 }
 
@@ -136,23 +203,26 @@ export interface BuildMatchupLineInput {
   isCpuSpotlight?: boolean;
 }
 
-function eloWinProbability(ratingA: number, ratingB: number): number {
+export function eloWinProbability(ratingA: number, ratingB: number): number {
   return 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400));
 }
 
-function spreadImpliedHomeProbability(spreadHome: number): number {
+export function spreadImpliedHomeProbability(spreadHome: number): number {
   const expectedMargin = -spreadHome;
   return 1 / (1 + Math.exp(-expectedMargin / 6.5));
 }
 
 export function buildMatchupLine(input: BuildMatchupLineInput): BlitzPvpLine {
   const { spreadHome } = computePvpSpread(input.homeStrength, input.awayStrength);
-  const { overUnder, projectedTotal } = computePvpOverUnder(input.ouInput);
+  const { overUnder, projectedTotal, totalBasis } = computePvpOverUnder(input.ouInput);
 
   const eloHomeProb = eloWinProbability(input.homeStrength + 40, input.awayStrength);
   const spreadHomeProb = spreadImpliedHomeProbability(spreadHome);
   const probDiff = eloHomeProb - spreadHomeProb;
   const edgePoints = Math.round(Math.abs(probDiff) * 1000) / 10;
+
+  const moneylineHome = probabilityToAmericanOdds(eloHomeProb, 5);
+  const moneylineAway = probabilityToAmericanOdds(1 - eloHomeProb, 5);
 
   let pickedSide: "home" | "away";
   if (Math.abs(probDiff) < 0.015) {
@@ -165,11 +235,22 @@ export function buildMatchupLine(input: BuildMatchupLineInput): BlitzPvpLine {
     pickedSide = probDiff > 0 ? "home" : "away";
   }
 
-  const pickedOu: "over" | "under" = projectedTotal >= overUnder + 1.5 ? "over" : "under";
+  const pickedOu: "over" | "under" | null =
+    overUnder !== null && projectedTotal !== null
+      ? projectedTotal >= overUnder + 1.5
+        ? "over"
+        : "under"
+      : null;
+
   const pickedTeamName = pickedSide === "home" ? input.homeTeamName : input.awayTeamName;
   const spokenSpread = formatSpokenSpread(input.homeTeamName, input.awayTeamName, spreadHome);
   const pickSpreadVal = pickedSide === "home" ? spreadHome : -spreadHome;
   const pickSpreadLabel = pickSpreadVal > 0 ? "+" + pickSpreadVal.toFixed(1) : pickSpreadVal.toFixed(1);
+
+  const vinnyNote =
+    overUnder !== null && pickedOu !== null
+      ? pickedTeamName + " " + pickSpreadLabel + " and the " + pickedOu + " " + overUnder.toFixed(1)
+      : pickedTeamName + " " + pickSpreadLabel;
 
   return {
     gameId: input.gameId,
@@ -182,6 +263,9 @@ export function buildMatchupLine(input: BuildMatchupLineInput): BlitzPvpLine {
     spreadHome,
     spokenSpread,
     overUnder,
+    totalBasis,
+    moneylineHome,
+    moneylineAway,
     pickedSide,
     pickedTeamName,
     pickedOu,
@@ -189,14 +273,7 @@ export function buildMatchupLine(input: BuildMatchupLineInput): BlitzPvpLine {
     isLookahead: Boolean(input.isLookahead),
     isCpuSpotlight: Boolean(input.isCpuSpotlight),
     edgePoints,
-    vinnyNote:
-      pickedTeamName +
-      " " +
-      pickSpreadLabel +
-      " and the " +
-      pickedOu +
-      " " +
-      overUnder.toFixed(1),
+    vinnyNote,
   };
 }
 
@@ -214,36 +291,50 @@ export function markBestBet(lines: BlitzPvpLine[]): BlitzPvpLine[] {
   }));
 }
 
+export function computeSeasonWinTotal(ovr: number | null): number {
+  const effectiveOvr = ovr ?? 84;
+  const rawWins = clamp(6.5 + (effectiveOvr - 80) * 0.28, 5.5, 11.5);
+  return roundToHalfHook(rawWins);
+}
+
 export function buildOpeningFutures(coaches: readonly BlitzCoachPacket[]): BlitzOpeningFuture[] {
-  const sorted = [...coaches].sort((a, b) => {
-    const ovrDiff = (b.ovr ?? 80) - (a.ovr ?? 80);
-    if (ovrDiff !== 0) return ovrDiff;
-    const rankA = a.apRank ?? 99;
-    const rankB = b.apRank ?? 99;
-    if (rankA !== rankB) return rankA - rankB;
-    return a.name.localeCompare(b.name);
-  });
+  const leagueMean =
+    coaches.length > 0
+      ? coaches.reduce((sum, c) => sum + (c.ovr ?? 85), 0) / coaches.length
+      : 85;
+  const strengths = coaches.map((c) => ({
+    coach: c,
+    strength: computeTeamStrength({
+      elo: c.elo,
+      ratedGames: 0,
+      ovr: c.ovr,
+      leagueMeanUserOvr: leagueMean,
+    }),
+  }));
 
-  const oddsLadder = ["+250", "+350", "+450", "+600", "+800", "+1000", "+1200", "+1500"];
+  const maxS = Math.max(...strengths.map((s) => s.strength), 1500);
+  const exps = strengths.map((s) => Math.exp((s.strength - maxS) / 150));
+  const sumExp = exps.reduce((a, b) => a + b, 0) || 1;
 
-  return sorted.map((coach, idx) => {
-    const ovr = coach.ovr ?? 84;
-    const rawWins = clamp(6.5 + (ovr - 80) * 0.28, 5.5, 11.5);
-    const seasonWinTotal = roundToHalfHook(rawWins);
-    return {
-      coach: coach.name,
-      team: coach.team,
-      titleOddsLabel: oddsLadder[Math.min(idx, oddsLadder.length - 1)],
-      seasonWinTotal,
-    };
-  });
+  return strengths
+    .map((item, idx) => ({
+      coach: item.coach,
+      prob: exps[idx] / sumExp,
+    }))
+    .sort((a, b) => b.prob - a.prob || a.coach.name.localeCompare(b.coach.name))
+    .map((item) => ({
+      coach: item.coach.name,
+      team: item.coach.team,
+      titleOddsLabel: probabilityToAmericanOdds(item.prob, 25),
+      seasonWinTotal: computeSeasonWinTotal(item.coach.ovr),
+    }));
 }
 
 export interface GradePickInput {
   spreadHome: number;
-  overUnder: number;
+  overUnder: number | null;
   pickedSide: "home" | "away";
-  pickedOu: "over" | "under";
+  pickedOu: "over" | "under" | null;
 }
 
 export interface GradePickOutput {
@@ -270,13 +361,17 @@ export function gradePvpPick(
     ats = homeCovered === pickedHome ? "win" : "loss";
   }
 
-  const total = game.homeScore + game.awayScore;
   let ou: Exclude<BlitzPickResult, "pending">;
-  if (total === pick.overUnder) {
-    ou = "push";
+  if (pick.overUnder === null || pick.pickedOu === null) {
+    ou = "void";
   } else {
-    const overHit = total > pick.overUnder;
-    ou = (pick.pickedOu === "over") === overHit ? "win" : "loss";
+    const total = game.homeScore + game.awayScore;
+    if (total === pick.overUnder) {
+      ou = "push";
+    } else {
+      const overHit = total > pick.overUnder;
+      ou = (pick.pickedOu === "over") === overHit ? "win" : "loss";
+    }
   }
 
   const blownCoverBy =

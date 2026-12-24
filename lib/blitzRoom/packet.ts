@@ -4,7 +4,11 @@ import {
   coachDisplayNameForMember,
   type CoachNameLink,
 } from "@/lib/dynasty/coachName";
+import { classifySeasonPhase } from "@/lib/season/phase";
+import type { SeasonPhase } from "@/lib/season/types";
 import { getWeekName } from "@/lib/weekSchedule";
+import { buildEpisodeAgenda } from "./agenda";
+import { buildVinnyBettingBoard, computeSpeedMismatchTotalBoost } from "./bettingBoard";
 import {
   buildMatchupLine,
   buildOpeningFutures,
@@ -19,9 +23,14 @@ import {
   buildPlayerInsights,
   playerInsightNames,
   playerInsightNumbers,
-  type PlayerRosterInput,
   type PlayerStatInput,
 } from "./playerInsights";
+import { evaluateEpisodeReadiness } from "./readiness";
+import {
+  buildBlitzScoutingPacket,
+  type ScoutingGameInput,
+  type ScoutingRosterPlayerInput,
+} from "./scouting";
 import type {
   BlitzBoardKind,
   BlitzCoachPacket,
@@ -47,6 +56,8 @@ export interface PacketMemberInput {
 export interface PacketStandingInput {
   team_key: number;
   name: string;
+  conference?: string | null;
+  conference_record?: string | null;
   overall?: number | null;
   offense?: number | null;
   defense?: number | null;
@@ -94,6 +105,7 @@ export interface BuildBlitzPacketInput {
   weekIndex: number;
   previousWeekIndex: number | null;
   isPilot?: boolean;
+  phase?: SeasonPhase;
   members: readonly PacketMemberInput[];
   links: readonly CoachNameLink[];
   standings: readonly PacketStandingInput[];
@@ -101,6 +113,8 @@ export interface BuildBlitzPacketInput {
   completedLastWeekGames: readonly PacketGameInput[];
   upcomingGames: readonly PacketGameInput[];
   allCompletedSeasonGames?: readonly PacketGameInput[];
+  /** Full season schedule so future unplayed PvP lookaheads can be scouted and priced. */
+  allSeasonGames?: readonly PacketGameInput[];
   gradedPicks?: readonly BlitzGradedPickSummary[];
   seasonPicksForRecord?: ReadonlyArray<{
     atsResult: "win" | "loss" | "push" | "pending" | "void";
@@ -110,9 +124,12 @@ export interface BuildBlitzPacketInput {
   recruitingFacts?: readonly string[];
   memory?: BlitzMemory;
   /** Dynasty API roster rows (ratings and speed). Optional; omitted from packet when absent. */
-  playerRosters?: readonly PlayerRosterInput[] | null;
+  playerRosters?: readonly ScoutingRosterPlayerInput[] | null;
   /** Dynasty API season player stat rows. Used only outside preseason modes. */
   playerStats?: readonly PlayerStatInput[] | null;
+  /** Set true when /v1/rosters failed so readiness holds rather than silently degrading. */
+  rosterFetchFailed?: boolean;
+  rosterPeriodId?: number | null;
 }
 
 function isHumanMember(member: PacketMemberInput): boolean {
@@ -180,6 +197,7 @@ function collectAllowedNumbers(packet: Omit<BlitzEpisodePacket, "allowedNumbers"
     addNum(c.offense);
     addNum(c.defense);
     extractFromString(c.record);
+    extractFromString(c.conferenceRecord);
   }
   for (const g of packet.lastWeek.results) {
     addNum(g.homeScore);
@@ -202,6 +220,8 @@ function collectAllowedNumbers(packet: Omit<BlitzEpisodePacket, "allowedNumbers"
     addNum(line.spreadHome);
     addNum(line.overUnder);
     addNum(line.edgePoints);
+    extractFromString(line.moneylineHome);
+    extractFromString(line.moneylineAway);
   }
   if (packet.vinny.cpuSpotlight) {
     addNum(packet.vinny.cpuSpotlight.cpuRank);
@@ -213,6 +233,63 @@ function collectAllowedNumbers(packet: Omit<BlitzEpisodePacket, "allowedNumbers"
     for (const f of packet.vinny.futures) {
       addNum(f.seasonWinTotal);
       extractFromString(f.titleOddsLabel);
+    }
+  }
+  if (packet.scouting) {
+    for (const team of packet.scouting.teams) {
+      for (const unit of Object.values(team.units)) {
+        if (!unit) continue;
+        addNum(unit.avgOverall);
+        addNum(unit.avgSpeed);
+        for (const p of unit.players) {
+          addNum(p.overall);
+          addNum(p.speed);
+          for (const v of Object.values(p.ratings)) {
+            if (typeof v === "number") addNum(v);
+          }
+        }
+      }
+    }
+    for (const m of packet.scouting.matchups) {
+      for (const qb of m.qbProfiles) {
+        addNum(qb.throwPower);
+        addNum(qb.speed);
+      }
+      for (const comp of m.comparisons) {
+        addNum(comp.offense.value);
+        addNum(comp.defense.value);
+        addNum(comp.edge);
+        for (const v of comp.speedVerdicts) {
+          addNum(v.attackerSpeed);
+          addNum(v.gap);
+          addNum(v.unitAverageGap);
+          for (const ds of v.defenderSpeeds) addNum(ds);
+        }
+      }
+    }
+  }
+  if (packet.bettingBoard) {
+    const b = packet.bettingBoard;
+    for (const line of b.pvpHeadlineBoard) {
+      addNum(line.spreadHome);
+      addNum(line.overUnder);
+      addNum(line.edgePoints);
+      extractFromString(line.moneylineHome);
+      extractFromString(line.moneylineAway);
+      if (line.teamTotals) {
+        addNum(line.teamTotals.homeTeamTotal);
+        addNum(line.teamTotals.awayTeamTotal);
+      }
+    }
+    for (const f of b.nationalTitleFutures) extractFromString(f.oddsLabel);
+    for (const grp of b.conferenceTitleFutures) {
+      for (const e of grp.entries) extractFromString(e.oddsLabel);
+    }
+    for (const wt of b.winTotals) addNum(wt.winTotal);
+    for (const h of b.heismanFutures) extractFromString(h.oddsLabel);
+    for (const prop of b.playerProps ?? []) {
+      if (typeof prop.line === "number") addNum(prop.line);
+      else extractFromString(prop.line);
     }
   }
   for (const r of packet.recruiting) extractFromString(r.fact);
@@ -257,29 +334,39 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
 
   const eloByMemberId = new Map<number, PacketEloInput>();
   const eloByTeamKey = new Map<number, PacketEloInput>();
+  const ratedGamesByTeamId = new Map<number, number>();
   for (const e of input.eloRankings) {
     if (e.memberUserId !== undefined) eloByMemberId.set(e.memberUserId, e);
-    if (e.teamKey !== undefined) eloByTeamKey.set(e.teamKey, e);
+    if (e.teamKey !== undefined) {
+      eloByTeamKey.set(e.teamKey, e);
+      ratedGamesByTeamId.set(e.teamKey, e.games);
+    }
   }
 
   const coaches: BlitzCoachPacket[] = humanMembers.map((m) => {
     const name = coachDisplayNameForMember(m, byMember, byTeam);
     const standing = standingByTeamKey.get(m.team_key);
     const elo = eloByMemberId.get(m.user_id) ?? eloByTeamKey.get(m.team_key);
+    if (elo) ratedGamesByTeamId.set(m.team_key, elo.games);
     return {
       name,
       team: standing?.name ?? m.team_name,
       teamId: m.team_key,
+      conference: standing?.conference ?? null,
       elo: elo ? Math.round(elo.rating) : null,
       eloRank: elo?.rank ?? null,
-      eloChange: elo?.ratingChange !== undefined && elo?.ratingChange !== null
-        ? Math.round(elo.ratingChange)
-        : null,
+      eloChange:
+        elo?.ratingChange !== undefined && elo?.ratingChange !== null
+          ? Math.round(elo.ratingChange)
+          : null,
       apRank: standing?.rank ?? null,
       ovr: standing?.overall ?? null,
       offense: standing?.offense ?? null,
       defense: standing?.defense ?? null,
       record: standing?.record ?? null,
+      conferenceRecord: standing?.conference_record ?? null,
+      wins: standing?.wins ?? null,
+      losses: standing?.losses ?? null,
     };
   });
 
@@ -301,7 +388,14 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
   };
 
   const completedGames: BlitzGameResult[] = input.completedLastWeekGames
-    .filter((g) => g.played && g.home.score !== null && g.home.score !== undefined && g.away.score !== null && g.away.score !== undefined)
+    .filter(
+      (g) =>
+        g.played &&
+        g.home.score !== null &&
+        g.home.score !== undefined &&
+        g.away.score !== null &&
+        g.away.score !== undefined,
+    )
     .map((g) => {
       const homeCoach = resolveCoachForSide(g.home);
       const awayCoach = resolveCoachForSide(g.away);
@@ -334,6 +428,10 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
   const previousWeekLabel =
     input.previousWeekIndex !== null ? getWeekName(input.previousWeekIndex) : null;
 
+  const phase: SeasonPhase =
+    input.phase ??
+    classifySeasonPhase(0, input.weekIndex);
+
   let biggestSwing: BlitzSwing | null = null;
   const coachesWithChange = coaches
     .filter((c) => c.eloChange !== null && c.eloChange !== 0)
@@ -346,7 +444,9 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
       coachName: top.name,
       teamName: top.team,
       eloChange: top.eloChange,
-      gameKey: completedGames.find((g) => g.homeCoach === top.name || g.awayCoach === top.name)?.gameKey ?? null,
+      gameKey:
+        completedGames.find((g) => g.homeCoach === top.name || g.awayCoach === top.name)?.gameKey ??
+        null,
     };
   } else if (completedGames.length > 0) {
     const topGame = [...completedGames].sort((a, b) => {
@@ -381,7 +481,12 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
 
   const seasonCompleted = input.allCompletedSeasonGames ?? input.completedLastWeekGames;
   const completedWithScores = seasonCompleted.filter(
-    (g) => g.played && g.home.score !== null && g.home.score !== undefined && g.away.score !== null && g.away.score !== undefined,
+    (g) =>
+      g.played &&
+      g.home.score !== null &&
+      g.home.score !== undefined &&
+      g.away.score !== null &&
+      g.away.score !== undefined,
   );
   const leagueAvgTotalPoints =
     completedWithScores.length > 0
@@ -389,11 +494,100 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
         completedWithScores.length
       : null;
 
-  const buildOuInputForGame = (homeKey: number, awayKey: number): OverUnderInput => {
+  /* Collect full season schedule for lookahead PvP games (earliest upcoming PvP first) */
+  const allSchedule = input.allSeasonGames ?? [...input.upcomingGames, ...seasonCompleted];
+  const currentUpcomingIds = new Set(input.upcomingGames.map((g) => g.key));
+  const futurePvpGames = allSchedule
+    .filter((g) => {
+      if (g.played) return false;
+      if (g.weekIndex <= input.weekIndex && currentUpcomingIds.has(g.key)) return false;
+      if (g.weekIndex <= input.weekIndex) return false;
+      return Boolean(resolveCoachForSide(g.home) && resolveCoachForSide(g.away));
+    })
+    .sort((a, b) => a.weekIndex - b.weekIndex || a.key.localeCompare(b.key));
+
+  /* Build Deep Roster & Matchup Scouting Packet FIRST so speed verdicts can feed PvP dynamic totals */
+  const gamesToScout: ScoutingGameInput[] = [];
+  for (const g of input.upcomingGames) {
+    if (g.played) continue;
+    const homeCoach = resolveCoachForSide(g.home);
+    const awayCoach = resolveCoachForSide(g.away);
+    if (!homeCoach && !awayCoach) continue;
+    const hs = standingByTeamKey.get(g.home.team_key);
+    const as = standingByTeamKey.get(g.away.team_key);
+    gamesToScout.push({
+      gameId: g.key,
+      weekIndex: g.weekIndex,
+      weekLabel: getWeekName(g.weekIndex),
+      kind: homeCoach && awayCoach ? "user_vs_user" : "user_vs_cpu",
+      isLookahead: mode === "preseason_pilot" || mode === "preseason",
+      homeTeamKey: g.home.team_key,
+      awayTeamKey: g.away.team_key,
+      homeTeam: g.home.team,
+      awayTeam: g.away.team,
+      homeCoach,
+      awayCoach,
+      homeRank: g.home.rank_at_game ?? hs?.rank ?? null,
+      awayRank: g.away.rank_at_game ?? as?.rank ?? null,
+      homeRecord: hs?.record ?? null,
+      awayRecord: as?.record ?? null,
+    });
+  }
+  for (const g of futurePvpGames.slice(0, 2)) {
+    const homeCoach = resolveCoachForSide(g.home);
+    const awayCoach = resolveCoachForSide(g.away);
+    const hs = standingByTeamKey.get(g.home.team_key);
+    const as = standingByTeamKey.get(g.away.team_key);
+    gamesToScout.push({
+      gameId: g.key,
+      weekIndex: g.weekIndex,
+      weekLabel: getWeekName(g.weekIndex),
+      kind: "user_vs_user",
+      isLookahead: true,
+      homeTeamKey: g.home.team_key,
+      awayTeamKey: g.away.team_key,
+      homeTeam: g.home.team,
+      awayTeam: g.away.team,
+      homeCoach,
+      awayCoach,
+      homeRank: g.home.rank_at_game ?? hs?.rank ?? null,
+      awayRank: g.away.rank_at_game ?? as?.rank ?? null,
+      homeRecord: hs?.record ?? null,
+      awayRecord: as?.record ?? null,
+    });
+  }
+
+  const scouting = buildBlitzScoutingPacket({
+    rosterSeason: input.seasonYear,
+    rosterPeriodId: input.rosterPeriodId ?? null,
+    scheduleGamesCount: allSchedule.length,
+    userTeams: coaches.map((c) => ({
+      teamKey: c.teamId,
+      team: c.team,
+      coach: c.name,
+      isUserTeam: true,
+      rank: c.apRank,
+      record: c.record,
+    })),
+    gamesToScout,
+    roster: input.playerRosters ?? [],
+  });
+
+  const scoutedMatchupByGameId = new Map(scouting.matchups.map((m) => [m.gameId, m]));
+
+  const buildOuInputForGame = (
+    gameId: string,
+    homeKey: number,
+    awayKey: number,
+    isPvp: boolean,
+  ): OverUnderInput => {
     const hs = standingByTeamKey.get(homeKey);
     const as = standingByTeamKey.get(awayKey);
     const hGames = (hs?.wins ?? 0) + (hs?.losses ?? 0);
     const aGames = (as?.wins ?? 0) + (as?.losses ?? 0);
+    const speedMismatchBoost = isPvp
+      ? computeSpeedMismatchTotalBoost(scoutedMatchupByGameId.get(gameId))
+      : 0;
     return {
       homeGamesPlayed: hGames,
       awayGamesPlayed: aGames,
@@ -407,6 +601,8 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
       offAway: as?.offense ?? null,
       defHome: hs?.defense ?? null,
       defAway: as?.defense ?? null,
+      speedMismatchBoost,
+      allowRatingsAndSpeedFallback: isPvp,
     };
   };
 
@@ -449,7 +645,7 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
           awayCoachName: awayCoach,
           homeStrength: strengthForTeam(g.home.team_key),
           awayStrength: strengthForTeam(g.away.team_key),
-          ouInput: buildOuInputForGame(g.home.team_key, g.away.team_key),
+          ouInput: buildOuInputForGame(g.key, g.home.team_key, g.away.team_key, true),
           isLookahead: mode === "preseason_pilot" || mode === "preseason",
           isCpuSpotlight: false,
         }),
@@ -476,6 +672,25 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
       });
     }
   }
+
+  const lookaheadPvpLines = futurePvpGames.slice(0, 4).map((g) => ({
+    weekIndex: g.weekIndex,
+    weekLabel: getWeekName(g.weekIndex),
+    line: buildMatchupLine({
+      gameId: g.key,
+      homeTeamId: g.home.team_key,
+      awayTeamId: g.away.team_key,
+      homeTeamName: g.home.team,
+      awayTeamName: g.away.team,
+      homeCoachName: resolveCoachForSide(g.home),
+      awayCoachName: resolveCoachForSide(g.away),
+      homeStrength: strengthForTeam(g.home.team_key),
+      awayStrength: strengthForTeam(g.away.team_key),
+      ouInput: buildOuInputForGame(g.key, g.home.team_key, g.away.team_key, true),
+      isLookahead: true,
+      isCpuSpotlight: false,
+    }),
+  }));
 
   let upcomingPvp = markBestBet(upcomingPvpRaw);
   let cpuSpotlight: BlitzCpuSpotlight | null = null;
@@ -510,7 +725,12 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
         awayCoachName: resolveCoachForSide(toughest.game.away),
         homeStrength: strengthForTeam(toughest.game.home.team_key),
         awayStrength: strengthForTeam(toughest.game.away.team_key),
-        ouInput: buildOuInputForGame(toughest.game.home.team_key, toughest.game.away.team_key),
+        ouInput: buildOuInputForGame(
+          toughest.game.key,
+          toughest.game.home.team_key,
+          toughest.game.away.team_key,
+          false,
+        ),
         isCpuSpotlight: true,
       }),
     ])[0];
@@ -537,6 +757,49 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
     ? computeSeasonRecord(input.seasonPicksForRecord)
     : input.memory?.vinnyLedger.seasonRecord ?? { ats: "0-0-0", ou: "0-0-0" };
 
+  const bettingBoard = buildVinnyBettingBoard({
+    seasonYear: input.seasonYear,
+    weekIndex: input.weekIndex,
+    weekLabel,
+    coaches,
+    ratedGamesByTeamId,
+    weeklyPvpLines: upcomingPvp,
+    lookaheadPvpLines,
+    gradedReceipts: input.gradedPicks ?? [],
+    seasonRecord,
+    completedSeasonGames: completedWithScores.length,
+    scouting,
+    playerStats: input.playerStats ?? [],
+  });
+
+  const rawAgenda = buildEpisodeAgenda({
+    phase,
+    weekIndex: input.weekIndex,
+    weekLabel,
+    isPilot: Boolean(input.isPilot),
+    schedule: allSchedule.map((g) => ({
+      weekIndex: g.weekIndex,
+      homeTeam: g.home.team,
+      awayTeam: g.away.team,
+      bowlName: g.bowl_name ?? null,
+    })),
+    scouting,
+    hasCompletedLastWeekGames: completedGames.length > 0,
+  });
+
+  const { readiness, effectiveAgenda } = evaluateEpisodeReadiness({
+    agenda: rawAgenda,
+    scouting,
+    bettingBoard,
+    scheduleCount: allSchedule.length,
+    standingsCount: input.standings.length,
+    userTeamCount: coaches.length,
+    lastWeekCompletedGames: completedGames.length,
+    playerStatsCount: (input.playerStats ?? []).length,
+    eloCount: input.eloRankings.length,
+    rosterFetchFailed: input.rosterFetchFailed,
+  });
+
   const basePacket: Omit<BlitzEpisodePacket, "allowedNumbers" | "allowedNames"> = {
     mode,
     seasonYear: input.seasonYear,
@@ -561,6 +824,10 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
     h2h: [...(input.h2h ?? [])],
     recruiting: (input.recruitingFacts ?? []).map((fact) => ({ fact })),
     memory: input.memory ?? emptyBlitzMemory(),
+    scouting,
+    bettingBoard,
+    agenda: effectiveAgenda,
+    readiness,
   };
 
   const players = buildPlayerInsights({
@@ -573,14 +840,26 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
   if (players) basePacket.players = players;
   const playerNumbers = playerInsightNumbers(players);
 
+  const scoutedPlayerNames: string[] = [];
+  for (const t of scouting.teams) {
+    for (const u of Object.values(t.units)) {
+      if (!u) continue;
+      for (const p of u.players) scoutedPlayerNames.push(p.name);
+    }
+    for (const p of t.unavailable) scoutedPlayerNames.push(p.name);
+  }
+
   const allowedNames = Array.from(
     new Set([
       ...coaches.map((c) => c.name),
       ...coaches.map((c) => c.team),
       ...completedGames.flatMap((g) => [g.homeTeam, g.awayTeam]),
       ...upcomingPvp.flatMap((l) => [l.homeTeamName, l.awayTeamName]),
+      ...lookaheadPvpLines.flatMap((l) => [l.line.homeTeamName, l.line.awayTeamName]),
       ...(cpuSpotlight ? [cpuSpotlight.coachTeamName, cpuSpotlight.cpuTeamName] : []),
       ...playerInsightNames(players),
+      ...scoutedPlayerNames,
+      bettingBoard.celebrityAnecdote.celebrity,
     ]),
   ).sort();
 
