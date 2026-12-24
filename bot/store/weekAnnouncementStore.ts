@@ -19,6 +19,7 @@ interface WeekAnnouncementStore {
   enqueue(announcement: WeekAnnouncement): Promise<void>;
   claim(dynastyId: string, token: string): Promise<ClaimedWeekAnnouncement | undefined>;
   finish(announcement: ClaimedWeekAnnouncement, success: boolean): Promise<void>;
+  release(announcement: ClaimedWeekAnnouncement): Promise<void>;
 }
 
 interface MemoryRow extends WeekAnnouncement {
@@ -79,6 +80,17 @@ export class InMemoryWeekAnnouncementStore implements WeekAnnouncementStore {
     row.leaseToken = undefined;
     row.leaseUntil = undefined;
   }
+
+  async release(announcement: ClaimedWeekAnnouncement): Promise<void> {
+    const row = this.rows.get(this.key(announcement.dynastyId, announcement.periodKey));
+    if (!row || row.leaseToken !== announcement.leaseToken) return;
+    if (row.status === "pending" && row.attempts > 0) {
+      row.attempts -= 1;
+    }
+    row.nextAttemptAt = Date.now();
+    row.leaseToken = undefined;
+    row.leaseUntil = undefined;
+  }
 }
 
 interface WeekAnnouncementRow {
@@ -136,6 +148,15 @@ export class SupabaseWeekAnnouncementStore implements WeekAnnouncementStore {
     });
     if (error) throw new Error(`Failed to finish week announcement: ${error.message}`);
     if (data !== true) throw new Error("Week announcement claim was lost.");
+  }
+
+  async release(announcement: ClaimedWeekAnnouncement): Promise<void> {
+    const { error } = await this.client.rpc("release_week_announcement", {
+      p_dynasty_id: announcement.dynastyId,
+      p_period_key: announcement.periodKey,
+      p_token: announcement.leaseToken,
+    });
+    if (error) throw new Error(`Failed to release week announcement: ${error.message}`);
   }
 }
 

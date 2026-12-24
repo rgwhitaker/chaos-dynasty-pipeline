@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { AttachmentBuilder, type Client, type MessageCreateOptions } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { notifyCommissioners } from "@/bot/commissionerNotifications";
-import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
+import { getAnnounceChannelId, getLeagueConfig, isOrganicPacingEnabled, isSyncGateEnabled } from "@/bot/config";
+import { buildWeekAdvancedActionRow } from "@/bot/instantAdvanceButtons";
+import { isPeriodGateWaiting } from "@/bot/syncGate";
+import { siteUrl } from "@/lib/website/siteLinks";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import { getWeekAnnouncementStore, type ClaimedWeekAnnouncement } from "@/bot/store/weekAnnouncementStore";
 import {
@@ -111,7 +114,10 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
     : { parse: [] };
   const prevName = getWeekName(announcement.previousWeek);
   const currName = getWeekName(announcement.currentWeek);
-  const components = [buildWeekAdvanceButtons(announcement.periodKey)];
+  const components = [
+    buildWeekAdvanceButtons(announcement.periodKey),
+    buildWeekAdvancedActionRow(announcement.periodKey),
+  ];
 
   let cardBuffer: Buffer | undefined;
   try {
@@ -137,7 +143,8 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
           isSeasonRollover && parsedSeason
             ? `Season ${parsedSeason} begins (${currName})`
             : `${prevName} → ${currName}`;
-        return mention ? `${mention}  📢 **${heading}**` : `📢 **${heading}**`;
+        const siteLine = `\nFull rosters, Daily Drive, and recruiting boards: ${siteUrl("/")}`;
+        return (mention ? `${mention}  📢 **${heading}**` : `📢 **${heading}**`) + siteLine;
       })(),
       files: [attachment],
       components,
@@ -148,10 +155,11 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
 
   const deadlineText = formatDeadline(announcement.deadline);
   const deadlineLine = deadlineText ? `\n🗓️ Deadline: ${deadlineText}` : "";
+  const siteLine = `\nFull rosters, Daily Drive, and recruiting boards: ${siteUrl("/")}`;
   await channel.send({
-    content: mention
+    content: (mention
       ? `${mention}\n📢 Dynasty API detected a new week: **${prevName} → ${currName}**.${deadlineLine}`
-      : `📢 Dynasty API detected a new week: **${prevName} → ${currName}**.${deadlineLine}`,
+      : `📢 Dynasty API detected a new week: **${prevName} → ${currName}**.${deadlineLine}`) + siteLine,
     components,
     allowedMentions,
   });
@@ -175,6 +183,13 @@ export async function processWeekAnnouncements(client: Client): Promise<void> {
   for (let count = 0; count < 50; count++) {
     const announcement = await store.claim(dynastyId, randomUUID());
     if (!announcement) return;
+    if (isSyncGateEnabled() && announcement.status === "pending") {
+      const waiting = await isPeriodGateWaiting(dynastyId, announcement.periodKey).catch(() => false);
+      if (waiting) {
+        await store.release(announcement);
+        return;
+      }
+    }
     const currentSeasonYear = parsePeriodKey(announcement.periodKey)?.season ?? null;
     const previousSeasonYear =
       announcement.previousWeek === announcement.currentWeek
@@ -199,16 +214,18 @@ export async function processWeekAnnouncements(client: Client): Promise<void> {
       if (announcement.status === "pending") {
         await postAnnouncement(client, announcement, skipDecision.isSeasonRollover);
         success = true;
-        // Awaited so the episode is queued before the poll reaches the podcast worker at the end.
-        try {
-          await enqueueBlitzEpisode({
-            dynastyId,
-            periodKey: announcement.periodKey,
-            previousWeek: announcement.previousWeek,
-            currentWeek: announcement.currentWeek,
-          });
-        } catch (error) {
-          logError("Blitz Room enqueue failed", error);
+        if (!isOrganicPacingEnabled()) {
+          // Legacy mode: enqueue immediately when organic pacing is disabled.
+          try {
+            await enqueueBlitzEpisode({
+              dynastyId,
+              periodKey: announcement.periodKey,
+              previousWeek: announcement.previousWeek,
+              currentWeek: announcement.currentWeek,
+            });
+          } catch (error) {
+            logError("Blitz Room enqueue failed", error);
+          }
         }
       } else {
         success = await escalate(client, announcement);

@@ -1,23 +1,16 @@
-import { access } from "node:fs/promises";
-import { join } from "node:path";
 import {
   ActionRowBuilder,
-  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
   type Client,
   type MessageCreateOptions,
 } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
-import { getBlitzCoverUrl } from "@/lib/blitzRoom/rss";
 import { getAnnounceChannelId, getLeagueConfig } from "@/bot/config";
 import { logWarn } from "@/bot/logger";
-import {
-  buildEpisodeEmbedDescription,
-  formatRuntimeLabel,
-} from "@/lib/blitzRoom/showNotes";
+import { formatRuntimeLabel } from "@/lib/blitzRoom/showNotes";
 import type { BlitzEpisodePacket, BlitzScript } from "@/lib/blitzRoom/types";
+import { siteUrl } from "@/lib/website/siteLinks";
 
 export const BLITZ_EMBED_COLOR = 0xf59e0b;
 
@@ -27,8 +20,23 @@ export function getBlitzAppUrl(): string | null {
   return raw.replace(/\/+$/, "");
 }
 
-export function buildBlitzEpisodeButtons(episodeId: string, appUrl?: string | null): ActionRowBuilder<ButtonBuilder> {
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+export function resolveBlitzRoomPageUrl(appUrl?: string | null): string {
+  if (appUrl !== undefined) {
+    if (appUrl && appUrl.trim()) {
+      return appUrl.trim().replace(/\/+$/, "") + "/blitz-room";
+    }
+    return siteUrl("/blitz-room");
+  }
+  const envUrl = getBlitzAppUrl();
+  return envUrl ? envUrl + "/blitz-room" : siteUrl("/blitz-room");
+}
+
+export function buildBlitzEpisodeButtons(
+  episodeId: string,
+  appUrl?: string | null,
+): ActionRowBuilder<ButtonBuilder> {
+  const listenUrl = resolveBlitzRoomPageUrl(appUrl);
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId("blitz:transcript:" + episodeId)
       .setLabel("Read Transcript")
@@ -39,33 +47,12 @@ export function buildBlitzEpisodeButtons(episodeId: string, appUrl?: string | nu
       .setLabel("Past Episodes")
       .setEmoji("📻")
       .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setLabel("Listen on Website")
+      .setEmoji("🌐")
+      .setStyle(ButtonStyle.Link)
+      .setURL(listenUrl),
   );
-
-  const resolvedUrl = appUrl !== undefined ? appUrl : getBlitzAppUrl();
-  if (resolvedUrl) {
-    row.addComponents(
-      new ButtonBuilder()
-        .setLabel("Podcast Archive")
-        .setEmoji("🌐")
-        .setStyle(ButtonStyle.Link)
-        .setURL(resolvedUrl + "/blitz-room"),
-    );
-  } else {
-    logWarn("NEXT_PUBLIC_APP_URL is unset; omitting Podcast Archive link button on Blitz Room post.");
-  }
-
-  return row;
-}
-
-async function resolveOptionalLogoAttachment(publicDir?: string): Promise<AttachmentBuilder | null> {
-  const dir = publicDir ?? join(process.cwd(), "public");
-  const logoPath = join(dir, "chaos-blitz-room-logo.jpg");
-  try {
-    await access(logoPath);
-    return new AttachmentBuilder(logoPath, { name: "chaos-blitz-room-logo.jpg" });
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -82,6 +69,7 @@ export interface BuildEpisodePayloadOptions {
   episodeId: string;
   script: BlitzScript;
   packet: BlitzEpisodePacket;
+  /** Retained for caller compatibility; MP3 audio is hosted on Supabase Storage and never attached to Discord. */
   mp3Buffer?: Buffer | null;
   durationSec?: number | null;
   appUrl?: string | null;
@@ -91,67 +79,50 @@ export interface BuildEpisodePayloadOptions {
   activeMemberRoleId?: string | null;
 }
 
+/**
+ * Build a short, lightweight, natural #lobby teaser linking to /blitz-room.
+ * Never attaches the MP3 file to Discord; audio streams from Supabase Storage on the website and RSS feed.
+ */
 export async function buildBlitzEpisodeMessagePayload(
   options: BuildEpisodePayloadOptions,
 ): Promise<MessageCreateOptions> {
-  const appUrl = options.appUrl !== undefined ? options.appUrl : getBlitzAppUrl();
-  const logoAttachment = await resolveOptionalLogoAttachment(options.publicDir);
-
-  const runtimePart = options.durationSec
-    ? "  ·  ⏱️ " + formatRuntimeLabel(options.durationSec)
-    : options.isTextFallback
-      ? "  ·  Show Notes"
-      : "";
+  const listenUrl = resolveBlitzRoomPageUrl(options.appUrl);
 
   const activeMemberRoleId =
     options.activeMemberRoleId !== undefined
       ? options.activeMemberRoleId?.trim() || null
       : getBlitzActiveMemberRoleId();
   if (!activeMemberRoleId) {
-    logWarn("DISCORD_LEAGUE_ROLE_ID is not configured; posting Chaos Blitz Room episode silently without an Active Member mention.");
+    logWarn("DISCORD_LEAGUE_ROLE_ID is not configured; posting Chaos Blitz Room teaser silently without an Active Member mention.");
   }
-  const headline = "🎙️ **" + options.script.title + "**" + runtimePart;
-  const content = activeMemberRoleId ? "<@&" + activeMemberRoleId + "> " + headline : headline;
+
+  const runtimePart = options.durationSec
+    ? " (" + formatRuntimeLabel(options.durationSec) + ")"
+    : options.isTextFallback
+      ? " (Show Notes)"
+      : "";
+
+  const teaserLine =
+    "🎙️ Hey, we've got a new episode of The Chaos Blitz Room: **" +
+    options.script.title +
+    "**" +
+    runtimePart +
+    "\nListen now: " +
+    listenUrl;
+
+  const content = activeMemberRoleId
+    ? "<@&" + activeMemberRoleId + "> " + teaserLine
+    : teaserLine;
+
   const allowedMentions: NonNullable<MessageCreateOptions["allowedMentions"]> = activeMemberRoleId
     ? { parse: [], roles: [activeMemberRoleId] }
     : { parse: [] };
 
-  const footerText = appUrl
-    ? "Chaos Blitz Room  ·  Permanent archive: " + appUrl + "/blitz-room"
-    : "Chaos Blitz Room";
-
-  const embed = new EmbedBuilder()
-    .setTitle(options.script.title)
-    .setDescription(
-      buildEpisodeEmbedDescription(options.script, options.packet, {
-        isTextFallback: options.isTextFallback,
-      }),
-    )
-    .setColor(BLITZ_EMBED_COLOR)
-    .setFooter({ text: footerText });
-
-  if (logoAttachment) {
-    embed.setThumbnail("attachment://chaos-blitz-room-logo.jpg");
-  } else {
-    /* The logo file is not shipped with the deployment, so use the hosted cover artwork. */
-    embed.setThumbnail(getBlitzCoverUrl());
-  }
-
-  const files: AttachmentBuilder[] = [];
-  if (logoAttachment) files.push(logoAttachment);
-  if (options.mp3Buffer && options.mp3Buffer.length > 0) {
-    const slug =
-      options.packet.mode === "preseason_pilot"
-        ? "chaos-blitz-room-" + options.packet.seasonYear + "-pilot.mp3"
-        : "chaos-blitz-room-" + options.packet.seasonYear + "-w" + options.packet.weekIndex + ".mp3";
-    files.push(new AttachmentBuilder(options.mp3Buffer, { name: slug }));
-  }
-
   return {
     content,
-    embeds: [embed],
-    files,
-    components: [buildBlitzEpisodeButtons(options.episodeId, appUrl)],
+    embeds: [],
+    files: [],
+    components: [buildBlitzEpisodeButtons(options.episodeId, options.appUrl)],
     allowedMentions,
   };
 }

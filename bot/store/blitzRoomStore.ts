@@ -69,6 +69,7 @@ export interface BlitzRoomStore {
     nextAttemptAt?: string | null;
   }): Promise<boolean>;
   requeueHeldEpisode(id: string): Promise<void>;
+  cancelQueuedEpisodesForPriorPeriods(dynastyId: string, currentPeriodKey: string): Promise<number>;
   listDeliveredEpisodes(options?: {
     dynastyId?: string;
     seasonYear?: number;
@@ -364,6 +365,21 @@ export class InMemoryBlitzRoomStore implements BlitzRoomStore {
     ep.leaseUntil = null;
     ep.nextAttemptAt = new Date().toISOString();
     ep.updatedAt = new Date().toISOString();
+  }
+
+  async cancelQueuedEpisodesForPriorPeriods(dynastyId: string, currentPeriodKey: string): Promise<number> {
+    let canceled = 0;
+    for (const ep of this.episodes.values()) {
+      if (ep.dynastyId === dynastyId && ep.status === "queued" && ep.periodKey !== currentPeriodKey) {
+        ep.status = "skipped_offseason";
+        ep.errorMessage = "Canceled due to early week advance.";
+        ep.claimToken = null;
+        ep.leaseUntil = null;
+        ep.updatedAt = new Date().toISOString();
+        canceled += 1;
+      }
+    }
+    return canceled;
   }
 
   async listDeliveredEpisodes(options?: {
@@ -719,6 +735,24 @@ class SupabaseBlitzRoomStore implements BlitzRoomStore {
         updated_at: new Date().toISOString(),
       })
       .eq("id", id);
+  }
+
+  async cancelQueuedEpisodesForPriorPeriods(dynastyId: string, currentPeriodKey: string): Promise<number> {
+    const { data, error } = await this.client
+      .from("dynasty_blitz_episodes")
+      .update({
+        status: "skipped_offseason",
+        error_message: "Canceled due to early week advance.",
+        claim_token: null,
+        lease_until: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("dynasty_id", dynastyId)
+      .eq("status", "queued")
+      .neq("period_key", currentPeriodKey)
+      .select("id");
+    if (error) throw new Error("Failed to cancel prior-period Blitz episodes: " + error.message);
+    return (data ?? []).length;
   }
 
   async listDeliveredEpisodes(options?: {
