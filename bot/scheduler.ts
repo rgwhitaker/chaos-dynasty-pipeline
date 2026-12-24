@@ -12,6 +12,7 @@ import { processDynastyEarlyAdvance } from "@/bot/dynastyEarlyAdvance";
 import { processScheduledNewsletter } from "@/bot/newsletter";
 import { processRecruitingNews } from "@/bot/recruiting";
 import { processRosterAnalysis } from "@/bot/rosterAnalysis";
+import { maybeCatchUpCfbAnalytics } from "@/bot/analyticsRecompute";
 import { syncEloRankings } from "@/bot/elo";
 import { processLeagueRecordBook } from "@/bot/records";
 import { processBlitzEpisodes } from "@/bot/blitzRoom";
@@ -194,6 +195,10 @@ async function pollDynastyApi(client: Client): Promise<void> {
     // Hold persistent status card and Phase 3/4 Discord posts while the Weekly Sync Completion Gate is waiting.
     return;
   }
+
+  await runStep("Failed to catch up CFB analytics snapshot", () =>
+    maybeCatchUpCfbAnalytics(dynastyId, periodKey),
+  );
 
   await runStep("Failed to refresh the persistent week advances status card", () =>
     updateStatusDashboard(client, snapshot),

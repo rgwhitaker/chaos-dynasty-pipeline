@@ -10,6 +10,7 @@ import {
   isSyncGateEnabled,
 } from "@/bot/config";
 import { getDynastyApiClient, getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import { recomputeCfbAnalyticsForGate } from "@/bot/analyticsRecompute";
 import { syncEloRankings } from "@/bot/elo";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import { processLeagueRecordBook } from "@/bot/records";
@@ -55,6 +56,9 @@ export interface SyncGateDeps {
   postLobbyAnnouncements?: (client: Client) => Promise<void>;
   refreshStatusDashboard?: (client: Client) => Promise<void>;
   runSilentComputations?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
+  syncEloOnRelease?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
+  processRecordBookOnRelease?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
+  recomputeAnalytics?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
   notifyCommissioner?: (
     client: Client,
     leagueId: number,
@@ -142,17 +146,42 @@ export async function isPeriodGateWaiting(
   return gate?.state === "waiting";
 }
 
-async function runDefaultSilentComputations(client: Client, gate: WeekSyncGateRow): Promise<void> {
+async function runDefaultSilentComputations(
+  client: Client,
+  gate: WeekSyncGateRow,
+  deps: SyncGateDeps = {},
+): Promise<void> {
   try {
-    const snapshot = await getDynastyStatusSnapshot({ cacheMaxAgeMs: 30_000 });
-    await syncEloRankings(client, snapshot).catch((err) =>
-      logError("Silent Elo recompute on gate release failed", err),
+    const needsSnapshot = !deps.syncEloOnRelease || !deps.processRecordBookOnRelease;
+    const snapshot = needsSnapshot
+      ? await getDynastyStatusSnapshot({ cacheMaxAgeMs: 30_000 })
+      : null;
+    if (deps.syncEloOnRelease) {
+      await deps.syncEloOnRelease(client, gate).catch((err) =>
+        logError("Silent Elo recompute on gate release failed", err),
+      );
+    } else if (snapshot) {
+      await syncEloRankings(client, snapshot).catch((err) =>
+        logError("Silent Elo recompute on gate release failed", err),
+      );
+    }
+    if (deps.processRecordBookOnRelease) {
+      await deps.processRecordBookOnRelease(client, gate).catch((err) =>
+        logError("Silent Record Book evaluation on gate release failed", err),
+      );
+    } else if (snapshot) {
+      await processLeagueRecordBook(client, snapshot).catch((err) =>
+        logError("Silent Record Book evaluation on gate release failed", err),
+      );
+    }
+    const recomputeAnalytics = deps.recomputeAnalytics ?? recomputeCfbAnalyticsForGate;
+    await recomputeAnalytics(client, gate).catch((err) =>
+      logError("CFB analytics recompute on gate release failed", err),
     );
-    await processLeagueRecordBook(client, snapshot).catch((err) =>
-      logError("Silent Record Book evaluation on gate release failed", err),
-    );
-    const service = getSeasonContextService();
-    await service.getActiveSeasonContext(gate.dynastyId).catch(() => undefined);
+    if (!deps.syncEloOnRelease && !deps.processRecordBookOnRelease && !deps.recomputeAnalytics) {
+      const service = getSeasonContextService();
+      await service.getActiveSeasonContext(gate.dynastyId).catch(() => undefined);
+    }
   } catch (error) {
     logError("Failed to run silent computations on gate release", error);
   }
@@ -235,7 +264,7 @@ export async function executeGateRelease(
 
   const postLobby = deps.postLobbyAnnouncements ?? ((c) => processWeekAnnouncements(c));
   const refreshStatus = deps.refreshStatusDashboard ?? ((c) => updateStatusDashboard(c));
-  const runSilent = deps.runSilentComputations ?? runDefaultSilentComputations;
+  const runSilent = deps.runSilentComputations ?? ((c, g) => runDefaultSilentComputations(c, g, deps));
 
   if (!current.lobbyCardPostedAt) {
     await postLobby(client);
