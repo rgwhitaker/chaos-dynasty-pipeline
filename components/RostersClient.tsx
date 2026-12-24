@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { RosterPlayerItem } from "@/lib/website/dashboardData";
 import { TeamMedallion } from "./TeamMedallion";
+import { isViewerTeam, useViewerCoach, YouBadge } from "./ViewerCoachProvider";
 
 export interface RostersClientProps {
   players: RosterPlayerItem[];
@@ -10,6 +11,7 @@ export interface RostersClientProps {
 }
 
 export function RostersClient({ players, synced }: RostersClientProps) {
+  const viewer = useViewerCoach();
   const [teamFilter, setTeamFilter] = useState<string>("All Teams");
   const [posFilter, setPosFilter] = useState<string>("All Positions");
 
@@ -98,11 +100,18 @@ export function RostersClient({ players, synced }: RostersClientProps) {
             </tr>
           </thead>
           <tbody>
-            {visible.map((p, idx) => (
+            {visible.map((p, idx) => {
+              const isYou = isViewerTeam(viewer, { teamName: p.teamName });
+              return (
               <tr
                 key={p.playerKey}
+                style={isYou ? { borderLeft: "4px solid var(--accent-stroke)" } : undefined}
                 className={`border-b border-[var(--border-main)] last:border-b-0 ${
-                  idx % 2 === 1 ? "bg-[var(--bg-row-alt)]" : ""
+                  isYou
+                    ? "bg-[var(--accent-tint)]/35"
+                    : idx % 2 === 1
+                      ? "bg-[var(--bg-row-alt)]"
+                      : ""
                 }`}
               >
                 <td className="px-4 py-2.5">
@@ -117,6 +126,7 @@ export function RostersClient({ players, synced }: RostersClientProps) {
                     <span className="text-xs font-semibold text-[var(--text-secondary)]">
                       {p.teamName} ({p.coachName})
                     </span>
+                    {isYou ? <YouBadge /> : null}
                   </div>
                 </td>
                 <td className="px-3 py-2.5 text-center font-mono-tabular text-xs font-bold text-[var(--accent-secondary)]">
@@ -134,7 +144,8 @@ export function RostersClient({ players, synced }: RostersClientProps) {
                   {p.devTrait}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

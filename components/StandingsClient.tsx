@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { CoachPowerRow } from "@/lib/website/dashboardHelpers";
 import { TeamMedallion } from "./TeamMedallion";
+import { isViewerTeam, useViewerCoach, YouBadge } from "./ViewerCoachProvider";
 
 export interface StandingsClientProps {
   coaches: CoachPowerRow[];
@@ -11,6 +12,7 @@ export interface StandingsClientProps {
 }
 
 export function StandingsClient({ coaches, conferences }: StandingsClientProps) {
+  const viewer = useViewerCoach();
   const [selectedConf, setSelectedConf] = useState<string>("League");
   const filters = ["League", ...conferences];
   const visible =
@@ -76,12 +78,26 @@ export function StandingsClient({ coaches, conferences }: StandingsClientProps) 
                   </td>
                 </tr>
               ) : (
-                visible.map((coach, idx) => (
+                visible.map((coach, idx) => {
+                  const isYou = isViewerTeam(viewer, {
+                    teamKey: coach.teamKey,
+                    teamSlug: coach.teamSlug,
+                    teamName: coach.teamName,
+                  });
+                  return (
                   <tr
                     key={coach.memberUserId}
-                    style={{ borderLeft: `3px solid ${coach.accentColor}` }}
+                    style={{
+                      borderLeft: isYou
+                        ? "4px solid var(--accent-stroke)"
+                        : `3px solid ${coach.accentColor}`,
+                    }}
                     className={`border-b border-[var(--border-main)] last:border-b-0 ${
-                      idx % 2 === 1 ? "bg-[var(--bg-row-alt)]" : ""
+                      isYou
+                        ? "bg-[var(--accent-tint)]/40"
+                        : idx % 2 === 1
+                          ? "bg-[var(--bg-row-alt)]"
+                          : ""
                     }`}
                   >
                     <td className="px-4 py-3 font-mono-tabular text-sm font-bold text-[var(--text-secondary)]">
@@ -94,8 +110,9 @@ export function StandingsClient({ coaches, conferences }: StandingsClientProps) 
                       >
                         <TeamMedallion slug={coach.logoSlug} teamName={coach.teamName} size={36} />
                         <div>
-                          <div className="text-[15px] font-bold leading-tight text-[var(--text-primary)] group-hover:text-[var(--accent-primary)]">
-                            {coach.coachName}
+                          <div className="flex items-center gap-2 text-[15px] font-bold leading-tight text-[var(--text-primary)] group-hover:text-[var(--accent-primary)]">
+                            <span>{coach.coachName}</span>
+                            {isYou ? <YouBadge /> : null}
                           </div>
                           <div className="mt-0.5 text-xs text-[var(--text-muted)]">
                             {coach.teamName}
@@ -138,7 +155,8 @@ export function StandingsClient({ coaches, conferences }: StandingsClientProps) 
                       {coach.eloDelta > 0 ? `+${coach.eloDelta}` : coach.eloDelta}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

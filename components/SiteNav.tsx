@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { NavAuthControl } from "./NavAuthControl";
 import { ThemeToggle } from "./ThemeToggle";
 
 const NAV_LINKS = [
@@ -121,6 +122,7 @@ export function SiteNav({ weekLabel = "Preseason", syncKind = "Light" }: SiteNav
           <span className="hidden rounded-full border border-[var(--border-main)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--text-secondary)] sm:inline-flex">
             Sync: {syncKind}
           </span>
+          <NavAuthControl />
           <ThemeToggle />
         </div>
       </div>
