@@ -143,7 +143,7 @@ test("executeGateRelease posts lobby card once, status card once, and plans drop
   assert.equal(statusUpdates, 1);
   assert.ok(silentRuns >= 1);
   const drops = await dropStore.listDropsForPeriod("default", "1:2026:2");
-  assert.equal(drops.length, 3); // 1 blitz_episode + 2 blitz_xpost
+  assert.equal(drops.length, 4); // 1 blitz_episode + 2 blitz_xpost + 1 rumor_mill
 });
 
 test("degraded 20-minute fallback posts only advance and status cards, DMs Commissioner once, and plans zero drops until recovery", async () => {

@@ -178,7 +178,7 @@ test("shared weekly cap limits Record Book + Blitz X-posts to 2 per week and pre
     pendingRecordBookCount: 2,
   });
   const highlights = regularPlan.filter((d) => d.kind !== "blitz_episode");
-  assert.equal(highlights.length, 1); // 2 cap minus 1 already posted = 1 remaining
+  assert.equal(highlights.length, 2); // 1 remaining non-rumor + 1 reserved rumor_mill slot
 
   const preseasonPlan = buildPlannedDrops({
     dynastyId: "default",
@@ -228,7 +228,7 @@ test("blitz_episode planned at gate release is due immediately at 2 AM ET while 
   assert.equal(blitz.status, "scheduled");
   assert.equal(Date.parse(blitz.scheduledFor), twoAmEt.getTime());
   const xposts = plan.filter((d) => d.kind !== "blitz_episode");
-  assert.equal(xposts.length, 2);
+  assert.equal(xposts.length, 3); // 1 record_book_alert + 1 blitz_xpost + 1 rumor_mill
   for (const x of xposts) {
     assert.equal(x.status, "scheduled");
     const ms = Date.parse(x.scheduledFor);
