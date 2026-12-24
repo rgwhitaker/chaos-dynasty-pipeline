@@ -1,5 +1,12 @@
 import type { NextConfig } from "next";
 
+const STEALTH_HEADERS = [
+  { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+  { key: "Cache-Control", value: "no-store, private" },
+  { key: "Referrer-Policy", value: "no-referrer" },
+  { key: "X-Frame-Options", value: "DENY" },
+];
+
 const nextConfig: NextConfig = {
   serverExternalPackages: [
     "discord.js",
@@ -13,21 +20,13 @@ const nextConfig: NextConfig = {
     "fontkit",
   ],
   async headers() {
-    const adminStealthHeaders = [
-      { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
-      { key: "Cache-Control", value: "no-store, private" },
-      { key: "Referrer-Policy", value: "no-referrer" },
-      { key: "X-Frame-Options", value: "DENY" },
-    ];
     return [
-      {
-        source: "/admin/:path*",
-        headers: adminStealthHeaders,
-      },
-      {
-        source: "/api/admin/:path*",
-        headers: adminStealthHeaders,
-      },
+      { source: "/admin/:path*", headers: STEALTH_HEADERS },
+      { source: "/api/admin/:path*", headers: STEALTH_HEADERS },
+      { source: "/commissioner", headers: STEALTH_HEADERS },
+      { source: "/commissioner/:path*", headers: STEALTH_HEADERS },
+      { source: "/api/commissioner/:path*", headers: STEALTH_HEADERS },
+      { source: "/api/auth/:path*", headers: STEALTH_HEADERS },
     ];
   },
 };
