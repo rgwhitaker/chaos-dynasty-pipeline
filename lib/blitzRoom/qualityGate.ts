@@ -3,9 +3,14 @@ import {
   CHARACTER_BIBLE,
 } from "./characterBible";
 import { AI_DISCLOSURE_TEXT, hasValidDisclosureTurn } from "./disclosure";
+import {
+  findBannedDownplayingMatch,
+  hasMismatchLanguage,
+  isMismatchOrCooked,
+  type SpeedGapVerdict,
+} from "./metaRules";
 import { ESTIMATE_SEGMENT_GAP_MS, ESTIMATE_STANDARD_GAP_MS, MODE_BUDGETS } from "./scriptPrompt";
 import { countWords, validateBlitzScript } from "./scriptValidate";
-
 import {
   MAX_SPEECH_TAGS_PER_EPISODE,
   countAllowedSpeechTags,
@@ -16,6 +21,7 @@ import {
   hasDisallowedDash,
   normalizeApostrophes,
 } from "@/lib/commentary/validateCopy";
+import type { MatchupUnitComparison } from "./scouting";
 import type {
   BlitzEpisodePacket,
   BlitzScript,
@@ -32,6 +38,60 @@ const ROBOTIC_LABEL_PHRASES = new Set([
   "interesting spot",
   "receipts coming later",
   "clean 96 across the board",
+]);
+
+const GENERIC_OVR_PAIR_RE = /\b\d{2}\s*(?:ovr|overall)\b[^.!?]{0,60}\b\d{2}\s*(?:ovr|overall)\b|\b(?:ovr|overall)\s*\d{2}\b[^.!?]{0,60}\b(?:ovr|overall)\s*\d{2}\b|\b(?:offense|defense)\s*\d{2}\b[^.!?]{0,40}\b(?:versus|vs\.?|against)\b[^.!?]{0,40}\b(?:offense|defense)\s*\d{2}\b/i;
+const DEV_STAT_CITE_RE = /\b(?:\d{2}\s*(?:speed|ovr|overall|throw power|acceleration|man coverage|zone coverage|finesse|power)|speed\s+(?:at|of|is)?\s*\d{2}|(?:average|avg)\s+\d{2}(?:\.\d)?\s*(?:speed|overall|ovr)?)\b/i;
+const FLAT_545_RE = /\b(?:54\.5|fifty\s+four\s+and\s+a\s+half)\b/i;
+const TOTAL_MENTION_RE = /\b(?:over\s+\d{2}(?:\.5)?|under\s+\d{2}(?:\.5)?|total\s+(?:at|of|is)\s+\d{2}(?:\.5)?|o\/u\s+\d{2}(?:\.5)?)\b/i;
+const TTS_LEAK_RE = /\bJay\s+Pat\b/i;
+const OVR_OVERRIDES_SPEED_RE = /\b(?:higher\s+overall|9\d\s+overall|overall\s+rating|on\s+rating|rating\s+edge)\b[^.!?]{0,80}\b(?:wins?|beats?|takes?|carries?|cancels?|erases?|overcomes?|matters\s+more)\b|\b(?:wins?|beats?)\b[^.!?]{0,40}\b(?:on\s+rating|on\s+overall)\b/i;
+const POSITIONAL_UNIT_RE = /\b(?:receivers?|wrs?|corners?|cbs?|secondary|safeties|o\s*line|offensive\s+line|pass\s+rush|rushers?|front\s+seven|linebackers?|lbs?|quarterbacks?|qbs?|running\s+backs?|rbs?|tight\s+ends?|tes?)\b/i;
+const PLAYER_NAME_CANDIDATE_RE = /\b([A-Z][a-z]+\s+[A-Z][a-z]+(?:\s+(?:Jr\.|II|III|IV))?)\b/g;
+
+const NON_PLAYER_PROPER_PHRASES = new Set([
+  "Big Moe",
+  "Vinny Castellano",
+  "Chaos Blitz",
+  "Blitz Room",
+  "Chaos Dynasty",
+  "National Title",
+  "Conference Title",
+  "Conference Championship",
+  "Selection Sunday",
+  "Lock Of",
+  "Big Ten",
+  "Ohio State",
+  "North Dakota",
+  "Dakota State",
+  "Georgia Southern",
+  "Notre Dame",
+  "Penn State",
+  "Florida State",
+  "Michigan State",
+  "South Carolina",
+  "North Carolina",
+  "West Virginia",
+  "Texas Tech",
+  "Oklahoma State",
+  "Kansas State",
+  "Iowa State",
+  "Oregon State",
+  "Washington State",
+  "Boise State",
+  "Fresno State",
+  "San Diego",
+  "Bill Murray",
+  "Guy Fieri",
+  "Charles Barkley",
+  "Matthew McConaughey",
+  "Snoop Dogg",
+  "Jay Pat",
+  "Preseason Pilot",
+  "Daily Drive",
+  "Heisman Trophy",
+  "Week Zero",
+  "Army Navy",
 ]);
 
 export interface DeterministicGateResult {
@@ -51,8 +111,6 @@ export function estimateEpisodeDurationSec(script: BlitzScript, hasIntro = false
     if (prev) {
       if (turn.segment && prev.segment && turn.segment !== prev.segment) {
         pauseMs += ESTIMATE_SEGMENT_GAP_MS;
-      } else if (turn.speaker !== prev.speaker) {
-        pauseMs += ESTIMATE_STANDARD_GAP_MS;
       } else {
         pauseMs += ESTIMATE_STANDARD_GAP_MS;
       }
@@ -63,8 +121,233 @@ export function estimateEpisodeDurationSec(script: BlitzScript, hasIntro = false
   return Math.round(speechSec + pauseMs / 1000 + introSec);
 }
 
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+}
+
+function nameMatchesText(text: string, fullName: string): boolean {
+  const lower = text.toLowerCase();
+  const target = fullName.trim().toLowerCase();
+  if (!target) return false;
+  if (lower.includes(target)) return true;
+  const parts = target.split(/\s+/).filter((p) => p.length >= 4 && !/^(jr\.?|ii|iii|iv)$/i.test(p));
+  const last = parts[parts.length - 1];
+  if (last) {
+    return new RegExp("\\b" + escapeRegExp(last) + "\\b", "i").test(text);
+  }
+  return false;
+}
+
+function collectPacketPlayerNames(packet: BlitzEpisodePacket): Set<string> {
+  const out = new Set<string>();
+  if (packet.scouting) {
+    for (const t of packet.scouting.teams) {
+      for (const u of Object.values(t.units)) {
+        if (!u) continue;
+        for (const p of u.players) out.add(p.name);
+      }
+      for (const p of t.unavailable) out.add(p.name);
+    }
+  }
+  for (const s of packet.players?.spotlights ?? []) {
+    if (s.qb) out.add(s.qb.name);
+    if (s.playmaker) out.add(s.playmaker.name);
+    if (s.defender) out.add(s.defender.name);
+    if (s.speedOutlier) out.add(s.speedOutlier.name);
+  }
+  for (const u of packet.players?.usageLeaders ?? []) out.add(u.name);
+  for (const a of packet.players?.lowUsageAnomalies ?? []) out.add(a.name);
+  return out;
+}
+
+function collectAllSpeedVerdicts(packet: BlitzEpisodePacket): Array<{
+  comparison: MatchupUnitComparison;
+  verdict: SpeedGapVerdict;
+}> {
+  const out: Array<{ comparison: MatchupUnitComparison; verdict: SpeedGapVerdict }> = [];
+  if (!packet.scouting) return out;
+  for (const m of packet.scouting.matchups) {
+    for (const c of m.comparisons) {
+      for (const v of c.speedVerdicts) {
+        out.push({ comparison: c, verdict: v });
+      }
+    }
+  }
+  return out;
+}
+
+function turnMentionsVerdict(text: string, verdict: SpeedGapVerdict): boolean {
+  if (nameMatchesText(text, verdict.attackerName)) return true;
+  return verdict.defenderNames.some((d) => nameMatchesText(text, d));
+}
+
+function checkSpeedMetaRules(
+  script: BlitzScript,
+  packet: BlitzEpisodePacket,
+  failures: QualityGateFailure[],
+): void {
+  const allVerdicts = collectAllSpeedVerdicts(packet);
+  if (allVerdicts.length === 0) return;
+
+  const mismatchVerdicts = allVerdicts.filter((x) => isMismatchOrCooked(x.verdict.tier));
+
+  /* 1. speed_mismatch_downplayed & ovr_overrides_speed */
+  for (let i = 0; i < script.turns.length; i += 1) {
+    const turn = script.turns[i];
+    if (turn.segment === "disclosure" || turn.text.trim() === AI_DISCLOSURE_TEXT) continue;
+
+    for (const { verdict } of mismatchVerdicts) {
+      if (!turnMentionsVerdict(turn.text, verdict)) continue;
+
+      const downplayHere = findBannedDownplayingMatch(turn.text);
+      if (downplayHere) {
+        failures.push({
+          code: "speed_mismatch_downplayed",
+          stage: "stage_a",
+          turnIndex: i,
+          speaker: turn.speaker,
+          detail:
+            "Turn downplays " +
+            verdict.tier +
+            " speed gap (" +
+            verdict.attackerName +
+            " " +
+            verdict.attackerSpeed +
+            " vs " +
+            verdict.defenderNames.join("/") +
+            " " +
+            verdict.defenderSpeeds.join("/") +
+            ", gap " +
+            verdict.gap +
+            ") with banned phrase: " +
+            downplayHere,
+        });
+      }
+
+      /* Also check the immediate next reaction turn */
+      const nextTurn = script.turns[i + 1];
+      if (
+        nextTurn &&
+        nextTurn.segment !== "disclosure" &&
+        nextTurn.text.trim() !== AI_DISCLOSURE_TEXT &&
+        (!turn.agendaSegmentId || !nextTurn.agendaSegmentId || turn.agendaSegmentId === nextTurn.agendaSegmentId)
+      ) {
+        const downplayNext = findBannedDownplayingMatch(nextTurn.text);
+        if (downplayNext) {
+          failures.push({
+            code: "speed_mismatch_downplayed",
+            stage: "stage_a",
+            turnIndex: i + 1,
+            speaker: nextTurn.speaker,
+            detail:
+              "Reaction turn downplays " +
+              verdict.tier +
+              " speed gap (" +
+              verdict.attackerName +
+              " vs " +
+              verdict.defenderNames.join("/") +
+              ") with banned phrase: " +
+              downplayNext,
+          });
+        }
+      }
+
+      /* ovr_overrides_speed */
+      if (OVR_OVERRIDES_SPEED_RE.test(turn.text)) {
+        failures.push({
+          code: "ovr_overrides_speed",
+          stage: "stage_a",
+          turnIndex: i,
+          speaker: turn.speaker,
+          detail:
+            "Turn argues overall/rating wins or overrides a " +
+            verdict.tier +
+            " speed gap (" +
+            verdict.attackerName +
+            " vs " +
+            verdict.defenderNames.join("/") +
+            ").",
+        });
+      }
+    }
+
+    /* 2. fluff_rating_lead: Dev lookup on a skill/coverage matchup leads with overall or awareness when speed exists */
+    if (turn.speaker === "dev") {
+      const mentionsSkillComparison = allVerdicts.some((x) => turnMentionsVerdict(turn.text, x.verdict));
+      if (mentionsSkillComparison) {
+        const ovrOrAwrIdx = turn.text.search(/\b(?:overall|ovr|awareness)\b/i);
+        const speedIdx = turn.text.search(/\bspeed\b/i);
+        if (ovrOrAwrIdx !== -1 && (speedIdx === -1 || ovrOrAwrIdx < speedIdx)) {
+          failures.push({
+            code: "fluff_rating_lead",
+            stage: "stage_a",
+            turnIndex: i,
+            speaker: turn.speaker,
+            detail: "Dev skill/coverage lookup leads with overall or awareness instead of speed.",
+          });
+        }
+      }
+    }
+  }
+
+  /* 3. speed_gap_unflagged: scout segment covers a mismatch/cooked comparison without mismatch language */
+  if (packet.agenda) {
+    for (const seg of packet.agenda.segments) {
+      if (seg.topic !== "pvp_matchup_scout" && seg.topic !== "lookahead_scout") continue;
+      const segTurns = script.turns.filter((t) => t.agendaSegmentId === seg.id);
+      if (segTurns.length === 0) continue;
+      const segVerdicts = mismatchVerdicts.filter(
+        (x) =>
+          seg.requiredComparisonIds.includes(x.comparison.id) ||
+          seg.requiredMatchupIds.includes(x.comparison.gameId),
+      );
+      if (segVerdicts.length === 0) continue;
+      const combined = segTurns.map((t) => t.text).join(" ");
+      const mentionedAny = segVerdicts.some((x) => turnMentionsVerdict(combined, x.verdict));
+      if (mentionedAny && !hasMismatchLanguage(combined)) {
+        failures.push({
+          code: "speed_gap_unflagged",
+          stage: "stage_a",
+          detail:
+            "Scout segment " +
+            seg.id +
+            " covers a " +
+            segVerdicts[0].verdict.tier +
+            " speed gap (" +
+            segVerdicts[0].verdict.attackerName +
+            ") without required mismatch language.",
+        });
+      }
+    }
+  } else {
+    /* When no agenda is attached, still check if a mismatch verdict is discussed without any mismatch language across the script */
+    for (const { verdict } of mismatchVerdicts) {
+      const mentioningTurns = script.turns.filter(
+        (t) => t.segment !== "disclosure" && turnMentionsVerdict(t.text, verdict),
+      );
+      if (mentioningTurns.length > 0) {
+        const combined = mentioningTurns.map((t) => t.text).join(" ");
+        if (!hasMismatchLanguage(combined)) {
+          failures.push({
+            code: "speed_gap_unflagged",
+            stage: "stage_a",
+            detail:
+              "Script discusses " +
+              verdict.tier +
+              " speed gap (" +
+              verdict.attackerName +
+              " vs " +
+              verdict.defenderNames.join("/") +
+              ") without required mismatch language.",
+          });
+        }
+      }
+    }
+  }
+}
+
 /**
- * Stage A deterministic pre-publish quality gate (Section 19.1).
+ * Stage A deterministic pre-publish quality gate (DBM-38 Section 7).
  */
 export function runDeterministicQualityGate(
   rawScript: BlitzScript,
@@ -88,8 +371,84 @@ export function runDeterministicQualityGate(
     });
   }
 
+  /* Disallowed dash extended to agenda text, bettingBoard text, and show notes */
+  if (packet.agenda) {
+    for (const seg of packet.agenda.segments) {
+      if (hasDisallowedDash(seg.brief)) {
+        failures.push({
+          code: "disallowed_dash",
+          stage: "stage_a",
+          detail: "Agenda segment " + seg.id + " brief contains disallowed dash.",
+        });
+      }
+    }
+  }
+  if (packet.bettingBoard) {
+    const boardTexts = [
+      packet.bettingBoard.fade.subject,
+      packet.bettingBoard.fade.reason,
+      packet.bettingBoard.lockOfTheWeek?.pick ?? "",
+      packet.bettingBoard.lockOfTheWeek?.reason ?? "",
+      ...packet.bettingBoard.pvpHeadlineBoard.map((l) => l.vinnyNote),
+    ];
+    for (const bt of boardTexts) {
+      if (bt && hasDisallowedDash(bt)) {
+        failures.push({
+          code: "disallowed_dash",
+          stage: "stage_a",
+          detail: "Betting board text contains disallowed dash.",
+        });
+      }
+    }
+  }
+
+  /* TTS pronunciation leak guard: "Jay Pat" must never appear in written display text */
+  for (const [label, text] of [
+    ["title", script.title],
+    ["summary", script.summary],
+    ...script.showNotes.map((n, i) => ["show note " + (i + 1), n]),
+  ] as Array<[string, string]>) {
+    if (TTS_LEAK_RE.test(text)) {
+      failures.push({
+        code: "tts_pronunciation_leak",
+        stage: "stage_a",
+        detail: "Display text (" + label + ") contains TTS pronunciation form 'Jay Pat' instead of 'JPATT'.",
+      });
+    }
+  }
+
+  const playerNames = collectPacketPlayerNames(packet);
+  const allowedNameLower = new Set(packet.allowedNames.map((n) => n.toLowerCase()));
+  const unavailableRosterTeams = (packet.scouting?.teams ?? []).filter((t) => !t.rosterAvailable);
+
+  const hasLegit545Total = Boolean(
+    packet.bettingBoard?.pvpHeadlineBoard.some(
+      (l) => l.overUnder === 54.5 && l.totalBasis !== "none",
+    ) ||
+      packet.vinny.upcomingPvp.some((l) => l.overUnder === 54.5 && l.totalBasis !== "none"),
+  );
+  const nullTotalLines = (packet.bettingBoard?.pvpHeadlineBoard ?? []).filter(
+    (l) => l.overUnder === null,
+  );
+
+  for (const [i, note] of script.showNotes.entries()) {
+    if (!hasLegit545Total && FLAT_545_RE.test(note)) {
+      failures.push({
+        code: "flat_default_total",
+        stage: "stage_a",
+        detail: "Show note " + (i + 1) + " references flat default 54.5 total.",
+      });
+    }
+  }
+
   const budget = MODE_BUDGETS[packet.mode];
   const roleTurns = { moe: 0, ice: 0, vinnyInSegment: 0, dev: 0 };
+  const teamNames = Array.from(
+    new Set([
+      ...packet.coaches.map((c) => c.team),
+      ...(packet.scouting?.teams.map((t) => t.team) ?? []),
+    ]),
+  );
 
   script.turns.forEach((turn, idx) => {
     const isDisclosure = turn.segment === "disclosure" || turn.text.trim() === AI_DISCLOSURE_TEXT;
@@ -100,6 +459,16 @@ export function runDeterministicQualityGate(
     if (turn.speaker === "dev") roleTurns.dev += 1;
     if (turn.speaker === "vinny" && turn.segment === "vinny") roleTurns.vinnyInSegment += 1;
 
+    if (TTS_LEAK_RE.test(turn.text)) {
+      failures.push({
+        code: "tts_pronunciation_leak",
+        stage: "stage_a",
+        turnIndex: idx,
+        speaker: turn.speaker,
+        detail: "Turn text contains TTS pronunciation form 'Jay Pat' instead of 'JPATT'.",
+      });
+    }
+
     if (hasDisallowedDash(turn.text)) {
       failures.push({
         code: "disallowed_dash",
@@ -108,6 +477,141 @@ export function runDeterministicQualityGate(
         speaker: turn.speaker,
         detail: "Turn contains disallowed dash.",
       });
+    }
+
+    /* flat_default_total */
+    if (!hasLegit545Total && FLAT_545_RE.test(turn.text)) {
+      failures.push({
+        code: "flat_default_total",
+        stage: "stage_a",
+        turnIndex: idx,
+        speaker: turn.speaker,
+        detail: "Turn cites flat default 54.5 total when no real 54.5 line exists on the board.",
+      });
+    }
+    if (TOTAL_MENTION_RE.test(turn.text)) {
+      for (const nullLine of nullTotalLines) {
+        if (
+          turn.text.toLowerCase().includes(nullLine.homeTeamName.toLowerCase()) &&
+          turn.text.toLowerCase().includes(nullLine.awayTeamName.toLowerCase())
+        ) {
+          failures.push({
+            code: "flat_default_total",
+            stage: "stage_a",
+            turnIndex: idx,
+            speaker: turn.speaker,
+            detail:
+              "Turn speaks an Over/Under total for " +
+              nullLine.awayTeamName +
+              " at " +
+              nullLine.homeTeamName +
+              " whose board overUnder is null.",
+          });
+        }
+      }
+    }
+
+    /* generic_ovr_comparison */
+    if (GENERIC_OVR_PAIR_RE.test(turn.text)) {
+      const hasNamedPlayer = Array.from(playerNames).some((name) => nameMatchesText(turn.text, name));
+      const hasPositionalUnit = POSITIONAL_UNIT_RE.test(turn.text);
+      if (!hasNamedPlayer && !hasPositionalUnit) {
+        failures.push({
+          code: "generic_ovr_comparison",
+          stage: "stage_a",
+          turnIndex: idx,
+          speaker: turn.speaker,
+          detail: "Turn compares generic team OVR/overall ratings without named players or positional units.",
+        });
+      }
+    }
+
+    /* orphan_dev_stat */
+    if (turn.speaker === "dev" && DEV_STAT_CITE_RE.test(turn.text) && packet.scouting && playerNames.size > 0) {
+      const teamsReferenced = new Set<string>();
+      for (const t of packet.scouting.teams) {
+        if (turn.text.toLowerCase().includes(t.team.toLowerCase())) {
+          teamsReferenced.add(t.team);
+        }
+        for (const u of Object.values(t.units)) {
+          if (!u) continue;
+          if (u.players.some((p) => nameMatchesText(turn.text, p.name))) {
+            teamsReferenced.add(t.team);
+          }
+        }
+      }
+      const mentionsAnyPlayer = Array.from(playerNames).some((name) => nameMatchesText(turn.text, name));
+      if (!mentionsAnyPlayer || teamsReferenced.size < 2) {
+        failures.push({
+          code: "orphan_dev_stat",
+          stage: "stage_a",
+          turnIndex: idx,
+          speaker: turn.speaker,
+          detail: "Dev stat lookup must name players or units from both sides of the matchup.",
+        });
+      }
+    }
+
+    /* invented_player: player attributed to a team with rosterAvailable: false */
+    if (unavailableRosterTeams.length > 0 && packet.allowedNames.length > 0) {
+      for (const cpuTeam of unavailableRosterTeams) {
+        const teamRe = new RegExp(
+          escapeRegExp(cpuTeam.team) +
+            "(?:'s)?\\s+(?:QB|WR|RB|HB|TE|CB|LB|safety|receiver|quarterback|corner|back|lineman|star)\\s+([A-Z][a-z]+\\s+[A-Z][a-z]+)",
+          "g",
+        );
+        for (const match of turn.text.matchAll(teamRe)) {
+          const candidate = match[1].trim();
+          if (
+            !NON_PLAYER_PROPER_PHRASES.has(candidate) &&
+            !allowedNameLower.has(candidate.toLowerCase())
+          ) {
+            failures.push({
+              code: "invented_player",
+              stage: "stage_a",
+              turnIndex: idx,
+              speaker: turn.speaker,
+              detail:
+                "Invented player '" +
+                candidate +
+                "' attributed to " +
+                cpuTeam.team +
+                " (rosterAvailable is false).",
+            });
+          }
+        }
+      }
+    }
+
+    /* board_mismatch for Vinny's turns */
+    if (turn.speaker === "vinny" && packet.bettingBoard) {
+      const oddsMatches = turn.text.match(/[+-]\d{3,4}\b/g) ?? [];
+      if (oddsMatches.length > 0) {
+        const validOdds = new Set<string>();
+        for (const f of packet.bettingBoard.nationalTitleFutures) validOdds.add(f.oddsLabel);
+        for (const g of packet.bettingBoard.conferenceTitleFutures) {
+          for (const e of g.entries) validOdds.add(e.oddsLabel);
+        }
+        for (const l of packet.bettingBoard.pvpHeadlineBoard) {
+          if (l.moneylineHome) validOdds.add(l.moneylineHome);
+          if (l.moneylineAway) validOdds.add(l.moneylineAway);
+        }
+        for (const h of packet.bettingBoard.heismanFutures) validOdds.add(h.oddsLabel);
+        for (const p of packet.bettingBoard.playerProps ?? []) {
+          if (typeof p.line === "string") validOdds.add(p.line);
+        }
+        for (const odd of oddsMatches) {
+          if (!validOdds.has(odd)) {
+            failures.push({
+              code: "board_mismatch",
+              stage: "stage_a",
+              turnIndex: idx,
+              speaker: turn.speaker,
+              detail: "Vinny quoted odds " + odd + " not present on bettingBoard.",
+            });
+          }
+        }
+      }
     }
 
     const slop = findAntiSlopMatch(turn.text);
@@ -161,7 +665,100 @@ export function runDeterministicQualityGate(
     }
   });
 
-  // Speech tags: only the allowlisted xAI inline tags may appear, and no more than the per episode maximum.
+  /* Agenda coverage & agenda_segment_mismatch */
+  if (packet.agenda && packet.agenda.segments.length > 0) {
+    const segById = new Map(packet.agenda.segments.map((s, i) => [s.id, { seg: s, order: i }]));
+    const seenRequired = new Set<string>();
+    let lastOrder = -1;
+    let outOfOrder = false;
+
+    script.turns.forEach((turn, idx) => {
+      if (turn.segment === "disclosure" || turn.text.trim() === AI_DISCLOSURE_TEXT) return;
+      if (!turn.agendaSegmentId) return;
+      const entry = segById.get(turn.agendaSegmentId);
+      if (!entry) {
+        failures.push({
+          code: "agenda_coverage",
+          stage: "stage_a",
+          turnIndex: idx,
+          speaker: turn.speaker,
+          detail: "Turn references unknown agendaSegmentId: " + turn.agendaSegmentId,
+        });
+        return;
+      }
+      seenRequired.add(turn.agendaSegmentId);
+      if (entry.order < lastOrder && !outOfOrder) {
+        outOfOrder = true;
+        failures.push({
+          code: "agenda_coverage",
+          stage: "stage_a",
+          turnIndex: idx,
+          speaker: turn.speaker,
+          detail: "Agenda segment " + turn.agendaSegmentId + " appears out of agenda order.",
+        });
+      }
+      lastOrder = Math.max(lastOrder, entry.order);
+
+      /* agenda_segment_mismatch: scout segment references a matchup not in requiredMatchupIds */
+      if (
+        (entry.seg.topic === "pvp_matchup_scout" || entry.seg.topic === "lookahead_scout") &&
+        entry.seg.requiredMatchupIds.length > 0 &&
+        packet.scouting
+      ) {
+        const allowedMatchupTeams = new Set<string>();
+        for (const mId of entry.seg.requiredMatchupIds) {
+          const m = packet.scouting.matchups.find((x) => x.gameId === mId);
+          if (m) {
+            allowedMatchupTeams.add(m.home.team.toLowerCase());
+            allowedMatchupTeams.add(m.away.team.toLowerCase());
+          }
+        }
+        const otherMatchups = packet.scouting.matchups.filter(
+          (m) => !entry.seg.requiredMatchupIds.includes(m.gameId),
+        );
+        for (const other of otherMatchups) {
+          const h = other.home.team.toLowerCase();
+          const a = other.away.team.toLowerCase();
+          if (
+            !allowedMatchupTeams.has(h) &&
+            !allowedMatchupTeams.has(a) &&
+            turn.text.toLowerCase().includes(h) &&
+            turn.text.toLowerCase().includes(a)
+          ) {
+            failures.push({
+              code: "agenda_segment_mismatch",
+              stage: "stage_a",
+              turnIndex: idx,
+              speaker: turn.speaker,
+              detail:
+                "Scout segment " +
+                entry.seg.id +
+                " discusses " +
+                other.away.team +
+                " at " +
+                other.home.team +
+                ", which is not in its requiredMatchupIds.",
+            });
+          }
+        }
+      }
+    });
+
+    for (const seg of packet.agenda.segments) {
+      if (!seg.optional && !seenRequired.has(seg.id)) {
+        failures.push({
+          code: "agenda_coverage",
+          stage: "stage_a",
+          detail: "Required non-optional agenda segment " + seg.id + " (" + seg.topic + ") is not covered by any turn.",
+        });
+      }
+    }
+  }
+
+  /* Speed-is-king deterministic checks */
+  checkSpeedMetaRules(script, packet, failures);
+
+  /* Speech tags: only the allowlisted xAI inline tags may appear, and no more than the per episode maximum. */
   let allowedTagCount = 0;
   script.turns.forEach((turn, idx) => {
     if (turn.segment === "disclosure" || turn.text.trim() === AI_DISCLOSURE_TEXT) return;
@@ -172,7 +769,10 @@ export function runDeterministicQualityGate(
         stage: "stage_a",
         turnIndex: idx,
         speaker: turn.speaker,
-        detail: "Turn contains speech tags that are not allowed: " + bad.join(", ") + ". Only [laugh], [chuckle], [sigh], and [pause] are allowed.",
+        detail:
+          "Turn contains speech tags that are not allowed: " +
+          bad.join(", ") +
+          ". Only [laugh], [chuckle], [sigh], and [pause] are allowed.",
       });
     }
     allowedTagCount += countAllowedSpeechTags(turn.text);
@@ -181,12 +781,21 @@ export function runDeterministicQualityGate(
     failures.push({
       code: "speech_tag_overuse",
       stage: "stage_a",
-      detail: "Episode uses " + allowedTagCount + " speech tags; use at most " + MAX_SPEECH_TAGS_PER_EPISODE + ", only where genuinely funny.",
+      detail:
+        "Episode uses " +
+        allowedTagCount +
+        " speech tags; use at most " +
+        MAX_SPEECH_TAGS_PER_EPISODE +
+        ", only where genuinely funny.",
     });
   }
 
-  // Robotic prompt labels must never appear in the title, summary, or show notes either.
-  for (const [label, text] of [["title", script.title], ["summary", script.summary], ...script.showNotes.map((n, i) => ["show note " + (i + 1), n])] as Array<[string, string]>) {
+  /* Robotic prompt labels must never appear in the title, summary, or show notes either. */
+  for (const [label, text] of [
+    ["title", script.title],
+    ["summary", script.summary],
+    ...script.showNotes.map((n, i) => ["show note " + (i + 1), n]),
+  ] as Array<[string, string]>) {
     const slop = findAntiSlopMatch(text);
     if (slop && ROBOTIC_LABEL_PHRASES.has(slop)) {
       failures.push({
@@ -197,7 +806,7 @@ export function runDeterministicQualityGate(
     }
   }
 
-  // Role presence: Moe and Ice both speak, Vinny appears in his vinny segment, and Dev appears at least once.
+  /* Role presence */
   const missingRoles: string[] = [];
   if (roleTurns.moe === 0) missingRoles.push("Moe never speaks");
   if (roleTurns.ice === 0) missingRoles.push("Ice never speaks");
@@ -212,10 +821,7 @@ export function runDeterministicQualityGate(
   }
 
   const estimatedDurationSec = estimateEpisodeDurationSec(script, options?.hasIntro);
-  if (
-    estimatedDurationSec < budget.minDurationSec ||
-    estimatedDurationSec > budget.maxDurationSec
-  ) {
+  if (estimatedDurationSec < budget.minDurationSec || estimatedDurationSec > budget.maxDurationSec) {
     failures.push({
       code: "duration_bounds",
       stage: "stage_a",
@@ -229,6 +835,9 @@ export function runDeterministicQualityGate(
         "s.",
     });
   }
+
+  void teamNames;
+  void PLAYER_NAME_CANDIDATE_RE;
 
   return {
     passed: failures.length === 0,

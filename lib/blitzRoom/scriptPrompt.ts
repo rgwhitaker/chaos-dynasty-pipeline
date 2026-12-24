@@ -1,6 +1,131 @@
 import { ANTI_SLOP_PHRASES, formatCharacterBibleForPrompt } from "./characterBible";
 import { AI_DISCLOSURE_TEXT } from "./disclosure";
 import { stripCodeFences } from "./scriptValidate";
+
+import { buildHostMetaFramingPromptBlock } from "./metaRules";
+
+export function formatAgendaForPrompt(packet: BlitzEpisodePacket): string[] {
+  if (!packet.agenda) return [];
+  const lines: string[] = [
+    "[EPISODE AGENDA (MANDATORY ORDER)]",
+    "Moment: " + packet.agenda.moment + " (" + packet.agenda.weekLabel + ", phase " + packet.agenda.phase + ").",
+    "Every turn MUST include agendaSegmentId matching the segment id below. Cover every non-optional segment in exact order.",
+  ];
+  const compById = new Map<string, import("./scouting").MatchupUnitComparison>();
+  for (const m of packet.scouting?.matchups ?? []) {
+    for (const c of m.comparisons) compById.set(c.id, c);
+  }
+  for (const seg of packet.agenda.segments) {
+    const tag = seg.optional ? "optional" : "REQUIRED";
+    lines.push(
+      "- " +
+        seg.id +
+        " [" +
+        tag +
+        " | segment=" +
+        seg.segment +
+        " | topic=" +
+        seg.topic +
+        " | lead=" +
+        seg.lead +
+        (seg.devLookup ? " | DEV_LOOKUP_REQUIRED" : "") +
+        "]: " +
+        seg.brief,
+    );
+    for (const cid of seg.requiredComparisonIds) {
+      const comp = compById.get(cid);
+      if (!comp) continue;
+      lines.push("    Comparison " + comp.id + ": " + comp.spokenFact);
+      for (const v of comp.speedVerdicts) {
+        lines.push(
+          "      SpeedVerdict [" +
+            v.tier +
+            "]: " +
+            v.attackerName +
+            " (" +
+            v.attackerSpeed +
+            " SPD) vs " +
+            v.defenderNames.join("/") +
+            " (" +
+            v.defenderSpeeds.join("/") +
+            " SPD), gap " +
+            v.gap +
+            ". Required verdict: " +
+            v.requiredVerdict +
+            (v.schematicCounters.length > 0 ? ". Counters (never dismiss mismatch): " + v.schematicCounters.join("; ") : ""),
+        );
+      }
+    }
+  }
+  return lines;
+}
+
+export function formatBettingBoardForPrompt(packet: BlitzEpisodePacket): string[] {
+  const b = packet.bettingBoard;
+  if (!b) return [];
+  const lines: string[] = [
+    "[VINNY BETTING BOARD (PVP HEADLINE BILLING FIRST)]",
+    "Vinny MUST lead his segment with PvP matchups first (current week + upcoming lookaheads: spread, moneyline, and dynamic Over/Under total), then Team Totals and Player Props if present, then futures, Lock, Fade, and one benign celebrity anecdote.",
+    "Never invent a line, odds value, or total not listed here. Never mention 54.5 unless listed below with a real totalBasis.",
+  ];
+  if (b.pvpHeadlineBoard.length > 0) {
+    lines.push("PvP Headline Matchups:");
+    for (const l of b.pvpHeadlineBoard) {
+      const ouText = l.overUnder !== null ? "O/U " + l.overUnder.toFixed(1) + " (" + l.totalBasis + ")" : "No total (spread and ML only)";
+      const mlText = l.moneylineHome && l.moneylineAway ? "ML " + l.homeTeamName + " " + l.moneylineHome + " / " + l.awayTeamName + " " + l.moneylineAway : "";
+      lines.push(
+        "- " +
+          l.awayTeamName +
+          " at " +
+          l.homeTeamName +
+          " (" +
+          l.weekLabel +
+          (l.isLookahead ? " lookahead" : "") +
+          "): " +
+          l.spokenSpread +
+          (mlText ? ", " + mlText : "") +
+          ", " +
+          ouText +
+          ". Pick: " +
+          l.vinnyNote,
+      );
+    }
+  }
+  if (b.pvpTeamTotals && b.pvpTeamTotals.length > 0) {
+    lines.push("PvP Team Totals:");
+    for (const tt of b.pvpTeamTotals) {
+      lines.push("- " + tt.awayTeamName + " " + tt.awayTeamTotal.toFixed(1) + ", " + tt.homeTeamName + " " + tt.homeTeamTotal.toFixed(1));
+    }
+  }
+  if (b.playerProps && b.playerProps.length > 0) {
+    lines.push("PvP Player Props:");
+    for (const p of b.playerProps) {
+      lines.push("- " + p.player + " (" + p.team + ") " + p.prop + ": " + String(p.line));
+    }
+  }
+  if (b.nationalTitleFutures.length > 0) {
+    lines.push(
+      "National Title Futures: " +
+        b.nationalTitleFutures.map((f) => f.coach + " (" + f.team + ") " + f.oddsLabel).join(", "),
+    );
+  }
+  if (b.conferenceTitleFutures.length > 0) {
+    for (const g of b.conferenceTitleFutures) {
+      lines.push(
+        g.conference +
+          " Futures (among league coaches): " +
+          g.entries.map((e) => e.coach + " " + e.oddsLabel).join(", "),
+      );
+    }
+  }
+  if (b.lockOfTheWeek) {
+    lines.push("Lock of the Week: " + b.lockOfTheWeek.pick + " (" + b.lockOfTheWeek.reason + ")");
+  }
+  lines.push("Fade: " + b.fade.subject + " (" + b.fade.reason + ")");
+  lines.push("Celebrity Anecdote: " + b.celebrityAnecdote.celebrity + " (" + b.celebrityAnecdote.guidance + ")");
+  return lines;
+}
+
 import {
   MAX_SPEECH_TAGS_PER_EPISODE,
   stripAllSpeechTags,
@@ -175,6 +300,7 @@ export const PRESEASON_NO_ELO_RULE =
  * Packet JSON for prompts. In preseason modes, Elo fields are removed so the model never sees them.
  */
 export function stripEloForPreseason(value: unknown): unknown {
+  if (typeof value === "string") return /elo/i.test(value) ? value.replace(/elo_ovr_blend/gi, "roster_strength").replace(/\belo\b/gi, "team rating") : value;
   if (Array.isArray(value)) return value.map(stripEloForPreseason);
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
@@ -192,22 +318,7 @@ export function stripEloForPreseason(value: unknown): unknown {
 
 export function packetJsonForPrompt(packet: BlitzEpisodePacket): string {
   if (!isPreseasonMode(packet.mode)) return JSON.stringify(packet);
-  const stripElo = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(stripElo);
-    if (value && typeof value === "object") {
-      const out: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-        if (/elo/i.test(k)) continue;
-        out[k] = stripElo(v);
-      }
-      return out;
-    }
-    if (typeof value === "string" && /\belo\b/i.test(value)) {
-      return value.replace(/\belo\b/gi, "rating");
-    }
-    return value;
-  };
-  return JSON.stringify(stripElo(packet));
+  return JSON.stringify(stripEloForPreseason(packet));
 }
 
 export function devLookupCountLabel(mode: BlitzMode): string {
@@ -507,6 +618,16 @@ export function buildBlitzScriptSystemPrompt(packet: BlitzEpisodePacket): string
     "",
     "[ANTI-SLOP BLACKLIST]",
     ANTI_SLOP_PHRASES.join(", "),
+    "",
+    "",
+    "[SPEED IS KING AND ANTI-FILLER RULES]",
+    buildHostMetaFramingPromptBlock(),
+    "- Never compare generic team OVR vs OVR without named players or positional units on both sides.",
+    "- Every Dev stat lookup must name real players or units on BOTH sides of the matchup.",
+    "- Never invent a player for any CPU team with rosterAvailable false.",
+    "- Written display text MUST keep JPATT as JPATT (never write Jay Pat).",
+    ...(packet.agenda ? ["", ...formatAgendaForPrompt(packet)] : []),
+    ...(packet.bettingBoard ? ["", ...formatBettingBoardForPrompt(packet)] : []),
     "",
     "[MEMORY]",
     isPreseasonMode(packet.mode) ? JSON.stringify(stripEloForPreseason(packet.memory)) : JSON.stringify(packet.memory),

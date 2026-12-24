@@ -43,6 +43,9 @@ export function parseBlitzScriptJson(raw: string): BlitzScript | null {
       if (typeof t.pause_after_ms === "number" && Number.isFinite(t.pause_after_ms)) {
         turn.pause_after_ms = Math.max(0, Math.min(2000, Math.round(t.pause_after_ms)));
       }
+      if (typeof t.agendaSegmentId === "string" && t.agendaSegmentId.trim().length > 0) {
+        turn.agendaSegmentId = t.agendaSegmentId.trim();
+      }
       if (
         t.segment === "intro" ||
         t.segment === "cold_open" ||

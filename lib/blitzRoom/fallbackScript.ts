@@ -1,4 +1,4 @@
-import { appendDisclosureTurn } from "./disclosure";
+import { AI_DISCLOSURE_TEXT, appendDisclosureTurn } from "./disclosure";
 import type { BlitzEpisodePacket, BlitzScript, BlitzScriptTurn } from "./types";
 
 /**
@@ -6,7 +6,36 @@ import type { BlitzEpisodePacket, BlitzScript, BlitzScriptTurn } from "./types";
  * Crafted to honor every host's Character Bible, zero anti-slop phrases, zero
  * disallowed dashes, strict numeric grounding, balanced turns, and mode budgets.
  */
+
+function attachAgendaSegmentIds(script: BlitzScript, packet: BlitzEpisodePacket): BlitzScript {
+  if (!packet.agenda || packet.agenda.segments.length === 0) return script;
+  const required = packet.agenda.segments.filter((s) => !s.optional);
+  if (required.length === 0) return script;
+
+  const nonDisclosureIdx: number[] = [];
+  script.turns.forEach((t, i) => {
+    if (t.segment !== "disclosure" && t.text.trim() !== AI_DISCLOSURE_TEXT) {
+      nonDisclosureIdx.push(i);
+    }
+  });
+
+  const turns = script.turns.map((t) => ({ ...t }));
+  const total = nonDisclosureIdx.length;
+  for (let pos = 0; pos < total; pos += 1) {
+    const segIdx = Math.min(
+      required.length - 1,
+      Math.floor((pos * required.length) / Math.max(1, total)),
+    );
+    turns[nonDisclosureIdx[pos]].agendaSegmentId = required[segIdx].id;
+  }
+  return { ...script, turns };
+}
+
 export function buildFallbackBlitzScript(packet: BlitzEpisodePacket): BlitzScript {
+  return attachAgendaSegmentIds(buildFallbackBlitzScriptInner(packet), packet);
+}
+
+function buildFallbackBlitzScriptInner(packet: BlitzEpisodePacket): BlitzScript {
   const c0 = packet.coaches[0];
   const c1 = packet.coaches[1] ?? c0;
   const c2 = packet.coaches[2] ?? c0;
@@ -84,7 +113,7 @@ export function buildFallbackBlitzScript(packet: BlitzEpisodePacket): BlitzScrip
         speaker: "vinny",
         segment: "vinny",
         text: firstPvp
-          ? "Time for the board. Our lookahead headline is " + firstPvp.homeTeamName + " against " + firstPvp.awayTeamName + ". I have " + firstPvp.spokenSpread + " with the total at " + firstPvp.overUnder.toFixed(1) + ". My Lock of the Week is " + firstPvp.vinnyNote + "."
+          ? "Time for the board. Our lookahead headline is " + firstPvp.homeTeamName + " against " + firstPvp.awayTeamName + ". I have " + firstPvp.spokenSpread + (firstPvp.overUnder !== null ? " with the total at " + firstPvp.overUnder.toFixed(1) : "") + ". My Lock of the Week is " + firstPvp.vinnyNote + "."
           : firstFuture
             ? "Time for the opening futures board. " + firstFuture.coach + " and " + firstFuture.team + " open at " + firstFuture.titleOddsLabel + " with a season win total of " + firstFuture.seasonWinTotal.toFixed(1) + ". These are opening futures grounded in roster strength."
             : "Time for the opening board. Every coach starts at zero wins, and the price starts moving the moment kickoff hits.",
@@ -158,7 +187,7 @@ export function buildFallbackBlitzScript(packet: BlitzEpisodePacket): BlitzScrip
         speaker: "vinny",
         segment: "vinny",
         text: firstPvp
-          ? "Opening board is live: " + firstPvp.spokenSpread + " with a total of " + firstPvp.overUnder.toFixed(1) + ". My Lock of the Week is " + firstPvp.vinnyNote + "."
+          ? "Opening board is live: " + firstPvp.spokenSpread + (firstPvp.overUnder !== null ? " with a total of " + firstPvp.overUnder.toFixed(1) : "") + ". My Lock of the Week is " + firstPvp.vinnyNote + "."
           : firstFuture
             ? "Opening futures are posted: " + firstFuture.coach + " and " + firstFuture.team + " open at " + firstFuture.titleOddsLabel + " with a win total of " + firstFuture.seasonWinTotal.toFixed(1) + "."
             : "Opening board is posted for " + packet.weekLabel + ". The line never lies.",
@@ -261,9 +290,9 @@ export function buildFallbackBlitzScript(packet: BlitzEpisodePacket): BlitzScrip
         speaker: "vinny",
         segment: "vinny",
         text: firstPvp
-          ? "Here is the " + packet.weekLabel + " board. " + firstPvp.homeTeamName + " hosts " + firstPvp.awayTeamName + " at " + firstPvp.spokenSpread + ", total " + firstPvp.overUnder.toFixed(1) + ". My Lock of the Week is " + firstPvp.vinnyNote + "."
+          ? "Here is the " + packet.weekLabel + " board. " + firstPvp.homeTeamName + " hosts " + firstPvp.awayTeamName + " at " + firstPvp.spokenSpread + (firstPvp.overUnder !== null ? ", total " + firstPvp.overUnder.toFixed(1) : "") + ". My Lock of the Week is " + firstPvp.vinnyNote + "."
           : spotlight
-            ? "We have a CPU chalk week on the slate, so my CPU spotlight is " + spotlight.coachName + " and " + spotlight.coachTeamName + " against " + spotlight.cpuTeamName + ". Line is " + spotlight.line.spokenSpread + ", total " + spotlight.line.overUnder.toFixed(1) + ", Lock of the Week is " + spotlight.line.vinnyNote + "."
+            ? "We have a CPU chalk week on the slate, so my CPU spotlight is " + spotlight.coachName + " and " + spotlight.coachTeamName + " against " + spotlight.cpuTeamName + ". Line is " + spotlight.line.spokenSpread + (spotlight.line.overUnder !== null ? ", total " + spotlight.line.overUnder.toFixed(1) : "") + ", Lock of the Week is " + spotlight.line.vinnyNote + "."
             : "Board is quiet this week with no user versus user matchups on the schedule.",
       },
       {
@@ -315,7 +344,7 @@ export function buildFallbackBlitzScript(packet: BlitzEpisodePacket): BlitzScrip
     packet.weekLabel + " desk breakdown with Big Moe, Ice, Vinny Castellano, and Dev.",
     c0 ? "Spotlight on " + teamName(c0) + " (" + eloLabel(c0) + ")." : "Full league Elo and roster check.",
     firstPvp
-      ? "Vinny's board: " + firstPvp.spokenSpread + " (O/U " + firstPvp.overUnder.toFixed(1) + "), Lock of the Week " + firstPvp.vinnyNote + "."
+      ? "Vinny's board: " + firstPvp.spokenSpread + (firstPvp.overUnder !== null ? " (O/U " + firstPvp.overUnder.toFixed(1) + ")" : "") + ", Lock of the Week " + firstPvp.vinnyNote + "."
       : spotlight
         ? "CPU chalk week spotlight: " + spotlight.coachName + " (" + spotlight.coachTeamName + ") vs " + spotlight.cpuTeamName + "."
         : "Vinny's opening board and receipts for " + packet.seasonYear + ".",
