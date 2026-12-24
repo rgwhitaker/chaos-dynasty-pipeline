@@ -399,7 +399,7 @@ function formatStandingLine(s: TeamClassStanding): string {
   const rankStr = s.rank > 0 ? `#${s.rank}` : "NR";
   const owner = s.ownerName ? ` (${s.ownerName})` : "";
   const pts = s.points > 0 ? `${s.points.toFixed(1)} pts` : "0.0 pts";
-  return `${rankStr} ${s.teamName}${owner} — ${pts} · ${formatStarBreakdown(s.commits)}${formatRankDelta(s.rankDelta)}`;
+  return `${rankStr} ${s.teamName}${owner}: ${pts} · ${formatStarBreakdown(s.commits)}${formatRankDelta(s.rankDelta)}`;
 }
 
 export function formatEventLine(e: RecruitingEventItem): string {
@@ -458,7 +458,7 @@ export function formatRecruitingNewsletterSection(
 
   const maxEvents = options?.maxEvents ?? 8;
   const classLabel = h.classYear ? `Class of ${h.classYear}` : `Season ${h.season}`;
-  const header = [`### Recruiting Trail — ${classLabel} (${h.periodText})`];
+  const header = [`### Recruiting Trail: ${classLabel} (${h.periodText})`];
   const bodyLines: string[] = [];
 
   if (h.leagueStandings.length > 0) {
@@ -485,7 +485,7 @@ export function formatRecruitingNewsletterSection(
       const schools = battle.leagueSchools.map((s) => s.teamName).join(" vs ");
       const rank = battle.nationalRank > 0 ? ` (#${battle.nationalRank})` : "";
       bodyLines.push(
-        `- ${battle.stars}★ ${battle.position} ${battle.name}${rank} (${battle.stage}) — ${schools}`,
+        `- ${battle.stars}★ ${battle.position} ${battle.name}${rank} (${battle.stage}): ${schools}`,
       );
     }
   }
@@ -499,7 +499,7 @@ export function formatRecruitingSummary(h: WeeklyRecruitingHighlights): string {
   }
 
   const classLabel = h.classYear ? `Class of ${h.classYear}` : `Season ${h.season}`;
-  const header = [`**Recruiting Update — ${classLabel} · ${h.periodText}**`];
+  const header = [`**Recruiting Update: ${classLabel} · ${h.periodText}**`];
   const body: string[] = [];
 
   if (h.newEvents.length > 0) {
@@ -523,7 +523,7 @@ export function formatRecruitingSummary(h: WeeklyRecruitingHighlights): string {
     body.push("", "__Active League Battles__");
     for (const battle of h.battles.slice(0, 3)) {
       const schools = battle.leagueSchools.map((s) => s.teamName).join(" vs ");
-      body.push(`• ${battle.stars}★ ${battle.position} ${battle.name} — ${schools}`);
+      body.push(`• ${battle.stars}★ ${battle.position} ${battle.name}: ${schools}`);
     }
   }
 
@@ -581,7 +581,7 @@ export function formatTeamRecruitingBoard(
           ? ` [Transfer from ${r.transfer_from.name}]`
           : " [Transfer]"
         : "";
-      body.push(`• ${r.stars}★ ${r.position} ${r.name}${rank} — ${r.stage}${portal}`);
+      body.push(`• ${r.stars}★ ${r.position} ${r.name}${rank}: ${r.stage}${portal}`);
     }
   }
 
@@ -612,7 +612,7 @@ export function formatRecruitingBattles(h: WeeklyRecruitingHighlights): string {
   const lines = h.battles.map((battle) => {
     const rank = battle.nationalRank > 0 ? ` (#${battle.nationalRank})` : "";
     const schools = battle.leagueSchools.map((s) => s.teamName).join(" vs ");
-    return `• ${battle.stars}★ ${battle.position} ${battle.name}${rank} (${battle.stage}) — ${schools}`;
+    return `• ${battle.stars}★ ${battle.position} ${battle.name}${rank} (${battle.stage}): ${schools}`;
   });
-  return fitLines([`**League Recruiting Battles — ${h.periodText}**`], lines);
+  return fitLines([`**League Recruiting Battles: ${h.periodText}**`], lines);
 }
