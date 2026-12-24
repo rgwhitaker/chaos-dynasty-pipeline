@@ -12,8 +12,8 @@ import {
   loadDashboardData,
   loadScheduleData,
   resolveSeasonPhase,
-  SEASON_PHASES,
 } from "@/lib/website/dashboardData";
+import { buildGranularWeekStrip } from "@/lib/website/granularWeekStrip";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +29,7 @@ export default async function DashboardPage(props: {
   const { nav, clock, coaches, latestEpisode, latestNewsletter, recentRecords, feeds } = data;
 
   const currentPhase = resolveSeasonPhase(clock.weekLabel);
-  const currentPhaseIdx = SEASON_PHASES.findIndex((p) => p.id === currentPhase);
+  const weekStrip = buildGranularWeekStrip(clock.weekLabel);
   const unlockModules = [
     { label: "Rosters", href: "/rosters", live: feeds.find((f) => f.name === "Rosters")?.live ?? false },
     { label: "Schedule", href: "/schedule", live: feeds.find((f) => f.name === "Schedule")?.live ?? false },
@@ -124,11 +124,11 @@ export default async function DashboardPage(props: {
               Season {clock.seasonYear} Lifecycle · {clock.readyCount}/{clock.totalCoaches} Ready
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              {SEASON_PHASES.map((phase, idx) => {
-                const isCurrent = phase.id === currentPhase;
-                const isDone = idx < currentPhaseIdx;
+              {weekStrip.map((chip, idx) => {
+                const isCurrent = chip.state === "current";
+                const isDone = chip.state === "done";
                 return (
-                  <div key={phase.id} className="flex items-center gap-1.5">
+                  <div key={chip.label} className="flex items-center gap-1.5">
                     <span
                       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
                         isCurrent
@@ -148,10 +148,10 @@ export default async function DashboardPage(props: {
                               : "var(--text-muted)",
                         }}
                       />
-                      {phase.label}
+                      {chip.label}
                     </span>
-                    {idx < SEASON_PHASES.length - 1 ? (
-                      <span className="text-[10px] text-[var(--text-muted)]">›</span>
+                    {idx < weekStrip.length - 1 ? (
+                      <span className="text-[10px] text-[var(--text-muted)]">&rsaquo;</span>
                     ) : null}
                   </div>
                 );
@@ -204,7 +204,7 @@ export default async function DashboardPage(props: {
             <HomeCoachPowerTable coaches={coaches} />
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-main)] px-4 py-2.5 text-[11px] text-[var(--text-muted)]">
-              <span>Sorted by Elo, then AP rank while tied at the 1,500 Preseason baseline</span>
+              <span>Sorted by Elo, then AP rank while tied at the 1,500 starting baseline</span>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusPill status="ready" />
                 <StatusPill status="discord" />
@@ -285,7 +285,7 @@ export default async function DashboardPage(props: {
                   </Link>
                 </div>
                 <div className="text-[13.5px] font-bold leading-snug text-[var(--text-primary)]">
-                  {latestNewsletter?.headline ?? "First edition coming after the Preseason advance"}
+                  {latestNewsletter?.headline ?? "First edition coming after the first weekly advance"}
                 </div>
                 <div className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">
                   {latestNewsletter?.publishedAt
@@ -376,8 +376,7 @@ export default async function DashboardPage(props: {
               </div>
 
               <div className="text-[11px] text-[var(--text-muted)]">
-                Awaiting feeds fill in automatically after the first weekly deep sync following
-                Preseason.
+                Awaiting feeds fill in automatically after the first weekly deep sync of the season.
               </div>
             </section>
           </div>

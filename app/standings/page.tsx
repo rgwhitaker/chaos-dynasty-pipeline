@@ -115,7 +115,7 @@ export default async function StandingsPage() {
                 Elo Trajectory
               </span>
               <span className="rounded-full bg-[var(--status-discord-bg)] px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wider text-[var(--status-discord)]">
-                {hasPlayedGames ? "Live Ledger" : "Preseason Baseline"}
+                {hasPlayedGames ? "Live Ledger" : "Season Baseline"}
               </span>
             </div>
             <svg viewBox="0 0 360 92" className="h-[92px] w-full" aria-label="Elo baseline chart">

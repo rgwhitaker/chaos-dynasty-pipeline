@@ -29,7 +29,7 @@ export default async function RecruitingPage() {
                 Awaiting First Weekly Deep Sync
               </span>
               <h2 className="font-display text-2xl font-extrabold uppercase tracking-wide text-[var(--text-primary)]">
-                Recruiting Classes Open After Preseason
+                Recruiting Classes Open After the First Weekly Advance
               </h2>
               <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
                 National class rankings, blue-chip commit counts, and the live Recruiting News

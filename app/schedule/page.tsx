@@ -25,7 +25,7 @@ export default async function SchedulePage() {
           <span className="text-xs text-[var(--text-muted)]">
             {synced
               ? `${games.length} coach games loaded`
-              : "Schedule feed: awaiting first weekly deep sync after Preseason"}
+              : "Schedule feed: awaiting first weekly deep sync after the first weekly advance"}
           </span>
         </div>
 
