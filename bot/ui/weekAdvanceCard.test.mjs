@@ -124,7 +124,7 @@ test("dual-mode Preseason YOUR PROGRAMS renders AP rank, OVR, and unambiguous EL
   assert.equal(built.height, 960);
   assert.ok(built.renderedTexts.includes("YOUR PROGRAMS"));
   assert.ok(built.renderedTexts.includes("No games this week. Recruiting and roster moves continue."));
-  assert.ok(built.renderedTexts.includes("PRESEASON ENDS"));
+  assert.ok(built.renderedTexts.includes("PRESEASON SETUP ENDS"));
   assert.ok(built.renderedTexts.includes("#1"));
   assert.ok(built.renderedTexts.includes("94 OVR"));
   assert.ok(built.renderedTexts.includes("1,500 ELO"));
@@ -141,7 +141,7 @@ test("deadline formatting returns static Eastern time (EST/EDT) with zero countd
   assert.equal(card.formatEasternDeadline(undefined), undefined);
 
   assert.equal(card.getDeadlineCaption(1, true), "GAME WEEK ENDS");
-  assert.equal(card.getDeadlineCaption(0, true), "PRESEASON ENDS");
+  assert.equal(card.getDeadlineCaption(0, true), "PRESEASON SETUP ENDS");
   assert.equal(card.getDeadlineCaption(23, true), "PLAYERS LEAVING ENDS");
   assert.equal(card.getDeadlineCaption(1, false), "DEADLINE");
 
@@ -153,7 +153,7 @@ test("deadline formatting returns static Eastern time (EST/EDT) with zero countd
 
 test("labels use in-game names only and drop all mockup chrome", () => {
   const built = card.buildWeekAdvanceCardSvg(sampleGameWeekInput({ previousWeek: 0, currentWeek: 1 }));
-  assert.ok(built.renderedTexts.includes("PRESEASON"));
+  assert.ok(built.renderedTexts.includes("PRESEASON SETUP"));
   assert.ok(built.renderedTexts.includes("WEEK 0"));
 
   const allText = built.renderedTexts.join(" | ");

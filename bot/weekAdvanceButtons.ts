@@ -43,6 +43,11 @@ import { formatRecruitingSummary } from "@/lib/recruiting/news";
 import { getWeekByIndex, getWeekName } from "@/lib/weekSchedule";
 import { siteUrl } from "@/lib/website/siteLinks";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 export const WEEK_ADVANCE_BUTTON_PREFIX = "week-advance:";
 
 export type WeekAdvanceButtonAction = "ready" | "matchups" | "recruiting" | "newsletter";
@@ -116,7 +121,7 @@ function getSafeCurrentWeekLabel(
   const weekIndex = getWeekIndexFromApiPeriod(period);
   return {
     weekIndex,
-    label: weekIndex !== undefined ? getWeekName(weekIndex) : "the current week",
+    label: weekIndex !== undefined ? displayWeekName(weekIndex) : "the current week",
   };
 }
 

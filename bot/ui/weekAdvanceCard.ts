@@ -6,6 +6,11 @@ import sharp from "sharp";
 import { getWeekByIndex, getWeekName } from "@/lib/weekSchedule";
 import { loadTeamLogo } from "./teamLogos";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 export const CARD_WIDTH = 1200;
 /** Standard Option C height for 5-7 coaches (1 featured + 3x2 grid + strip + Daily Drive note). */
 export const CARD_HEIGHT = 960;
@@ -451,9 +456,9 @@ export function formatEasternDeadline(deadline?: string): string | undefined {
 export function getDeadlineCaption(currentWeek: number, hasDeadline: boolean): string {
   if (!hasDeadline) return "DEADLINE";
   const def = getWeekByIndex(currentWeek);
-  const name = getWeekName(currentWeek);
+  const name = displayWeekName(currentWeek);
   if (def?.isGameWeek) return "GAME WEEK ENDS";
-  if (name.toLowerCase() === "preseason") return "PRESEASON ENDS";
+  if (name.toLowerCase() === "preseason setup") return "PRESEASON SETUP ENDS";
   const candidate = `${name.toUpperCase()} ENDS`;
   if (measureCardText(candidate, { size: 16, weight: 700, spacing: 2 }) <= 490) {
     return candidate;
@@ -463,9 +468,9 @@ export function getDeadlineCaption(currentWeek: number, hasDeadline: boolean): s
 
 export function getHeroSubtitle(previousWeek: number, currentWeek: number): string {
   const def = getWeekByIndex(currentWeek);
-  const prevName = getWeekName(previousWeek);
-  const currName = getWeekName(currentWeek);
-  if (prevName === "Preseason" && currName === "Week 0") {
+  const prevName = displayWeekName(previousWeek);
+  const currName = displayWeekName(currentWeek);
+  if (prevName === "Preseason Setup" && currName === "Week 0") {
     return "Week 0 is open. Games are open.";
   }
   if (!def?.isGameWeek) {
@@ -588,8 +593,8 @@ export function buildWeekAdvanceCardSvg(
   // Transition line (kept >= 30px clear of League Pulse at x=604)
   const PX = 604;
   const PW = CARD_WIDTH - 44 - PX; // 552
-  const prevLabel = getWeekName(input.previousWeek).toUpperCase();
-  const currLabel = getWeekName(input.currentWeek).toUpperCase();
+  const prevLabel = displayWeekName(input.previousWeek).toUpperCase();
+  const currLabel = displayWeekName(input.currentWeek).toUpperCase();
   let prevSize = 30;
   let currSize = 66;
   const maxTransitionRight = PX - 30; // 574

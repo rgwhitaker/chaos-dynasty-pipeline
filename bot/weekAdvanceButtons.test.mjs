@@ -301,7 +301,7 @@ test("Matchup Previews replies ephemerally with coach slate + PvP section, handl
   });
   const iNonGame = makeInteraction("week-advance:matchups:5659488:2026:1");
   await hNonGame.buttons.handleWeekAdvanceButton(iNonGame);
-  assert.match(iNonGame.replies[0].content, /No games are scheduled in \*\*Preseason\*\*/);
+  assert.match(iNonGame.replies[0].content, /No games are scheduled in \*\*Preseason Setup\*\*/);
 });
 
 test("Recruiting News replies ephemerally with poster + components, or friendly empty note on undefined/404", async () => {
