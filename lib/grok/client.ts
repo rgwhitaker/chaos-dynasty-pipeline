@@ -9,12 +9,24 @@ type GrokMessage = {
 };
 
 type ChatCompletionResponse = {
+  model?: string;
   choices?: Array<{
     message?: {
       content?: string;
     };
   }>;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+  };
 };
+
+export interface GenerateNarrativeWithUsageResult {
+  content: string;
+  model: string;
+  promptTokens: number | null;
+  completionTokens: number | null;
+}
 
 const GROK_API_URL = process.env.XAI_API_BASE_URL ?? "https://api.x.ai/v1/chat/completions";
 const GROK_IMAGE_API_URL =
@@ -287,14 +299,30 @@ async function requestGrok(
     throw new Error("Grok API response did not include completion content.");
   }
 
-  return content;
+  return {
+    content,
+    model: data.model ?? model,
+    promptTokens: typeof data.usage?.prompt_tokens === "number" ? data.usage.prompt_tokens : null,
+    completionTokens:
+      typeof data.usage?.completion_tokens === "number" ? data.usage.completion_tokens : null,
+  };
 }
 
-export async function generateNarrative(
+async function requestGrokContent(
+  model: string,
+  messages: GrokMessage[],
+  timeoutMs: number,
+  options?: { temperature?: number; signal?: AbortSignal },
+) {
+  const result = await requestGrok(model, messages, timeoutMs, options);
+  return result.content;
+}
+
+export async function generateNarrativeWithUsage(
   prompt: string,
   systemPrompt?: string,
   options?: GenerateNarrativeOptions,
-) {
+): Promise<GenerateNarrativeWithUsageResult> {
   const messages: GrokMessage[] = [];
 
   if (systemPrompt) {
@@ -313,12 +341,21 @@ export async function generateNarrative(
   });
 }
 
+export async function generateNarrative(
+  prompt: string,
+  systemPrompt?: string,
+  options?: GenerateNarrativeOptions,
+) {
+  const result = await generateNarrativeWithUsage(prompt, systemPrompt, options);
+  return result.content;
+}
+
 export async function analyzeScreenshot(imageUrl: string, prompt: string) {
   const timeoutMs = readTimeoutEnv(
     "GROK_VISION_TIMEOUT_MS",
     DEFAULT_GROK_VISION_TIMEOUT_MS,
   );
-  return requestGrok(
+  return requestGrokContent(
     visionModel(),
     [
       {
@@ -370,5 +407,5 @@ export async function analyzeImages(
     "GROK_VISION_TIMEOUT_MS",
     DEFAULT_GROK_VISION_TIMEOUT_MS,
   );
-  return requestGrok(visionModelName, messages, timeoutMs);
+  return requestGrokContent(visionModelName, messages, timeoutMs);
 }
