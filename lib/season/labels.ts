@@ -122,12 +122,24 @@ export function parseApiPeriodLabel(season: number, seasonText: string): ParsedP
   };
 }
 
+/** Display label for schedule index 0: the PRE period that comes before Week 0. */
+export const PRE_WEEK_ZERO_DISPLAY_LABEL = "Preseason Setup";
+
+/**
+ * Granular CFB 27 in game display label for a WEEK_SCHEDULE index.
+ * Index 0 shows "Preseason Setup"; every other index shows its WEEK_SCHEDULE name.
+ */
+export function formatGranularWeekLabel(weekIndex: number): string {
+  if (weekIndex === 0) return PRE_WEEK_ZERO_DISPLAY_LABEL;
+  return getWeekName(weekIndex);
+}
+
 /**
  * Canonical in-game week label for a schedule index.
- * Always returns WEEK_SCHEDULE display names, never raw API period strings.
+ * Always returns granular CFB 27 in game display labels, never raw API period strings.
  */
 export function formatInGameWeekLabel(weekIndex: number): string {
-  return getWeekName(weekIndex);
+  return formatGranularWeekLabel(weekIndex);
 }
 
 /**
@@ -140,7 +152,7 @@ export function formatInGameWeekLabel(weekIndex: number): string {
  * - API strings with "REG Wk N" or bare "Wk N" convert 1-based API numbering to 0-based ("REG Wk 1" -> "Week 0")
  * - Conference Championships, Bowl Week 1-3, National Championship, End of Season Recap, and Offseason names normalize to WEEK_SCHEDULE names.
  */
-export function formatInGameWeekLabelFromRaw(
+function formatLegacyInGameWeekLabelFromRaw(
   rawLabel: string | null | undefined,
   fallbackWeek?: number,
 ): string {
@@ -228,4 +240,41 @@ export function formatInGameWeekLabelFromRaw(
   }
 
   return stripped;
+}
+
+/**
+ * Granular display label for any raw label or API period text.
+ * Runs the legacy in game formatter, then maps index 0 "Preseason" to "Preseason Setup".
+ * Empty input with a numeric fallback index uses that index's granular label.
+ */
+export function formatGranularWeekLabelFromRaw(
+  rawLabel: string | null | undefined,
+  fallbackWeekIndex?: number,
+): string {
+  const trimmed = (rawLabel ?? "").trim();
+  if (!trimmed && typeof fallbackWeekIndex === "number" && fallbackWeekIndex >= 0) {
+    return formatGranularWeekLabel(fallbackWeekIndex);
+  }
+  const legacy = formatLegacyInGameWeekLabelFromRaw(rawLabel, undefined);
+  if (!trimmed && typeof fallbackWeekIndex !== "number") {
+    return PRE_WEEK_ZERO_DISPLAY_LABEL;
+  }
+  if (/^preseason$/i.test(legacy) || /^preseason\s+(?:wk\.?|week)\s*\d+$/i.test(legacy)) {
+    return PRE_WEEK_ZERO_DISPLAY_LABEL;
+  }
+  if (/^preseason setup$/i.test(legacy)) {
+    return PRE_WEEK_ZERO_DISPLAY_LABEL;
+  }
+  return legacy;
+}
+
+/**
+ * Canonical raw-string-to-in-game week label formatter used by website, Record Book,
+ * and Discord poster wrappers. Returns granular display labels (index 0 is "Preseason Setup").
+ */
+export function formatInGameWeekLabelFromRaw(
+  rawLabel: string | null | undefined,
+  fallbackWeek?: number,
+): string {
+  return formatGranularWeekLabelFromRaw(rawLabel, fallbackWeek);
 }

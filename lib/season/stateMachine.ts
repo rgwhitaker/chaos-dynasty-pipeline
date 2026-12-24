@@ -80,7 +80,7 @@ export function classifyTransition(
         seasonYear: previous.activeSeasonYear,
         stageIndex: previous.activeStageIndex,
         weekIndex: previous.activeWeekIndex,
-        label: previous.inGameWeekLabel,
+        label: formatInGameWeekLabel(previous.activeWeekIndex),
       }
     : null;
 
@@ -105,7 +105,7 @@ export function classifyTransition(
         seasonYear: previous ? previous.activeSeasonYear : incomingSeason,
         stageIndex: fallbackStage,
         weekIndex: fallbackWeek,
-        label: previous ? previous.inGameWeekLabel : formatInGameWeekLabel(fallbackWeek),
+        label: formatInGameWeekLabel(fallbackWeek),
         phase: classifySeasonPhase(fallbackStage, fallbackWeek),
         isPlayable: isPlayableWeek(fallbackWeek),
       },
