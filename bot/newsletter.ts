@@ -386,7 +386,7 @@ export async function loadNewsletterInputs(options: {
 
   const memoryContext = memories
     .slice(0, 5)
-    .map((m) => (m.userText ? `${m.userText} — ${m.botText}` : m.botText))
+    .map((m) => (m.userText ? `${m.userText}: ${m.botText}` : m.botText))
     .filter((s): s is string => typeof s === "string" && s.trim().length > 0);
 
   // Load head-to-head for upcoming human-vs-human slate games

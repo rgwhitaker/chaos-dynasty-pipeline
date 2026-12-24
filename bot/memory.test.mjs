@@ -63,7 +63,9 @@ test("optional message logging only captures approved channels", async () => {
   const { store } = fixture();
   const logger = loadModule("./messageLog.ts", {
     "@/bot/config": { getGuildId: () => "guild", getMemoryChannelIds: () => ["10"] },
-    "@/bot/logger": { logError: (...args) => { throw new Error(args.join(" ")); } },
+    "@/bot/logger": { logError: (...args) => { throw new Error(args.join(" ")); }, logWarn: () => {} },
+    "@/bot/replyContext": { loadReplyParent: async () => null },
+    "@/lib/text/noDashes": { sanitizeNoDashes: (s) => s },
     "@/bot/store/roastStore": { getRoastStore: () => store },
   });
   const message = (id, channelId) => ({
@@ -150,7 +152,9 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
         periodDisplayName: "Week 4",
       }),
     },
-    "@/bot/logger": { logError: (...args) => { throw new Error(args.join(" ")); } },
+    "@/bot/logger": { logError: (...args) => { throw new Error(args.join(" ")); }, logWarn: () => {} },
+    "@/bot/replyContext": { loadReplyParent: async () => null },
+    "@/lib/text/noDashes": { sanitizeNoDashes: (s) => s },
     "@/bot/feedbackIntake": { handleFeedbackIntake: async () => false },
     "@/bot/instantAdvance": { handleInstantAdvanceMessage: async () => false },
     "@/bot/commissionerOverrideChat": { handleCommissionerOverrideMessage: async () => false },

@@ -138,7 +138,7 @@ function buildEmbed(matchup: MatchupPreview): EmbedBuilder {
   const starLine = (players: RosterPlayer[]) => players.length
     ? players.map((player) => {
         const abilities = player.abilities.slice(0, 2).map((ability) => `${ability.name} T${ability.tier}`).join(", ");
-        return `**${player.position} ${player.name}** — OVR ${player.overall}${abilities ? ` · ${abilities}` : ""}`;
+        return `**${player.position} ${player.name}**, OVR ${player.overall}${abilities ? ` · ${abilities}` : ""}`;
       }).join("\n")
     : "No roster data available";
 
@@ -150,7 +150,7 @@ function buildEmbed(matchup: MatchupPreview): EmbedBuilder {
     .setTitle(`${matchup.awayTeamName} @ ${matchup.homeTeamName}`)
     .setURL(siteUrl("/schedule"))
     .setDescription(
-      `**Projected:** ${matchup.awayTeamName} ${matchup.projectedAwayScore} — ` +
+      `**Projected:** ${matchup.awayTeamName} ${matchup.projectedAwayScore}, ` +
       `${matchup.projectedHomeScore} ${matchup.homeTeamName}\n` +
       `**Win probability:** ${matchup.homeTeamName} ${(matchup.homeWinProbability * 100).toFixed(1)}%`,
     )
@@ -159,20 +159,20 @@ function buildEmbed(matchup: MatchupPreview): EmbedBuilder {
         name: matchup.awayTeamName,
         value:
           `Record: **${getRecord(matchup.away.standing)}** · Rank: **${rankLabel(matchup.away.standing?.rank)}**\n` +
-          `Overall: **${matchup.away.standing?.overall ?? "—"}** · Off: **${matchup.away.standing?.offense ?? "—"}** · Def: **${matchup.away.standing?.defense ?? "—"}**\n` +
-          `Points for: **${numberStat(matchup.away.teamStats?.stats, "OffPointsPerGame")?.toFixed(1) ?? "—"} PPG** · Recent: ${recentFormLabel(matchup.away)}`,
+          `Overall: **${matchup.away.standing?.overall ?? "n/a"}** · Off: **${matchup.away.standing?.offense ?? "n/a"}** · Def: **${matchup.away.standing?.defense ?? "n/a"}**\n` +
+          `Points for: **${numberStat(matchup.away.teamStats?.stats, "OffPointsPerGame")?.toFixed(1) ?? "n/a"} PPG** · Recent: ${recentFormLabel(matchup.away)}`,
         inline: true,
       },
       {
         name: matchup.homeTeamName,
         value:
           `Record: **${getRecord(matchup.home.standing)}** · Rank: **${rankLabel(matchup.home.standing?.rank)}**\n` +
-          `Overall: **${matchup.home.standing?.overall ?? "—"}** · Off: **${matchup.home.standing?.offense ?? "—"}** · Def: **${matchup.home.standing?.defense ?? "—"}**\n` +
-          `Points for: **${numberStat(matchup.home.teamStats?.stats, "OffPointsPerGame")?.toFixed(1) ?? "—"} PPG** · Recent: ${recentFormLabel(matchup.home)}`,
+          `Overall: **${matchup.home.standing?.overall ?? "n/a"}** · Off: **${matchup.home.standing?.offense ?? "n/a"}** · Def: **${matchup.home.standing?.defense ?? "n/a"}**\n` +
+          `Points for: **${numberStat(matchup.home.teamStats?.stats, "OffPointsPerGame")?.toFixed(1) ?? "n/a"} PPG** · Recent: ${recentFormLabel(matchup.home)}`,
         inline: true,
       },
-      { name: "Key players — Away", value: starLine(awayStars), inline: true },
-      { name: "Key players — Home", value: starLine(homeStars), inline: true },
+      { name: "Key players: Away", value: starLine(awayStars), inline: true },
+      { name: "Key players: Home", value: starLine(homeStars), inline: true },
       { name: "Historical comparison", value: h2h, inline: false },
     )
     .setFooter({
