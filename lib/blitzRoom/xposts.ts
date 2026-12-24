@@ -21,22 +21,48 @@ export const XPOST_EVENT_PRIORITY: Readonly<Record<BlitzXpostEventType, number>>
   record_book_break: 7,
 });
 
+export const WEEKLY_RUMOR_MILL_RESERVED_SLOTS = 1;
+
 /**
- * Option A (locked): Shared weekly #lobby X-post cap across League Record Book
- * and Chaos Blitz Room combined: 2/week normally, 3 on Championship or Draft weeks.
+ * Base weekly #lobby X-post cap for Record Book and Blitz Room combined
+ * (excluding the +1 slot reserved for Recruiting Rumor Mill):
+ * 2/week normally, 3 on Championship or Draft weeks.
+ */
+export function getBaseWeeklyNonRumorXpostCap(weekIndex: number): number {
+  return isChampionshipOrDraftWeek(weekIndex) ? 3 : 2;
+}
+
+/**
+ * Shared weekly #lobby X-post cap across Record Book, Chaos Blitz Room,
+ * and Recruiting Rumor Mill combined: 3/week normally, 4 on Championship or Draft weeks.
+ * The extra slot is reserved for rumor_mill posts.
  */
 export function getSharedWeeklyXpostCap(weekIndex: number): number {
-  return isChampionshipOrDraftWeek(weekIndex) ? 3 : 2;
+  return getBaseWeeklyNonRumorXpostCap(weekIndex) + WEEKLY_RUMOR_MILL_RESERVED_SLOTS;
 }
 
 export function getRemainingSharedXpostSlots(options: {
   weekIndex: number;
   recordBookPostedCount: number;
   blitzPostedCount: number;
+  rumorPostedCount?: number;
 }): number {
   const cap = getSharedWeeklyXpostCap(options.weekIndex);
-  const used = Math.max(0, options.recordBookPostedCount) + Math.max(0, options.blitzPostedCount);
+  const used =
+    Math.max(0, options.recordBookPostedCount) +
+    Math.max(0, options.blitzPostedCount) +
+    Math.max(0, options.rumorPostedCount ?? 0);
   return Math.max(0, cap - used);
+}
+
+export function getRemainingNonRumorXpostSlots(options: {
+  weekIndex: number;
+  recordBookPostedCount: number;
+  blitzPostedCount: number;
+}): number {
+  const baseCap = getBaseWeeklyNonRumorXpostCap(options.weekIndex);
+  const used = Math.max(0, options.recordBookPostedCount) + Math.max(0, options.blitzPostedCount);
+  return Math.max(0, baseCap - used);
 }
 
 export interface DetectedBlitzEvent {

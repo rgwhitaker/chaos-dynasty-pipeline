@@ -1,6 +1,6 @@
 /* DST-safe America/New_York waking-hours math and deterministic organic drop planner. The Blitz Room episode is immediate after sync; only X-post highlights are paced. */
 
-export type OrganicDropKind = "blitz_episode" | "blitz_xpost" | "record_book_alert" | "marquee";
+export type OrganicDropKind = "blitz_episode" | "blitz_xpost" | "record_book_alert" | "rumor_mill" | "marquee";
 
 export interface PlannedDropSlot {
   kind: OrganicDropKind;
@@ -19,7 +19,7 @@ export interface PlanOrganicDropsInput {
   /** Advance deadline if known. */
   deadline?: Date | null;
   includeBlitzEpisode: boolean;
-  highlightKinds: readonly ("blitz_xpost" | "record_book_alert")[];
+  highlightKinds: readonly ("blitz_xpost" | "record_book_alert" | "rumor_mill")[];
 }
 
 export const WAKING_START_MINUTE_ET = 9 * 60; // 9:00 AM ET

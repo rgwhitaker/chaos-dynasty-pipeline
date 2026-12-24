@@ -1,3 +1,4 @@
+import { getSharedWeeklyXpostCap } from "@/lib/blitzRoom/xposts";
 import type { SeasonPhase } from "@/lib/season/types";
 
 export type ThrottleMode = "full" | "minimal";
@@ -35,7 +36,7 @@ export function resolvePhaseThrottlePolicy(
       postAdvanceCard: true,
       updateStatusCard: true,
       blitzEpisode: blitzAllowed,
-      maxHighlightDrops: 2,
+      maxHighlightDrops: getSharedWeeklyXpostCap(weekIndex),
       allowMarquee: true,
     };
   }
