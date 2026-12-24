@@ -9,11 +9,8 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { DynastyClient } from "cfb27-dynasty";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { createTsLoader } from "../lib/season/testLoader.mjs";
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function parseArgs(argv) {
   const opts = {
@@ -72,9 +69,7 @@ async function main() {
   }
 
   const loader = createTsLoader();
-  const { recomputeCfbAnalyticsSnapshot } = loader.load(
-    path.join(rootDir, "lib/analytics/recompute.ts"),
-  );
+  const { recomputeCfbAnalyticsSnapshot } = loader.load("lib/analytics/recompute.ts");
 
   const apiClient = new DynastyClient({ apiKey });
   const supabaseClient = createClient(supabaseUrl, serviceRoleKey, {
