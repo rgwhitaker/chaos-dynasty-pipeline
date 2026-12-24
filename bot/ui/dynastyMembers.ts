@@ -29,6 +29,11 @@ import { getWeekName } from "@/lib/weekSchedule";
 import type { EloRankings } from "@/bot/elo";
 import type { Standing, StandingsResponse } from "cfb27-dynasty";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 export const DYNASTY_STATUS_PAGE_SIZE = 12;
 const BUTTON_PREFIX = "dynasty-status";
 const POSTER_FILE_NAME = "dynasty-status.png";
@@ -220,7 +225,7 @@ export async function buildDynastyMembersMessage(
     const matchesWeek = (weekNumber !== undefined && weekState.weekNumber === weekNumber) || weekOverridden;
     if (matchesPeriod && matchesWeek) {
       if (weekOverridden) {
-        effectivePeriodDisplayName = getWeekName(weekState.weekNumber);
+        effectivePeriodDisplayName = displayWeekName(weekState.weekNumber);
         effectiveWeekIndex = weekState.weekNumber;
       }
       const earlyAnnounced =

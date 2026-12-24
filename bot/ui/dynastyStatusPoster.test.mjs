@@ -345,7 +345,7 @@ test("status card shows the active deadline and the commissioner DEADLINE PAUSED
     coachCount: 7,
     members,
   });
-  assert.ok(textRuns.includes("PRESEASON ENDS"));
+  assert.ok(textRuns.includes("PRESEASON SETUP ENDS"));
   assert.ok(textRuns.includes("Fri, Dec 25 \u00b7 8:00 PM EST"));
   assert.ok(!textRuns.includes("DEADLINE PAUSED"));
 
@@ -384,15 +384,15 @@ test("status card mirrors the in-game week label and never renders dashes", asyn
     deadline: "2026-12-26T01:00:00.000Z",
     members: Array.from({ length: 7 }, (_, i) => makeStatusMember(i + 1)),
   });
-  assert.ok(textRuns.includes("PRESEASON"));
+  assert.ok(textRuns.includes("PRESEASON SETUP"));
   assert.ok(!textRuns.some((text) => /PRE Wk/i.test(text)));
-  assert.ok(textRuns.includes("PRESEASON ENDS"));
+  assert.ok(textRuns.includes("PRESEASON SETUP ENDS"));
   for (const text of textRuns) {
     assert.ok(!text.includes("-" + "-"), `no double hyphen in "${text}"`);
     assert.ok(!text.includes("\u2014"), `no em dash in "${text}"`);
   }
-  assert.equal(poster.toInGameWeekLabel("2026 PRE Wk 1"), "Preseason");
-  assert.equal(poster.toInGameWeekLabel("Preseason"), "Preseason");
+  assert.equal(poster.toInGameWeekLabel("2026 PRE Wk 1"), "Preseason Setup");
+  assert.equal(poster.toInGameWeekLabel("Preseason"), "Preseason Setup");
 
   const source = readFileSync(new URL("./dynastyStatusPoster.ts", import.meta.url), "utf8");
   const membersSource = readFileSync(new URL("./dynastyMembers.ts", import.meta.url), "utf8");

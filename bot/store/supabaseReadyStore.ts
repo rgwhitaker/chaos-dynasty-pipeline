@@ -34,6 +34,11 @@ import type {
   WeekState,
 } from "@/lib/types";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 /** Table names used by the ready-to-advance system. */
 const TABLES = {
   teams: "teams",
@@ -795,7 +800,7 @@ export class SupabaseReadyStore implements ReadyStore {
       id: `${row.dynasty_id}:week`,
       dynastyId: row.dynasty_id,
       weekNumber: row.current_week,
-      weekName: getWeekName(row.current_week),
+      weekName: displayWeekName(row.current_week),
       isGameWeek: week?.isGameWeek ?? false,
       deadline: row.deadline ?? undefined,
       apiPeriodKey: row.api_period_key ?? undefined,

@@ -2,6 +2,11 @@ import type { EmbedBuilder } from "discord.js";
 import { getWeekName } from "@/lib/weekSchedule";
 import type { ExtractedDataRecord, ScreenshotDataType } from "@/lib/types";
 
+/* Display only: schedule index 0 shows the granular label "Preseason Setup". */
+function displayWeekName(index: number): string {
+  return index === 0 ? "Preseason Setup" : getWeekName(index);
+}
+
 /** Chaos brand color reused for screenshot-import embeds (a warm amber). */
 const IMPORT_COLOR = 0xf5a623;
 
@@ -80,7 +85,7 @@ export async function buildExtractedDataEmbed(
 
   const weekSuffix =
     typeof record.weekNumber === "number"
-      ? `: ${getWeekName(record.weekNumber)}`
+      ? `: ${displayWeekName(record.weekNumber)}`
       : "";
 
   const embed: EmbedBuilder = new EmbedBuilder()
