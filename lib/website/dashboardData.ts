@@ -252,7 +252,7 @@ async function loadCoreLeagueBundle(): Promise<CoreLeagueBundle> {
     league?.calendar_year ??
     league?.seasons?.[0] ??
     0;
-  const rawWeekLabel = seasonCtx?.weekLabel ?? snapshot?.periodDisplayName ?? league?.season_text ?? "Preseason";
+  const rawWeekLabel = seasonCtx?.weekLabel ?? snapshot?.periodDisplayName ?? league?.season_text ?? "Preseason Setup";
   const weekLabel = formatInGameWeekLabel(rawWeekLabel);
   const periodKey = snapshot ? getApiPeriodKey(snapshot.response) : undefined;
   const standings = standingsResp?.data ?? [];
@@ -307,7 +307,7 @@ async function loadCoreLeagueBundle(): Promise<CoreLeagueBundle> {
   }
 
   const nextWeekLabel =
-    weekLabel === "Preseason"
+    weekLabel === "Preseason Setup"
       ? "Week 0"
       : weekState
         ? formatInGameWeekLabel(getWeekName(weekState.weekNumber + 1))

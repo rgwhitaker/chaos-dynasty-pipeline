@@ -110,7 +110,7 @@ export async function loadHistoryData(input: LoadHistoryDataInput = {}): Promise
     league?.calendar_year ??
     league?.seasons?.[0] ??
     new Date().getFullYear();
-  const rawWeekLabel = seasonCtx?.weekLabel ?? snapshot?.periodDisplayName ?? league?.season_text ?? "Preseason";
+  const rawWeekLabel = seasonCtx?.weekLabel ?? snapshot?.periodDisplayName ?? league?.season_text ?? "Preseason Setup";
   const weekLabel = formatInGameWeekLabel(rawWeekLabel);
   const standings: Standing[] = standingsResp?.data ?? [];
   const members: (Member | RawCoachMember)[] = membersResp?.data ?? snapshot?.response.data ?? [];

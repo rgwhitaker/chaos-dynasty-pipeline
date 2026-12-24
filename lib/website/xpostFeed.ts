@@ -261,11 +261,11 @@ function blitzGameContext(facts: Record<string, unknown> | null | undefined): st
 }
 
 function safeWeekLabelFromIndex(weekIndex: number | null | undefined): string {
-  if (typeof weekIndex !== "number" || !Number.isInteger(weekIndex) || weekIndex < 0) return "Preseason";
+  if (typeof weekIndex !== "number" || !Number.isInteger(weekIndex) || weekIndex < 0) return "Preseason Setup";
   try {
     return formatInGameWeekLabel(weekIndex);
   } catch {
-    return "Preseason";
+    return "Preseason Setup";
   }
 }
 
