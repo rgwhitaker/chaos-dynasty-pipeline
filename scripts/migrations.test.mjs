@@ -739,3 +739,20 @@ test("20261224000026_feedback_intake_reply_context.sql adds reply context and 6 
   assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
   assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000026 byte-identically");
 });
+
+test("20261224000027_feedback_intake_commissioner_directive.sql allows commissioner_directive intake source, mirrors schema.sql, and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261224000027_feedback_intake_commissioner_directive.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(sqlText, /drop constraint if exists dynasty_feedback_intake_source_check/i);
+  assert.match(
+    sqlText,
+    /check \(intake_source in \('prefix', 'commissioner_backlog', 'member_backlog', 'commissioner_directive'\)\)/i,
+  );
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.trimEnd().endsWith(sqlText.trim()), "schema.sql must mirror 000027 byte-identically at the end");
+});
