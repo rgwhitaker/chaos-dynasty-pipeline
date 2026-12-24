@@ -58,7 +58,7 @@ const BOLD_FONT = openPosterFont("roboto-latin-700-normal.woff");
 
 function cleanText(value: string, limit = 120): string {
   const compact = value.replace(/\s+/g, " ").trim();
-  return compact.length > limit ? `${compact.slice(0, limit - 1)}…` : compact || "—";
+  return compact.length > limit ? `${compact.slice(0, limit - 1)}…` : compact || "n/a";
 }
 
 function measureText(text: string, font: Font, size: number): number {
@@ -69,7 +69,7 @@ function measureText(text: string, font: Font, size: number): number {
 
 function wrapLines(text: string, font: Font, size: number, maxWidth: number, maxLines: number): string[] {
   const words = text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
-  if (words.length === 0) return ["—"];
+  if (words.length === 0) return ["n/a"];
 
   const lines: string[] = [];
   let current = "";
@@ -156,7 +156,7 @@ function initialsBadgeSvg(teamName: string, x: number, y: number, size: number):
       : teamName.slice(0, 3).toUpperCase();
   return [
     `<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="14" fill="#253140" stroke="#3c4c60" stroke-width="1.5"/>`,
-    svgText(initials || "—", x + size / 2, y + size * 0.62, {
+    svgText(initials || "n/a", x + size / 2, y + size * 0.62, {
       size: Math.round(size * 0.34),
       weight: 700,
       color: "#d8e2ec",
@@ -284,7 +284,7 @@ export async function renderNewsletterPoster(
       svgText(label, card1X + 24, cardTop + 36, { size: 15, weight: 700, color: "#e5b84b" }),
     ];
     if (!input.leaderCard) {
-      base.push(svgText("—", card1X + cardWidth / 2, cardTop + 135, { size: 36, weight: 700, color: "#5e6d7e", anchor: "middle" }));
+      base.push(svgText("n/a", card1X + cardWidth / 2, cardTop + 135, { size: 36, weight: 700, color: "#5e6d7e", anchor: "middle" }));
       return base.join("");
     }
     if (!leaderLogo && input.leaderCard.teamName) {
@@ -320,7 +320,7 @@ export async function renderNewsletterPoster(
       svgText("BIGGEST MOVER", card2X + 24, cardTop + 36, { size: 15, weight: 700, color: "#55c978" }),
     ];
     if (!input.moverCard) {
-      base.push(svgText("—", card2X + cardWidth / 2, cardTop + 135, { size: 36, weight: 700, color: "#5e6d7e", anchor: "middle" }));
+      base.push(svgText("n/a", card2X + cardWidth / 2, cardTop + 135, { size: 36, weight: 700, color: "#5e6d7e", anchor: "middle" }));
       return base.join("");
     }
     if (!moverLogo && input.moverCard.teamName) {
@@ -364,7 +364,7 @@ export async function renderNewsletterPoster(
       svgText("GAME OF THE WEEK", card3X + 24, cardTop + 36, { size: 15, weight: 700, color: "#69b3ff" }),
     ];
     if (!input.marqueeCard) {
-      base.push(svgText("—", card3X + cardWidth / 2, cardTop + 135, { size: 36, weight: 700, color: "#5e6d7e", anchor: "middle" }));
+      base.push(svgText("n/a", card3X + cardWidth / 2, cardTop + 135, { size: 36, weight: 700, color: "#5e6d7e", anchor: "middle" }));
       return base.join("");
     }
     if (!awayLogo) {
@@ -402,7 +402,7 @@ export async function renderNewsletterPoster(
     );
     const probText =
       input.marqueeCard.awayProbPct !== undefined && input.marqueeCard.homeProbPct !== undefined
-        ? `${input.marqueeCard.awayProbPct}% — ${input.marqueeCard.homeProbPct}%`
+        ? `${input.marqueeCard.awayProbPct}% vs ${input.marqueeCard.homeProbPct}%`
         : "Projected matchup";
     base.push(
       svgText(probText, card3X + cardWidth / 2, cardTop + 188, {

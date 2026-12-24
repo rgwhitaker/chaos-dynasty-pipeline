@@ -27,7 +27,7 @@ const GROUP_NAMES: Record<PositionGroup, string> = {
 const METHOD_NOTE = "Lineup = average OVR of the best 22 (1 QB, 1 RB, 3 WR, 1 TE, 5 OL, 4 DL, 3 LB, 4 DB).";
 
 function rating(value: number | null): string {
-  return value === null ? "—" : value.toFixed(1);
+  return value === null ? "n/a" : value.toFixed(1);
 }
 
 function teamLabel(team: TeamTalent): string {
@@ -59,7 +59,7 @@ function fitLines(lines: readonly string[], limit: number): string {
 
 function overallLines(teams: readonly TeamTalent[]): string[] {
   return teams.map((team, index) =>
-    `${index + 1}. **${teamLabel(team)}** — ${rating(team.lineupAverage)} lineup, ` +
+    `${index + 1}. **${teamLabel(team)}**: ${rating(team.lineupAverage)} lineup, ` +
     `${rating(team.averageOverall)} roster · ${traits(team.devTraits)}`);
 }
 
@@ -108,7 +108,7 @@ export function formatPositionTalent(
     ranked.forEach((team, index) => {
       const talent = team.positionGroups[group];
       const top = talent.topPlayers[0];
-      lines.push(`${index + 1}. **${teamLabel(team)}** — ${rating(talent.starterAverage)} top ${STARTER_COUNTS[group]}, ` +
+      lines.push(`${index + 1}. **${teamLabel(team)}**: ${rating(talent.starterAverage)} top ${STARTER_COUNTS[group]}, ` +
         `${rating(talent.averageOverall)} group (${depth(talent.depth)})${top ? ` · ${top.name} ${top.overall}` : ""}`);
     });
   }
@@ -129,7 +129,7 @@ export function formatTeamTalent(report: RosterTalentReport, teams: readonly Tea
   const lines = [`**${report.season} roster talent** (ranks are league-wide; parentheses are 85+/80+/75+ counts)`];
   for (const team of teams) {
     lines.push(
-      `**#${report.teams.indexOf(team) + 1} ${teamLabel(team)}** — ${rating(team.lineupAverage)} lineup, ` +
+      `**#${report.teams.indexOf(team) + 1} ${teamLabel(team)}**: ${rating(team.lineupAverage)} lineup, ` +
         `${rating(team.averageOverall)} roster`,
       traits(team.devTraits),
       ...groupLines(report, team),
@@ -160,7 +160,7 @@ export function formatFullTalentReport(report: RosterTalentReport, notes: readon
     lines.push("", `### ${GROUP_NAMES[group]} (top ${STARTER_COUNTS[group]})`, "");
     rankTeamsAtGroup(report.teams, group).forEach((team, index) => {
       const talent = team.positionGroups[group];
-      lines.push(`${index + 1}. ${teamLabel(team)} — ${rating(talent.starterAverage)} starters, ` +
+      lines.push(`${index + 1}. ${teamLabel(team)}: ${rating(talent.starterAverage)} starters, ` +
         `${rating(talent.averageOverall)} group, ${depth(talent.depth)}`);
     });
   }
@@ -183,7 +183,7 @@ export function formatFullTalentReport(report: RosterTalentReport, notes: readon
           `${player.name} ${player.position} ${player.overall} ${player.classYear} ${player.devTrait}`.replace(/\|/g, "/"));
         return `| ${group} | ${report.positionRankings[group].indexOf(team.teamKey) + 1} | ${talent.playerCount} | ` +
           `${rating(talent.starterAverage)} | ${rating(talent.averageOverall)} | ${talent.depth.atLeast85} | ` +
-          `${talent.depth.atLeast80} | ${talent.depth.atLeast75} | ${top.join("; ") || "—"} |`;
+          `${talent.depth.atLeast80} | ${talent.depth.atLeast75} | ${top.join("; ") || "n/a"} |`;
       }),
     );
   });
@@ -206,7 +206,7 @@ export function buildRosterAnalysisMessage(
   periodName: string,
   notes: readonly string[] = [],
 ) {
-  const title = `🏈 ${report.season} Roster Talent Report — ${periodName}`.slice(0, 256);
+  const title = `🏈 ${report.season} Roster Talent Report: ${periodName}`.slice(0, 256);
   const description = fitLines([
     ...notes,
     ...missingRosterLines(report),

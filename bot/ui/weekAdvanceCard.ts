@@ -169,7 +169,7 @@ function sanitizeForFont(value: string, font: Font): string {
     .map((ch) => {
       const cp = ch.codePointAt(0);
       if (cp === undefined || font.hasGlyphForCodePoint(cp)) return ch;
-      if (ch === "–" || ch === "—") return "-";
+      if (ch === "\u2013" || ch === "\u2014") return "-";
       return "";
     })
     .join("");
