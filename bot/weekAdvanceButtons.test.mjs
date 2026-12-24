@@ -32,9 +32,11 @@ const dynastyMembers = loadTs("./dynastyMembers.ts", {
 const dynastyReadiness = loadTs("./dynastyReadiness.ts", {
   "@/bot/dynastyMembers": dynastyMembers,
 });
+const seasonLabels = loadTs("../lib/season/labels.ts", { "@/lib/weekSchedule": weekSchedule });
 const dynastyWeekSync = loadTs("./dynastyWeekSync.ts", {
   "@/bot/logger": { logBot: () => {}, logWarn: () => {} },
   "@/bot/store/readyStore": {},
+  "@/lib/season/labels": seasonLabels,
   "@/lib/weekSchedule": weekSchedule,
 });
 

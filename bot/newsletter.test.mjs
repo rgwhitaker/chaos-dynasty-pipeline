@@ -54,7 +54,8 @@ function makeFakeDiscord() {
 function buildHarness(overrides = {}) {
   const { InMemoryNewsletterEditionStore } = makeStore();
   const store = overrides.store ?? new InMemoryNewsletterEditionStore();
-  const eloLib = loadTs("../lib/elo.ts");
+  const rolloverLib = loadTs("../lib/season/rollover.ts");
+  const eloLib = loadTs("../lib/elo.ts", { "@/lib/season/rollover": rolloverLib });
   const coachNameLib = loadTs("../lib/dynasty/coachName.ts");
   const dynastyMembersLib = loadTs("./dynastyMembers.ts", {
     "@/lib/dynasty/coachName": coachNameLib,

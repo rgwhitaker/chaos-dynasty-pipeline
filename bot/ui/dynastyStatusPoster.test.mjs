@@ -71,6 +71,15 @@ function loadPosterModule(textRuns = []) {
       });
       return logosExports;
     }
+    if (name === "@/lib/season/labels") {
+      const wsSrc = readFileSync(new URL("../../lib/weekSchedule.ts", import.meta.url), "utf8");
+      const wsMod = { exports: {} };
+      vm.runInThisContext(`(function(exports, require, module) {${ts.transpileModule(wsSrc, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText}\n})`)(wsMod.exports, () => {}, wsMod);
+      const lblSrc = readFileSync(new URL("../../lib/season/labels.ts", import.meta.url), "utf8");
+      const lblMod = { exports: {} };
+      vm.runInThisContext(`(function(exports, require, module) {${ts.transpileModule(lblSrc, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText}\n})`)(lblMod.exports, (d) => d === "@/lib/weekSchedule" ? wsMod.exports : {}, lblMod);
+      return lblMod.exports;
+    }
     throw new Error(`Unexpected dependency: ${name}`);
   });
   return exports;
