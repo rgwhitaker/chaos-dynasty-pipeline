@@ -68,7 +68,7 @@ export function formatSyncResult(result: OnedriveSyncResult): string {
     return "⚠️ OneDrive is not configured.";
   }
   if (result.processed === 0 && result.failed === 0) {
-    return "✅ OneDrive sync complete — no new screenshots to process.";
+    return "✅ OneDrive sync complete: no new screenshots to process.";
   }
   const parts = [`✅ Processed **${result.processed}** screenshot(s)`];
   if (result.skipped > 0) {

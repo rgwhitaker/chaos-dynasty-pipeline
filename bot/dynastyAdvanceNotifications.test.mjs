@@ -272,7 +272,7 @@ test("10. Game week 13h left -> nothing, 11h left -> 12h warning; non-game week 
   await game.mod.processDynastyAdvanceNotifications({}, game.snapshot, { now: new Date("2026-12-21T13:00:00.000Z") });
   assert.equal(game.sent.length, 1);
   assert.equal(await game.store.notificationSent(123, game.periodKey, "deadline-warning-12h"), true);
-  assert.match(game.sent[0].content, /⏰ \*\*Reminder — Week 4\*\*/);
+  assert.match(game.sent[0].content, /⏰ \*\*Reminder: Week 4\*\*/);
 
   const nonGame = setup({
     members: unreadyMembers,

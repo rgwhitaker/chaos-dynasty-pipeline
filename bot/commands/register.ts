@@ -97,7 +97,7 @@ export const registerCommand: BotCommand = {
         const cleaned = normalizeDisplayName(rawDisplayName);
         if (!cleaned) {
           await interaction.reply({
-            content: "That display name isn't valid. Use 1–32 characters without @, < or >.",
+            content: "That display name isn't valid. Use 1-32 characters without @, < or >.",
             ephemeral: true,
           });
           return;
@@ -175,7 +175,7 @@ export const registerCommand: BotCommand = {
         : "";
       await interaction.editReply({
         content:
-          `Linked ${targetUser} to **${member.team_name} — ${member.user_name}** ` +
+          `Linked ${targetUser} to **${member.team_name} (${member.user_name})** ` +
           `(member ID ${member.user_id}).${moved}\n${coachNote}${displayNote}`,
         allowedMentions: { parse: [] },
       });
@@ -210,7 +210,7 @@ export const registerCommand: BotCommand = {
         )
         .slice(0, MAX_AUTOCOMPLETE_RESULTS)
         .map((member) => ({
-          name: `${member.team_name} — ${member.user_name} (${member.user_id})`.slice(0, 100),
+          name: `${member.team_name} (${member.user_name}, ${member.user_id})`.slice(0, 100),
           value: String(member.user_id),
         }));
 

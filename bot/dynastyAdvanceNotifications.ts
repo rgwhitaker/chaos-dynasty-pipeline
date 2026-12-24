@@ -128,7 +128,7 @@ async function maybeSendAllReadyNotification(
   }
 
   const baseMessage =
-    `✅ All ${coaches.length} coaches are ready for **${week.weekName}** — time to advance the week in-game.`;
+    `✅ All ${coaches.length} coaches are ready for **${week.weekName}**, time to advance the week in-game.`;
   const content = commissionerRoleId
     ? `<@&${commissionerRoleId}> ${baseMessage}`
     : baseMessage;
@@ -232,7 +232,7 @@ async function maybeSendDeadlineReminder(
   const content =
     due.kind === "overdue"
       ? `🚨 **${week.weekName}** is past its advance deadline (${formattedDeadline}) and still waiting on ${unready.length} coach(es).\n${mentionsOrNames}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`
-      : `⏰ **Reminder — ${week.weekName}** is waiting on ${unready.length} coach(es).\n${mentionsOrNames}\n🗓️ Deadline: ${formattedDeadline}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`;
+      : `⏰ **Reminder: ${week.weekName}** is waiting on ${unready.length} coach(es).\n${mentionsOrNames}\n🗓️ Deadline: ${formattedDeadline}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`;
 
   try {
     await channel.send({
