@@ -24,7 +24,7 @@ export interface SiteNavProps {
   syncKind?: "Light" | "Weekly";
 }
 
-export function SiteNav({ weekLabel = "Preseason", syncKind = "Light" }: SiteNavProps) {
+export function SiteNav({ weekLabel, syncKind = "Light" }: SiteNavProps) {
   const pathname = usePathname();
 
   return (
@@ -115,10 +115,12 @@ export function SiteNav({ weekLabel = "Preseason", syncKind = "Light" }: SiteNav
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-stroke)] bg-[var(--accent-tint)] px-2.5 py-1 text-[11.5px] font-bold text-[var(--accent-primary)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-ready)]" />
-            {weekLabel}
-          </span>
+          {weekLabel ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-stroke)] bg-[var(--accent-tint)] px-2.5 py-1 text-[11.5px] font-bold text-[var(--accent-primary)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-ready)]" />
+              {weekLabel}
+            </span>
+          ) : null}
           <span className="hidden rounded-full border border-[var(--border-main)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--text-secondary)] sm:inline-flex">
             Sync: {syncKind}
           </span>

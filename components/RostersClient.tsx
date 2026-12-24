@@ -32,12 +32,12 @@ export function RostersClient({ players, synced }: RostersClientProps) {
             Awaiting First Weekly Deep Sync
           </span>
           <h2 className="font-display text-2xl font-extrabold uppercase tracking-wide text-[var(--text-primary)]">
-            Player Rosters Populate After Preseason
+            Player Rosters Populate After the First Weekly Advance
           </h2>
           <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
             Program OVR, OFF, and DEF ratings above are live right now from standings. Individual
             player rows, archetypes, class years, and dev traits will appear automatically once the
-            first weekly deep sync runs after Preseason.
+            first weekly deep sync runs after the first weekly advance.
           </p>
         </div>
       </section>

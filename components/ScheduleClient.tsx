@@ -13,7 +13,7 @@ export interface ScheduleClientProps {
 type FilterKind = "all" | "pvp" | "ranked";
 
 export function ScheduleClient({ games, weeks, synced }: ScheduleClientProps) {
-  const [selectedWeek, setSelectedWeek] = useState<string>(weeks[0] ?? "Preseason");
+  const [selectedWeek, setSelectedWeek] = useState<string>(weeks[0] ?? "Week 0");
   const [filter, setFilter] = useState<FilterKind>("all");
 
   if (!synced || games.length === 0) {
@@ -24,11 +24,11 @@ export function ScheduleClient({ games, weeks, synced }: ScheduleClientProps) {
             Awaiting First Weekly Deep Sync
           </span>
           <h2 className="font-display text-2xl font-extrabold uppercase tracking-wide text-[var(--text-primary)]">
-            Schedule &amp; Matchups Unlock After Preseason
+            Schedule &amp; Matchups Unlock After the First Weekly Advance
           </h2>
           <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-            ChaosTwo is currently in Preseason on a light sync. As soon as the dynasty advances to
-            Week 1 and completes its first weekly deep sync, every game card, User vs User
+            ChaosTwo is waiting on its first weekly advance and deep sync. As soon as the dynasty advances
+            and completes its first weekly deep sync, every game card, User vs User
             spotlight, Elo win probability bar, and stored matchup preview will populate here
             automatically.
           </p>
