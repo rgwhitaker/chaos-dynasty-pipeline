@@ -23,22 +23,22 @@ const SYSTEM_PROMPT =
   "game. Read the on-screen BOX SCORE / final results screen and report exactly " +
   "what is visible. Never invent teams, scores, or stats: if a value is not " +
   "clearly legible in the frames, omit it. Always respond with a single valid " +
-  "JSON object and no surrounding prose or markdown code fences.";
+  "JSON object and no surrounding prose or markdown code fences. Never use em dashes, en dashes, or double hyphens. Use commas, periods, colons, or rewrite the sentence.";
 
 /** The user prompt describing the exact JSON shape we want back. */
 const USER_PROMPT = [
   "Extract the Box Score from these frames of a College Football video game.",
   "",
   "Respond with a JSON object using exactly these keys:",
-  '- "home": object — the HOME team.',
-  '- "away": object — the AWAY team.',
-  '- "notes": string (optional) — brief caveats, e.g. a value you were unsure about.',
+  '- "home": object: the HOME team.',
+  '- "away": object: the AWAY team.',
+  '- "notes": string (optional): brief caveats, e.g. a value you were unsure about.',
   "",
   "Each of \"home\" and \"away\" is an object with:",
-  '- "name": string — the team name as shown on screen.',
-  '- "score": number (optional) — the final score for that team.',
-  '- "quarterScores": number[] (optional) — points per quarter in order [Q1, Q2, Q3, Q4, ...].',
-  '- "stats": object (optional) — headline team stats keyed by a short camelCase label',
+  '- "name": string: the team name as shown on screen.',
+  '- "score": number (optional): the final score for that team.',
+  '- "quarterScores": number[] (optional): points per quarter in order [Q1, Q2, Q3, Q4, ...].',
+  '- "stats": object (optional): headline team stats keyed by a short camelCase label',
   '  when clearly visible, e.g. { "totalYards": 412, "turnovers": 2, "passingYards": 250, "rushingYards": 162 }.',
   "",
   "Only include fields you can actually read from the frames. Omit anything not clearly visible.",

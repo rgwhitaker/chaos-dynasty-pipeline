@@ -115,6 +115,7 @@ const SYSTEM_PROMPT = [
   "Do not use names, teams, user IDs, personal details, real events, scores, or Discord mentions.",
   "Use varied jokes, 1-2 short sentences each, and avoid repeating the supplied recent lines.",
   "No slurs, protected-class attacks, threats, self-harm, or sexual content involving minors.",
+  "Never use em dashes, en dashes, or double hyphens. Use commas, periods, colons, or rewrite the sentence.",
   'Return only a JSON object shaped like {"roasts":["<text>","<text>"]}.',
 ].join("\n");
 

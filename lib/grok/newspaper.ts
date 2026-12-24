@@ -35,16 +35,16 @@ const SYSTEM_PROMPT =
   "newspaper. You write punchy, entertaining college-football-style coverage " +
   "with a chaotic, high-energy voice. Keep it fun and a little dramatic, but " +
   "never offensive. You always respond with a single valid JSON object and no " +
-  "surrounding prose or markdown code fences.";
+  "surrounding prose or markdown code fences. Never use em dashes, en dashes, or double hyphens. Use commas, periods, colons, or rewrite the sentence.";
 
 const DAILY_DRIVE_SYSTEM_PROMPT =
   'You are the lead studio host and editor of "The Daily Drive", the weekly college-football ' +
   "dynasty studio show and newsletter for the Chaos Dynasty. Write with a punchy college-football " +
-  "studio-show voice — fun, sharp, and a little dramatic, never offensive. " +
+  "studio-show voice, fun, sharp, and a little dramatic, never offensive. " +
   "Strict grounding rules: use ONLY team names, coach/owner names, player names, scores, ratings, " +
   "records, and stats that explicitly appear in the provided JSON packet. NEVER invent numbers, " +
   "scores, stats, rankings, or names. NEVER write blurbs for sections missing from the packet. " +
-  "Respond with a single valid JSON object and no surrounding prose or markdown code fences.";
+  "Respond with a single valid JSON object and no surrounding prose or markdown code fences. Never use em dashes, en dashes, or double hyphens. Use commas, periods, colons, or rewrite the sentence.";
 
 const VALID_SECTION_IDS: readonly NewsletterSectionId[] = [
   "results",
@@ -91,8 +91,8 @@ function buildPrompt(context: NewspaperGenerationContext): string {
               team.wasReady === undefined
                 ? ""
                 : team.wasReady
-                  ? " — submitted results"
-                  : " — did not submit results";
+                  ? ": submitted results"
+                  : ": did not submit results";
             return `- ${team.name}${abbr}${ready}`;
           })
           .join("\n")
@@ -107,13 +107,13 @@ function buildPrompt(context: NewspaperGenerationContext): string {
     teamLines,
     "",
     "Respond with a JSON object using exactly these keys:",
-    '- "headline": string — a catchy, punchy headline for the week.',
-    '- "summary": string — 2-4 sentences summarizing the week overall.',
-    '- "highlights": string[] — 3-5 short bullet strings covering the biggest storylines.',
+    '- "headline": string: a catchy, punchy headline for the week.',
+    '- "summary": string: 2-4 sentences summarizing the week overall.',
+    '- "highlights": string[]: 3-5 short bullet strings covering the biggest storylines.',
     canRank
-      ? '- "powerPoll": array of { "rank": number, "team": string, "note": string } — ' +
+      ? '- "powerPoll": array of { "rank": number, "team": string, "note": string }: ' +
         'a "Chaos Power Poll" ranking every team from best to worst with a short one-line note each.'
-      : '- "powerPoll": [] — leave this as an empty array since there is not enough data.',
+      : '- "powerPoll": []: leave this as an empty array since there is not enough data.',
     "",
     "Only use the team names provided above. Do not wrap the JSON in code fences.",
   ].join("\n");
@@ -609,7 +609,7 @@ function buildDailyDriveUserPrompt(
   if (priorViolations && priorViolations.length > 0) {
     lines.push(
       "",
-      "Your previous draft had these grounding violations — fix EVERY one of them:",
+      "Your previous draft had these grounding violations: fix EVERY one of them:",
       ...priorViolations.map((v) => `- ${v}`),
     );
   }
