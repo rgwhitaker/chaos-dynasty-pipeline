@@ -6,13 +6,14 @@ import { updateStatusDashboard } from "@/bot/statusDashboard";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { getApiPeriodKey, syncDynastyWeekFromSnapshot } from "@/bot/dynastyWeekSync";
-import { syncSeasonContextFromSnapshot } from "@/bot/seasonContext";
+import { retryRecentSeasonTransitionFailures, syncSeasonContextFromSnapshot } from "@/bot/seasonContext";
 import { processDynastyAdvanceNotifications } from "@/bot/dynastyAdvanceNotifications";
 import { processDynastyEarlyAdvance } from "@/bot/dynastyEarlyAdvance";
 import { processScheduledNewsletter } from "@/bot/newsletter";
 import { processRecruitingNews } from "@/bot/recruiting";
 import { processRosterAnalysis } from "@/bot/rosterAnalysis";
 import { maybeCatchUpCfbAnalytics } from "@/bot/analyticsRecompute";
+import { maybeCatchUpPeriodSnapshots } from "@/bot/periodSnapshots";
 import { syncEloRankings } from "@/bot/elo";
 import { processLeagueRecordBook } from "@/bot/records";
 import { processBlitzEpisodes } from "@/bot/blitzRoom";
@@ -153,6 +154,9 @@ async function pollDynastyApi(client: Client): Promise<void> {
   await runStep("Failed to synchronize shared season context", async () => {
     transitionResult = await syncSeasonContextFromSnapshot(snapshot);
   });
+  await runStep("Failed to retry failed season transition listeners", () =>
+    retryRecentSeasonTransitionFailures(getLeagueConfig().dynastyId),
+  );
   const dynastyId = getLeagueConfig().dynastyId;
   const periodKey = getApiPeriodKey(snapshot.response);
   if (isSyncGateEnabled()) {
@@ -199,6 +203,9 @@ async function pollDynastyApi(client: Client): Promise<void> {
 
   await runStep("Failed to catch up CFB analytics snapshot", () =>
     maybeCatchUpCfbAnalytics(dynastyId, periodKey),
+  );
+  await runStep("Failed to catch up period snapshots", () =>
+    maybeCatchUpPeriodSnapshots(dynastyId, snapshot),
   );
 
   await runStep("Failed to refresh the persistent week advances status card", () =>

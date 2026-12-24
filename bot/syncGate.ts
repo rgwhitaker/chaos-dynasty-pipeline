@@ -11,6 +11,7 @@ import {
 } from "@/bot/config";
 import { getDynastyApiClient, getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { recomputeCfbAnalyticsForGate } from "@/bot/analyticsRecompute";
+import { capturePeriodSnapshotsForGate } from "@/bot/periodSnapshots";
 import { syncEloRankings } from "@/bot/elo";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import { processLeagueRecordBook } from "@/bot/records";
@@ -59,6 +60,7 @@ export interface SyncGateDeps {
   syncEloOnRelease?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
   processRecordBookOnRelease?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
   recomputeAnalytics?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
+  capturePeriodSnapshots?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
   notifyCommissioner?: (
     client: Client,
     leagueId: number,
@@ -178,6 +180,10 @@ async function runDefaultSilentComputations(
     const recomputeAnalytics = deps.recomputeAnalytics ?? recomputeCfbAnalyticsForGate;
     await recomputeAnalytics(client, gate).catch((err) =>
       logError("CFB analytics recompute on gate release failed", err),
+    );
+    const captureSnapshots = deps.capturePeriodSnapshots ?? capturePeriodSnapshotsForGate;
+    await captureSnapshots(client, gate).catch((err) =>
+      logError("Period snapshot capture on gate release failed", err),
     );
     if (!deps.syncEloOnRelease && !deps.processRecordBookOnRelease && !deps.recomputeAnalytics) {
       const service = getSeasonContextService();

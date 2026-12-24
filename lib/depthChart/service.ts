@@ -95,14 +95,15 @@ async function defaultGetActiveSeason(env: NodeJS.ProcessEnv = process.env): Pro
         seasonYear: ctx.seasonYear,
       };
     }
-  } catch {
-    /* Fall back to season 1 when season context is unavailable. */
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Active season context is unavailable for dynasty "${dynastyId}"; refusing to fall back to Season 1 (${detail}).`,
+    );
   }
-  return {
-    dynastyId,
-    seasonNumber: 1,
-    seasonYear: 2026,
-  };
+  throw new Error(
+    `Active season context returned empty for dynasty "${dynastyId}"; refusing to fall back to Season 1.`,
+  );
 }
 
 async function defaultFetchTeamRoster(teamKey: number): Promise<{

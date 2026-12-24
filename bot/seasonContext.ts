@@ -3,14 +3,19 @@ import type { DynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { resolveEffectiveDeadline } from "@/bot/effectiveDeadline";
 import { logBot, logError, logWarn } from "@/bot/logger";
+import { getSeasonArchiveStore, prepareSeasonCloseAndArchive } from "@/bot/periodSnapshots";
 import { getBlitzMemoryStore } from "@/bot/store/blitzMemoryStore";
+import { getEloStore } from "@/bot/store/eloStore";
 import { getReadyStore } from "@/bot/store/readyStore";
+import { getRecordBookStore } from "@/bot/store/recordBookStore";
 import {
   createSeasonContextService,
+  ELO_OFFSEASON_REVERSION,
   InMemorySeasonRepository,
   isSeasonContextReadsEnabled,
   SeasonTransitionDispatcher,
   SupabaseSeasonRepository,
+  type CloseSeasonPayload,
   type SeasonContextService,
   type SeasonRepository,
   type SeasonTransitionEvent,
@@ -27,6 +32,7 @@ const globalForSeason = globalThis as typeof globalThis & {
 export function getSeasonTransitionDispatcher(): SeasonTransitionDispatcher {
   if (!globalForSeason.seasonDispatcher) {
     const dispatcher = new SeasonTransitionDispatcher();
+
     dispatcher.register("blitz_room", async (event: SeasonTransitionEvent) => {
       if (!event.isSeasonRollover || !event.from) {
         return "skipped";
@@ -38,6 +44,67 @@ export function getSeasonTransitionDispatcher(): SeasonTransitionDispatcher {
       });
       return "ok";
     });
+
+    dispatcher.register("record_book", async (event: SeasonTransitionEvent) => {
+      if (!event.isSeasonRollover || !event.from) {
+        return "skipped";
+      }
+      if (event.leagueId) {
+        await getRecordBookStore().getSyncState(event.leagueId);
+      }
+      logBot(
+        `Record Book rollover listener completed: Season ${event.from.seasonYear} to ${event.to.seasonYear}.`,
+      );
+      return "ok";
+    });
+
+    dispatcher.register("elo", async (event: SeasonTransitionEvent) => {
+      if (!event.isSeasonRollover || !event.from) {
+        return "skipped";
+      }
+      if (event.leagueId) {
+        await getEloStore().loadRankings(event.leagueId);
+      }
+      logBot(
+        `Elo rollover listener completed (reversion=${ELO_OFFSEASON_REVERSION}): Season ${event.from.seasonYear} to ${event.to.seasonYear}.`,
+      );
+      return "ok";
+    });
+
+    dispatcher.register("website", async (event: SeasonTransitionEvent) => {
+      if (!event.isSeasonRollover || !event.from) {
+        return "skipped";
+      }
+      /* Ensure the immutable season archive exists for the outgoing season as a safety net. */
+      const existing = await getSeasonArchiveStore().getSeasonArchive(
+        event.dynastyId,
+        event.from.seasonYear,
+      );
+      if (!existing && event.leagueId) {
+        await prepareSeasonCloseAndArchive({
+          dynastyId: event.dynastyId,
+          leagueId: event.leagueId,
+          outgoingSeasonYear: event.from.seasonYear,
+          seasonNumber: null,
+          finalPeriodKey: null,
+        });
+      }
+      logBot(
+        `Website rollover listener completed: Season ${event.from.seasonYear} archived and Season ${event.to.seasonYear} active.`,
+      );
+      return "ok";
+    });
+
+    dispatcher.register("bot", async (event: SeasonTransitionEvent) => {
+      if (!event.isSeasonRollover || !event.from) {
+        return "skipped";
+      }
+      logBot(
+        `Bot rollover listener completed: Season ${event.from.seasonYear} closed, Season ${event.to.seasonYear} (${event.to.label}) active.`,
+      );
+      return "ok";
+    });
+
     globalForSeason.seasonDispatcher = dispatcher;
   }
   return globalForSeason.seasonDispatcher;
@@ -81,28 +148,66 @@ export function getSeasonContextService(): SeasonContextService {
 }
 
 /**
+ * Retry any rollover or transition listeners that failed within the 7-day retry window.
+ */
+export async function retryRecentSeasonTransitionFailures(
+  dynastyId: string = getLeagueConfig().dynastyId,
+): Promise<void> {
+  if (!hasSupabaseServiceCredentials()) return;
+  const repository = getSeasonRepository();
+  const service = getSeasonContextService();
+  const dispatcher = getSeasonTransitionDispatcher();
+  const recent = await repository.listTransitions(dynastyId, { limit: 25 });
+  await dispatcher.retryRecentFailures(service, recent);
+}
+
+/**
  * Dual-write season context sync called right after syncDynastyWeekFromSnapshot.
- * Records season transitions and performs a shadow parity check against dynasty_state.current_week.
+ * Records season transitions, builds closeSeasonPayload and immutable archive on rollover,
+ * and performs a shadow parity check against dynasty_state.current_week.
  */
 export async function syncSeasonContextFromSnapshot(
   snapshot: DynastyStatusSnapshot,
 ): Promise<SeasonTransitionResult> {
   const dynastyId = getLeagueConfig().dynastyId;
   const service = getSeasonContextService();
+  const repository = getSeasonRepository();
   const weekState = await getReadyStore().getWeekState();
 
-  const result = await service.advanceSeasonState(dynastyId, {
-    leagueId: snapshot.response.league_id,
-    period: {
-      id: snapshot.response.period.id,
-      season: snapshot.response.period.season,
-      season_text: snapshot.response.period.season_text,
+  let closeSeasonPayload: CloseSeasonPayload | undefined;
+  try {
+    const previous = await repository.getStatePointer(dynastyId);
+    if (previous && snapshot.response.period.season > previous.activeSeasonYear) {
+      const seasons = await repository.listSeasons(dynastyId).catch(() => []);
+      const outgoing = seasons.find((s) => s.seasonYear === previous.activeSeasonYear);
+      closeSeasonPayload = await prepareSeasonCloseAndArchive({
+        dynastyId,
+        leagueId: snapshot.response.league_id,
+        outgoingSeasonYear: previous.activeSeasonYear,
+        seasonNumber: outgoing?.seasonNumber ?? null,
+        finalPeriodKey: previous.apiPeriodKey ?? null,
+      });
+    }
+  } catch (error) {
+    logError("Failed to prepare season close payload before rollover", error);
+  }
+
+  const result = await service.advanceSeasonState(
+    dynastyId,
+    {
+      leagueId: snapshot.response.league_id,
+      period: {
+        id: snapshot.response.period.id,
+        season: snapshot.response.period.season,
+        season_text: snapshot.response.period.season_text,
+      },
+      effectiveWeekIndex: weekState.weekNumber,
+      apiDeadline: weekState.deadline ?? null,
+      overrideActive: Boolean(weekState.overrideActive),
+      observedAt: snapshot.pulledAt,
     },
-    effectiveWeekIndex: weekState.weekNumber,
-    apiDeadline: weekState.deadline ?? null,
-    overrideActive: Boolean(weekState.overrideActive),
-    observedAt: snapshot.pulledAt,
-  });
+    closeSeasonPayload ? { closeSeasonPayload } : undefined,
+  );
 
   if (result.changed && result.event) {
     logBot(
