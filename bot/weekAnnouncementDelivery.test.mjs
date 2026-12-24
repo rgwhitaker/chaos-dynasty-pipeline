@@ -102,11 +102,20 @@ function setup({
       },
     },
     "@/bot/blitzRoom": { enqueueBlitzEpisode: async () => false },
+    "@/bot/seasonContext": { getSeasonRepository: () => ({ listTransitions: async () => [] }) },
+    "@/lib/season/labels": {
+      parsePeriodKey: (pk) => {
+        const parts = String(pk ?? "").split(":");
+        if (parts.length !== 3) return undefined;
+        return { leagueId: Number(parts[0]), season: Number(parts[1]), periodId: Number(parts[2]) };
+      },
+    },
     "@/lib/weekSchedule": { getWeekName },
   });
   return {
     store, client, sent, errors, warnings, members,
     process: () => delivery.processWeekAnnouncements(client),
+    shouldSkipSameWeekAnnouncement: delivery.shouldSkipSameWeekAnnouncement,
     failPosts: (count) => { postFailures = count; },
     advance: (milliseconds) => { now += milliseconds; },
     enqueue: () => store.enqueue({
@@ -279,4 +288,24 @@ test("when leagueRoleId is unset, posts silently without @everyone and logs a wa
   const fallbackMsg = y.sent[0][1];
   assert.doesNotMatch(fallbackMsg.content, /@everyone|<@&/);
   assert.deepEqual(JSON.parse(JSON.stringify(fallbackMsg.allowedMentions)), { parse: [] });
+});
+
+test("shouldSkipSameWeekAnnouncement skips same-season same-week but allows cross-season rollover", () => {
+  const { shouldSkipSameWeekAnnouncement } = setup();
+  const sameSeason = shouldSkipSameWeekAnnouncement({
+    previousWeek: 0,
+    currentWeek: 0,
+    previousSeasonYear: 2026,
+    currentSeasonYear: 2026,
+  });
+  assert.equal(sameSeason.skip, true);
+  assert.equal(sameSeason.isSeasonRollover, false);
+  const rollover = shouldSkipSameWeekAnnouncement({
+    previousWeek: 0,
+    currentWeek: 0,
+    previousSeasonYear: 2026,
+    currentSeasonYear: 2027,
+  });
+  assert.equal(rollover.skip, false);
+  assert.equal(rollover.isSeasonRollover, true);
 });

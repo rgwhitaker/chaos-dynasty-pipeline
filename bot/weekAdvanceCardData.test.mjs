@@ -28,9 +28,11 @@ const coachName = loadTs("../lib/dynasty/coachName.ts");
 const dynastyMembers = loadTs("./dynastyMembers.ts", {
   "@/lib/dynasty/coachName": coachName,
 });
+const seasonLabels = loadTs("../lib/season/labels.ts", { "@/lib/weekSchedule": weekSchedule });
 const dynastyWeekSync = loadTs("./dynastyWeekSync.ts", {
   "@/bot/logger": { logBot: () => {}, logWarn: () => {} },
   "@/bot/store/readyStore": {},
+  "@/lib/season/labels": seasonLabels,
   "@/lib/weekSchedule": weekSchedule,
 });
 const teamLogos = loadTs("./ui/teamLogos.ts", {
