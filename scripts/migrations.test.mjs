@@ -568,3 +568,31 @@ test("release_week_announcement targets public.dynasty_week_announcements withou
     assert.match(fnBody, /case\s+when\s+status\s*=\s*'pending'/i);
   }
 });
+
+test("20261223000022_admin_engineering_board.sql creates dynasty_engineering_tasks with RLS, six statuses, and RPCs", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261223000022_admin_engineering_board.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(sqlText, /create table if not exists public\.dynasty_engineering_tasks/i);
+  assert.match(sqlText, /alter table public\.dynasty_engineering_tasks enable row level security/i);
+  assert.match(sqlText, /revoke all on table public\.dynasty_engineering_tasks from public, anon, authenticated/i);
+  assert.match(sqlText, /grant select, insert, update, delete on table public\.dynasty_engineering_tasks to service_role/i);
+  assert.match(
+    sqlText,
+    /'backlog',\s*'active_kickoff',\s*'in_progress',\s*'in_review',\s*'waiting_on_rob',\s*'done'/,
+  );
+  for (const fn of ["reorder_engineering_tasks", "claim_engineering_kickoff"]) {
+    assert.match(sqlText, new RegExp("create or replace function public\\." + fn, "i"));
+    assert.match(sqlText, new RegExp("revoke all on function public\\." + fn, "i"));
+    assert.match(sqlText, new RegExp("grant execute on function public\\." + fn, "i"));
+  }
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2013\u2014]/);
+
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(schemaText, /create table if not exists public\.dynasty_engineering_tasks/i);
+  assert.match(schemaText, /create or replace function public\.reorder_engineering_tasks/i);
+  assert.match(schemaText, /create or replace function public\.claim_engineering_kickoff/i);
+});
