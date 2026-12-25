@@ -94,12 +94,12 @@ function buildPaginationRow(
       .setLabel("Highlights")
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId("record-book:page:" + category + ":" + Math.max(0, page - 1))
+      .setCustomId("record-book:page:" + category + ":" + Math.max(0, page - 1) + ":prev")
       .setLabel("Previous")
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(page <= 0),
     new ButtonBuilder()
-      .setCustomId("record-book:page:" + category + ":" + Math.min(totalPages - 1, page + 1))
+      .setCustomId("record-book:page:" + category + ":" + Math.min(totalPages - 1, page + 1) + ":next")
       .setLabel("Next")
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(page >= totalPages - 1),
@@ -342,6 +342,7 @@ export async function handleRecordBookButton(interaction: ButtonInteraction): Pr
     } else if (customId.startsWith("record-book:page:")) {
       const rest = customId.slice("record-book:page:".length).split(":");
       const cat = rest[0] ?? "";
+      // Trailing direction (prev or next) keeps the two buttons unique on single page views.
       const page = Number.parseInt(rest[1] ?? "0", 10);
       if (!isRecordCategory(cat) || !Number.isFinite(page)) return true;
       payload = await renderBrowserPayload({ kind: "category", category: cat, page: Math.max(0, page) });
