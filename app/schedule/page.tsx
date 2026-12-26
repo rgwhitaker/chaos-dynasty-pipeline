@@ -1,12 +1,23 @@
 import { ScheduleClient } from "@/components/ScheduleClient";
 import { SiteNav } from "@/components/SiteNav";
 import { loadScheduleData } from "@/lib/website/dashboardData";
+import { resolveScheduleDefaultWeek } from "@/lib/website/scheduleWeekDefault";
 
 export const dynamic = "force-dynamic";
 
-export default async function SchedulePage() {
+interface SchedulePageProps {
+  searchParams?: Promise<{ week?: string | string[] }>;
+}
+
+export default async function SchedulePage({ searchParams }: SchedulePageProps) {
+  const params = searchParams ? await searchParams : {};
   const data = await loadScheduleData();
   const { nav, games, weeks, synced } = data;
+  const initialWeek = resolveScheduleDefaultWeek({
+    weeks,
+    currentWeekLabel: nav.weekLabel,
+    requestedWeek: params.week,
+  });
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -29,7 +40,7 @@ export default async function SchedulePage() {
           </span>
         </div>
 
-        <ScheduleClient games={games} weeks={weeks} synced={synced} />
+        <ScheduleClient games={games} weeks={weeks} synced={synced} initialWeek={initialWeek} />
       </main>
     </div>
   );

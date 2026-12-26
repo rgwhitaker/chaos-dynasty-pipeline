@@ -8,12 +8,16 @@ export interface ScheduleClientProps {
   games: ScheduleGameItem[];
   weeks: string[];
   synced: boolean;
+  /** Week the tab opens on, resolved on the server. */
+  initialWeek?: string;
 }
 
 type FilterKind = "all" | "pvp" | "ranked";
 
-export function ScheduleClient({ games, weeks, synced }: ScheduleClientProps) {
-  const [selectedWeek, setSelectedWeek] = useState<string>(weeks[0] ?? "Week 0");
+export function ScheduleClient({ games, weeks, synced, initialWeek }: ScheduleClientProps) {
+  const [selectedWeek, setSelectedWeek] = useState<string>(
+    initialWeek && weeks.includes(initialWeek) ? initialWeek : (weeks[0] ?? "Week 0"),
+  );
   const [filter, setFilter] = useState<FilterKind>("all");
 
   if (!synced || games.length === 0) {
