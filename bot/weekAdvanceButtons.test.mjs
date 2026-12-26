@@ -370,8 +370,9 @@ test("Daily Drive button returns stored published edition summary + link without
   await hPublished.buttons.handleWeekAdvanceButton(iPub);
   assert.equal(iPub.defers[0].ephemeral, true);
   assert.match(iPub.replies[0].content, /Ohio State Edges Oregon in Week 1 Thriller/);
-  assert.match(iPub.replies[0].content, /Kevin knocked off Al 31-24/);
-  assert.ok(iPub.replies[0].content.includes("https://discord.com/channels/guild-1/chan-news/msg-999"));
+  assert.doesNotMatch(iPub.replies[0].content, /Kevin knocked off Al 31-24/);
+  assert.ok(iPub.replies[0].content.includes("/newsletter/2026/3"));
+  assert.ok(!iPub.replies[0].content.includes("discord.com/channels"));
 
   // No edition exists yet (Preseason)
   const hEmpty = createHarness({ latestPublishedEdition: undefined });

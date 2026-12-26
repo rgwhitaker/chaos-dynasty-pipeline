@@ -27,6 +27,7 @@ test("parseNewsletterRequest matches listed phrases, detects previous, and yield
     "@/bot/memory": { approvedMemoryChannels: () => [] },
     "@/bot/newsletter": { buildNewsletterFrontPagePayload: async () => ({}) },
     "@/bot/store/newsletterEditionStore": { getNewsletterEditionStore: () => ({}) },
+    "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://example.test" + (p === "/" ? "" : p) },
   });
 
   assert.equal(JSON.stringify(mod.parseNewsletterRequest("show me the daily drive")), JSON.stringify({ previous: false }));
@@ -71,6 +72,7 @@ test("handleNewsletterRequest enforces approved channel, serves stored edition w
       }),
     },
     "@/bot/store/newsletterEditionStore": { getNewsletterEditionStore: () => store },
+    "@/lib/website/siteLinks": { siteUrl: (p = "/") => "https://example.test" + (p === "/" ? "" : p) },
   });
 
   const replies = [];
@@ -87,6 +89,8 @@ test("handleNewsletterRequest enforces approved channel, serves stored edition w
   // Approved channel returns stored edition
   approved = ["chan-1"];
   assert.equal(await mod.handleNewsletterRequest(msg, "daily drive", 7), true);
-  assert.equal(replies[1].embeds[0].title, "Stored Edition");
+  assert.match(replies[1].content, /Stored Edition/);
+  assert.match(replies[1].content, /https:\/\/example\.test\/newsletter\/2026\/1/);
+  assert.equal(replies[1].embeds, undefined);
   assert.equal(JSON.stringify(replies[1].allowedMentions), JSON.stringify({ parse: [], repliedUser: false }));
 });
