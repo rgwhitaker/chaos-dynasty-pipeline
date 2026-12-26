@@ -2,6 +2,7 @@
 import { getLeagueConfig } from "@/bot/config";
 import { getSeasonContextService } from "@/bot/seasonContext";
 import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
+import { getNewsletterEditionStore } from "@/bot/store/newsletterEditionStore";
 import { parseSeasonScopeParam } from "@/lib/season/scope";
 import { SiteNav } from "@/components/SiteNav";
 import { AI_DISCLOSURE_TEXT, EA_DISCLAIMER_TEXT } from "@/lib/blitzRoom/disclosure";
@@ -54,6 +55,26 @@ export default async function BlitzRoomArchivePage(props: {
         })
         .catch(() => [])
     : [];
+
+  /* Link each episode to the Daily Drive edition for the same period, when that edition is published. */
+  const dailyDriveByEpisode = new Map<string, { season: number; periodId: number; label: string }>();
+  if (configured && episodes.length > 0) {
+    const editionStore = getNewsletterEditionStore();
+    await Promise.all(
+      episodes.map(async (ep) => {
+        const match = (ep.periodKey ?? "").match(/^(\d+):(\d+):(\d+)$/);
+        if (!match) return;
+        const key = { leagueId: Number(match[1]), season: Number(match[2]), periodId: Number(match[3]) };
+        const edition = await editionStore.get(key).catch(() => undefined);
+        if (edition?.status !== "published") return;
+        dailyDriveByEpisode.set(ep.id, {
+          season: key.season,
+          periodId: key.periodId,
+          label: edition.packet?.editionLabel ?? edition.periodText,
+        });
+      }),
+    );
+  }
 
   const picksByEpisode = new Map<string, BlitzPvpPickRow[]>();
   if (configured && episodes.length > 0) {
@@ -133,7 +154,7 @@ export default async function BlitzRoomArchivePage(props: {
                 : "";
 
               return (
-                <article key={ep.id} className="cd-card flex flex-col gap-4 p-6">
+                <article key={ep.id} id={"episode-" + ep.id} className="cd-card flex flex-col gap-4 p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-full bg-[var(--accent-tint)] px-3 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--accent-primary)]">
@@ -160,6 +181,23 @@ export default async function BlitzRoomArchivePage(props: {
                       {AI_DISCLOSURE_TEXT}
                     </p>
                   </div>
+
+                  {dailyDriveByEpisode.has(ep.id) ? (
+                    <p className="text-sm text-[var(--text-secondary)]">
+                      Built from this week&apos;s Daily Drive:{" "}
+                      <a
+                        href={
+                          "/newsletter/" +
+                          dailyDriveByEpisode.get(ep.id)!.season +
+                          "/" +
+                          dailyDriveByEpisode.get(ep.id)!.periodId
+                        }
+                        className="font-semibold text-[var(--accent-secondary)] hover:underline"
+                      >
+                        Read the {dailyDriveByEpisode.get(ep.id)!.label} edition
+                      </a>
+                    </p>
+                  ) : null}
 
                   {ep.audioUrl ? (
                     <audio

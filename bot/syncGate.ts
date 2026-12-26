@@ -210,9 +210,23 @@ async function runDefaultSilentComputations(
     // The Daily Drive runs after the Rumor Mill so it can quote this week's rumors.
     // It is not awaited: a slow or failed edition never holds up the release or Blitz.
     if (snapshot) {
+      // Mark the run so the Blitz episode, which is dispatched after this, knows an edition is on the way.
+      const drivePeriod = snapshot.response.period;
+      const driveKey = { leagueId: snapshot.response.league_id, season: drivePeriod.season, periodId: drivePeriod.id };
+      const driveRun = await import("@/lib/blitzRoom/dailyDriveWait");
+      const driveRunKey = driveRun.dailyDriveRunKey(driveKey.leagueId, driveKey.season, driveKey.periodId);
+      driveRun.markDailyDriveRun(driveRunKey, "running");
       void import("@/bot/newsletter")
         .then(({ processScheduledNewsletter }) => processScheduledNewsletter(client, snapshot))
-        .catch((err) => logError("Daily Drive generation on gate release failed", err));
+        .then(async () => {
+          const { getNewsletterEditionStore } = await import("@/bot/store/newsletterEditionStore");
+          const edition = await getNewsletterEditionStore().get(driveKey).catch(() => undefined);
+          driveRun.settleDailyDriveRun(driveRunKey, edition);
+        })
+        .catch((err) => {
+          driveRun.markDailyDriveRun(driveRunKey, "failed");
+          logError("Daily Drive generation on gate release failed", err);
+        });
     }
     if (!deps.syncEloOnRelease && !deps.processRecordBookOnRelease && !deps.recomputeAnalytics) {
       const service = getSeasonContextService();

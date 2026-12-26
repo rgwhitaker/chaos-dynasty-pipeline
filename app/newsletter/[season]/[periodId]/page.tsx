@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { SiteNav } from "@/components/SiteNav";
 import { DailyDriveEditionArticle } from "@/components/DailyDriveEdition";
 import { getNewsletterEditionStore } from "@/bot/store/newsletterEditionStore";
+import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
 import { loadNewsletterArchiveData } from "@/lib/website/dashboardData";
 import { hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 
@@ -25,6 +26,16 @@ export default async function NewsletterEditionPage({
       ? await getNewsletterEditionStore().get({ leagueId, season: seasonNum, periodId: periodNum })
       : data.editions.find((e) => e.season === seasonNum && e.periodId === periodNum);
   if (!edition || edition.status !== "published") notFound();
+
+  /* Link to the Blitz Room episode that used this edition as its outline, matched by period. */
+  const periodKey = edition.leagueId + ":" + edition.season + ":" + edition.periodId;
+  const matchingEpisode = hasSupabaseServiceCredentials()
+    ? (
+        await getBlitzRoomStore()
+          .listDeliveredEpisodes({ seasonYear: edition.season, limit: 100 })
+          .catch(() => [])
+      ).find((ep) => ep.periodKey === periodKey && !ep.isDryRun)
+    : undefined;
 
   const index = data.editions.findIndex((e) => e.season === seasonNum && e.periodId === periodNum);
   const newer = index > 0 ? data.editions[index - 1] : undefined;
@@ -51,6 +62,17 @@ export default async function NewsletterEditionPage({
             ) : null}
           </div>
         </nav>
+        {matchingEpisode ? (
+          <p className="text-sm text-[var(--text-secondary)]">
+            This edition is the outline for the Blitz Room episode:{" "}
+            <Link
+              href={"/blitz-room?season=" + matchingEpisode.seasonYear + "#episode-" + matchingEpisode.id}
+              className="font-semibold text-[var(--accent-secondary)] hover:underline"
+            >
+              Listen to {matchingEpisode.weekLabel}
+            </Link>
+          </p>
+        ) : null}
         <DailyDriveEditionArticle edition={edition} />
       </main>
     </div>

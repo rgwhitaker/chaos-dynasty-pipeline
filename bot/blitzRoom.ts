@@ -455,7 +455,7 @@ export async function processSingleClaimedEpisode(
 
   await store.updateEpisodeFields(episode.id, { status: "generating" });
 
-  const packet = deps.buildPacket
+  let packet = deps.buildPacket
     ? await deps.buildPacket(episode)
     : await buildLivePacketForEpisode(
         {
@@ -468,6 +468,11 @@ export async function processSingleClaimedEpisode(
         store,
         memoryStore,
       );
+
+  /* Daily Drive outline: wait (bounded) for this period's edition, then use it as the agenda outline. Falls back to the packet unchanged. */
+  packet = await import("@/bot/blitzRoomDailyDrive")
+    .then(({ applyDailyDriveOutlineForEpisode }) => applyDailyDriveOutlineForEpisode(episode, packet))
+    .catch(() => packet);
 
   /* Pre-script Data-Readiness Gate (DBM-38 Section 5.5): hold BEFORE any LLM call when required inputs are missing. */
   if (packet.readiness?.status === "hold") {
