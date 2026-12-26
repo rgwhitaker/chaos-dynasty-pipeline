@@ -21,14 +21,15 @@ import { getReadyStore } from "@/bot/store/readyStore";
 import { getRoastStore } from "@/bot/store/roastStore";
 import { generateNarrative } from "@/lib/grok/client";
 import { sanitizeNoDashes } from "@/lib/text/noDashes";
-import { LEAGUE_OWNERS, mentionTermsFor, messageMentionsName } from "@/lib/grok/roasts";
+import { LEAGUE_OWNERS, mentionTermsFor, messageMentionsName, refreshLeagueOwnersFromStore } from "@/lib/grok/roasts";
 import { handleWhoIsLiveMessage } from "@/bot/watchParty";
 
 const CHAT_TIMEOUT_MS = 30_000;
 const MAX_CHAT_INPUT_LENGTH = 1_800;
 const MAX_CHAT_RESPONSE_LENGTH = 1_900;
 
-const CHAT_SYSTEM_PROMPT = [
+function buildChatSystemPrompt(): string {
+  return [
   "You are the Chaos Commissioner, a witty, opinionated college football studio analyst",
   "and bot for a private College Football video-game dynasty league. You are not the actual commissioner.",
   "Be helpful first, but sound like an irreverent, sharp-tongued sports analyst among friends.",
@@ -39,7 +40,7 @@ const CHAT_SYSTEM_PROMPT = [
   "or invent rivalries, results, or other league facts:",
   ...LEAGUE_OWNERS.map(({ owner, team }) => `- ${owner}: ${team}`),
   "When talking about a league member, use their known owner nickname rather than their team name.",
-  "For example, say 'Jpatt' rather than 'Indiana Hoosiers (Jpatt)'. Mention their team only when",
+  "For example, say 'JPATT' rather than 'Texas Longhorns (JPATT)'. Mention their team only when",
   "it is relevant or requested. If the owner is unknown, use the team name instead; do not guess.",
   "First identify what the user is asking, using the relevant previous exchange to resolve follow-ups.",
   "Select context that helps answer that question or that the user asks about; ignore unrelated context.",
@@ -78,6 +79,7 @@ const CHAT_SYSTEM_PROMPT = [
   "Do not produce Discord mention syntax or mass pings.",
   "Keep your response appropriate for a public channel and under 1900 characters.",
 ].join("\n");
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -312,8 +314,11 @@ export async function handleBotMention(message: Message): Promise<void> {
         "Current user message:",
         prompt,
       ].join("\n");
+      if (typeof refreshLeagueOwnersFromStore === "function") {
+        await refreshLeagueOwnersFromStore().catch(() => undefined);
+      }
       const response = (
-        await withTimeout(generateNarrative(userPrompt, CHAT_SYSTEM_PROMPT), CHAT_TIMEOUT_MS)
+        await withTimeout(generateNarrative(userPrompt, buildChatSystemPrompt()), CHAT_TIMEOUT_MS)
       ).trim();
       if (!response) {
         throw new Error("Grok returned an empty chat response.");

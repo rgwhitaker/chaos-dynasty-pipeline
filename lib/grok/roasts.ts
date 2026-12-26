@@ -1,43 +1,62 @@
+import {
+  buildCanonicalCoachesFromRows,
+  DEFAULT_CANONICAL_COACHES,
+  loadCanonicalCoaches,
+  type CanonicalCoachIdentity,
+} from "@/lib/coaches/identity";
+import type { CoachWithTenures } from "@/lib/coaches/types";
 import { generateNarrative } from "@/lib/grok/client";
 
-/** Known owners for flavor. `team` is matched against the stored team name. */
-export const LEAGUE_OWNERS: ReadonlyArray<{
+export interface LeagueOwnerEntry {
+  discordUserId: string;
   owner: string;
   team: string;
   note?: string;
-  /** Extra names people use in chat, matched exactly (e.g. "kev"). */
-  aliases?: string[];
-}> = [
-  { owner: "Rob", team: "Iowa", note: "the commissioner" },
-  {
-    owner: "Al",
-    team: "UNLV",
-    aliases: ["Albert"],
-    note: "the league's scorpion weasel: exploits every advantage that isn't technically illegal, morals be damned.",
-  },
-  {
-    owner: "Grice",
-    team: "Stanford",
-    note: "big liberal. impulsive and the easiest owner to tilt; often plays without marking ready, and the league suspects he does it so he's on when the week advances and gets an edge scheduling recruiting visits",
-  },
-  {
-    owner: "Kevin",
-    team: "Florida",
-    note: "a great recruiter and a weak player, who has come close to a natty but never won one; the only owner without a title.",
-    aliases: ["kev"],
-  },
-  { owner: "Tony", team: "Oregon", note: "talks trash and loves pushing buttons." },
-  {
-    owner: "Jpatt",
-    team: "Indiana",
-    note: "the most dangerous owner with the sticks and in player movement on offense.",
-  },
-  {
-    owner: "Derek",
-    team: "Rutgers",
-    note: "very skilled, but when anything goes wrong it is never his fault.",
-  },
-];
+  /** Extra names people use in chat, matched case-insensitively (e.g. "kev"). */
+  aliases?: readonly string[];
+}
+
+function toLeagueOwnerEntry(coach: CanonicalCoachIdentity): LeagueOwnerEntry {
+  return {
+    discordUserId: coach.discordUserId,
+    owner: coach.displayName,
+    team: coach.teamName,
+    ...(coach.note ? { note: coach.note } : {}),
+    ...(coach.aliases ? { aliases: coach.aliases } : {}),
+  };
+}
+
+const leagueOwnersBacking: LeagueOwnerEntry[] =
+  DEFAULT_CANONICAL_COACHES.map(toLeagueOwnerEntry);
+
+/**
+ * Canonical league owners derived from the coaches table (keyed by Discord user ID).
+ * Hydrated on startup/runtime via syncLeagueOwnersFromCoaches / refreshLeagueOwnersFromStore.
+ */
+export const LEAGUE_OWNERS: ReadonlyArray<LeagueOwnerEntry> = leagueOwnersBacking;
+
+/** Replace the live LEAGUE_OWNERS snapshot from canonical coaches table rows. */
+export function syncLeagueOwnersFromCoaches(coaches: readonly CoachWithTenures[]): void {
+  const canonical = buildCanonicalCoachesFromRows(coaches);
+  if (canonical.length === 0) return;
+  leagueOwnersBacking.splice(0, leagueOwnersBacking.length, ...canonical.map(toLeagueOwnerEntry));
+}
+
+/** Refresh LEAGUE_OWNERS from the Supabase coaches table (cached with a 5 minute TTL). */
+export async function refreshLeagueOwnersFromStore(): Promise<ReadonlyArray<LeagueOwnerEntry>> {
+  const canonical = await loadCanonicalCoaches();
+  if (canonical.length > 0) {
+    leagueOwnersBacking.splice(0, leagueOwnersBacking.length, ...canonical.map(toLeagueOwnerEntry));
+  }
+  return LEAGUE_OWNERS;
+}
+
+/** Look up a league owner by their canonical Discord user ID. */
+export function findLeagueOwnerByDiscordId(discordUserId: string): LeagueOwnerEntry | undefined {
+  const key = discordUserId.trim();
+  if (!key) return undefined;
+  return LEAGUE_OWNERS.find((entry) => entry.discordUserId === key);
+}
 
 const MAX_ROAST_LENGTH = 300;
 
