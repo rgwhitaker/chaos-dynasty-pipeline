@@ -218,6 +218,11 @@ async function pollDynastyApi(client: Client): Promise<void> {
 
   // Phase 3: secondary league updates. Each step is isolated so one failure never blocks the rest.
   await runRecordBook(client, snapshot);
+  // The Daily Drive is a website recap, so it runs every period even when organic pacing is on.
+  // It starts here, after the snapshots, and is not awaited, so it never delays Blitz.
+  void runStep("Failed to process the weekly Daily Drive edition", () =>
+    runScheduledNewsletter(client, snapshot),
+  );
   if (!isOrganicPacingEnabled()) {
     // Heavy Discord dumps are retired when organic pacing is enabled; they live on the website and card buttons.
     await runStep("Failed to post the preseason roster analysis", () =>
@@ -225,9 +230,6 @@ async function pollDynastyApi(client: Client): Promise<void> {
     );
     await runScheduledMatchups(client);
     await runStep("Failed to process recruiting news", () => processRecruitingNews(client, snapshot));
-    await runStep("Failed to process the weekly Daily Drive edition", () =>
-      runScheduledNewsletter(client, snapshot),
-    );
   }
   await runStep("Failed to process Chaos Blitz Room mid-week X-posts", () =>
     processBlitzXposts(client, snapshot),

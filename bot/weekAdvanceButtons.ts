@@ -425,27 +425,12 @@ async function handleDailyDriveClick(
     }
 
     const headline = edition.headline?.trim() || edition.editorial?.headline?.trim() || edition.periodText;
-    const subhead = edition.editorial?.subhead?.trim();
-    const summary =
-      edition.editorial?.sections?.results?.trim() ||
-      edition.editorial?.sections?.slate?.trim() ||
-      edition.sections?.results?.trim() ||
-      edition.sections?.slate?.trim();
-    const lines: string[] = [`📰 **The Daily Drive**: **${headline}**`];
-    if (subhead) {
-      lines.push(`*${subhead}*`);
-    }
-    if (summary) {
-      lines.push("", summary.length > 900 ? `${summary.slice(0, 897).trimEnd()}...` : summary);
-    }
-    if (edition.channelId && edition.messageId && interaction.guildId) {
-      lines.push(
-        "",
-        `🔗 [Read the full edition](https://discord.com/channels/${interaction.guildId}/${edition.channelId}/${edition.messageId})`,
-      );
-    } else if (edition.channelId) {
-      lines.push("", `Posted in <#${edition.channelId}>.`);
-    }
+    const label = edition.packet?.editionLabel ?? edition.recap?.label ?? edition.periodText;
+    const lines: string[] = [
+      `📰 **The Daily Drive**: **${headline}**`,
+      "",
+      `🔗 [Read the ${label} edition on the website](${siteUrl(`/newsletter/${edition.season}/${edition.periodId}`)})`,
+    ];
 
     await interaction.editReply({
       content: lines.join("\n").slice(0, 1950),

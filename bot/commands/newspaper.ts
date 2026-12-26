@@ -1,3 +1,4 @@
+import { siteUrl } from "@/lib/website/siteLinks";
 import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
@@ -54,13 +55,13 @@ export const newspaperCommand: BotCommand = {
         const kindLabel =
           edition?.editionKind === "season_preview" ? "Season Preview" : "Weekly Edition";
         const verb = result.outcome === "updated" ? "updated" : "posted";
-        const channelMention = edition?.channelId ? `<#${edition.channelId}>` : "the configured channel";
+        const link = edition ? siteUrl(`/newsletter/${edition.season}/${edition.periodId}`) : siteUrl("/newsletter");
         const omittedSummary =
           result.omitted && result.omitted.length > 0
             ? ` (omitted: ${result.omitted.map((o) => `${o.section}: ${o.reason}`).join("; ")})`
             : "";
         await interaction.editReply({
-          content: `📰 The Daily Drive (${kindLabel}) ${verb} in ${channelMention}.${omittedSummary}`,
+          content: `📰 The Daily Drive (${kindLabel}) ${verb} on the website: ${link}${omittedSummary}`,
         });
         return;
       }
@@ -68,7 +69,7 @@ export const newspaperCommand: BotCommand = {
       if (result.outcome === "not_eligible") {
         await interaction.editReply({
           content:
-            "📰 Could not publish The Daily Drive: set `NEWSPAPER_CHANNEL_ID` or `ANNOUNCE_CHANNEL_ID` to enable posting.",
+            "📰 Could not publish The Daily Drive right now.",
         });
         return;
       }

@@ -2,7 +2,7 @@ import type { Message } from "discord.js";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { logError } from "@/bot/logger";
 import { approvedMemoryChannels } from "@/bot/memory";
-import { buildNewsletterFrontPagePayload } from "@/bot/newsletter";
+import { siteUrl } from "@/lib/website/siteLinks";
 import { getNewsletterEditionStore } from "@/bot/store/newsletterEditionStore";
 
 const NEWSLETTER_INTENT_REGEX =
@@ -90,14 +90,10 @@ export async function handleNewsletterRequest(
       return true;
     }
 
-    const payload = await buildNewsletterFrontPagePayload({
-      packet: edition.packet,
-      editorial: edition.editorial,
-      sections: edition.sections,
-    });
-
+    const headline = edition.headline?.trim() || edition.editorial?.headline?.trim() || edition.periodText;
     await message.reply({
-      ...payload,
+      content: `📰 **The Daily Drive**: **${headline}**
+🔗 [Read the full edition on the website](${siteUrl(`/newsletter/${edition.season}/${edition.periodId}`)})`,
       allowedMentions: { parse: [], repliedUser: false },
     });
     return true;
