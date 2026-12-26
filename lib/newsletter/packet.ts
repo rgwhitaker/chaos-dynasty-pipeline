@@ -406,6 +406,28 @@ function computeStreaks(
   return storylines;
 }
 
+
+/** Drop the sync account's team and swap raw API period text for the in-game week label. */
+function cleanRecruitingMarkdown(
+  markdown: string | undefined,
+  syncTeamNames: string[],
+  slateLabel: string,
+): string | undefined {
+  const trimmed = markdown?.trim();
+  if (!trimmed) return undefined;
+  const lines = trimmed.split("\n").filter((line) => {
+    const lower = line.toLowerCase();
+    const isStanding = /^\s*[-*]?\s*#\d+\b/.test(line);
+    if (!isStanding) return true;
+    return !syncTeamNames.some((team) => lower.includes(team.toLowerCase()));
+  });
+  const label = slateLabel.trim();
+  return lines
+    .map((line) => (label ? line.replace(/\b\d{4}\s+(?:wk\.?|week)\s*\d+\b/gi, label) : line))
+    .join("\n")
+    .trim();
+}
+
 export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterPacket {
   const periodOf = input.periodOfGame ?? defaultPeriodOfGame;
   const omitted: Array<{ section: NewsletterSectionId; reason: string }> = [];
@@ -513,8 +535,11 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
   } else if (!recapInfo) {
     omitted.push({ section: "results", reason: input.omissionHints?.results ?? "no completed games yet" });
   } else {
+    const isSyncGame = (g: Game): boolean =>
+      [g.home, g.away].some((side) => side.user_name?.trim().toLowerCase() === SYNC_ACCOUNT);
+    // Member results only. The sync account's games are never part of the recap.
     const periodGames = input.schedule.filter(
-      (g) => g.kind !== "cpu_vs_cpu" && samePeriod(periodOf(g), recapInfo!),
+      (g) => g.kind !== "cpu_vs_cpu" && samePeriod(periodOf(g), recapInfo!) && !isSyncGame(g),
     );
     const playedGames = periodGames.filter((g) => g.played);
     const unplayedCount = periodGames.length - playedGames.length;
@@ -778,7 +803,15 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
 
   // 5. Recruiting section
   let recruitingSection: NewsletterPacket["recruiting"];
-  const recruitingMd = input.recruitingMarkdown?.trim();
+  const syncTeamNames = input.members
+    .filter((m) => m.user_name?.trim().toLowerCase() === SYNC_ACCOUNT)
+    .map((m) => m.team_name?.trim())
+    .filter((name): name is string => Boolean(name));
+  const recruitingMd = cleanRecruitingMarkdown(
+    input.recruitingMarkdown,
+    syncTeamNames,
+    input.currentSlateLabel,
+  );
   if (recruitingMd) {
     recruitingSection = {
       markdown: recruitingMd,

@@ -85,10 +85,10 @@ function formatSlateLine(game: NewsletterSlateGame, isMarquee: boolean): string 
     const homePct = Math.round(game.homeWinProbability * 100);
     parts.push(`Win prob: ${game.away.teamName} ${awayPct}% / ${game.home.teamName} ${homePct}%`);
   }
-  if (game.talent && (game.talent.awayLineupAverage !== null || game.talent.homeLineupAverage !== null)) {
-    const a = game.talent.awayLineupAverage !== null ? game.talent.awayLineupAverage.toFixed(1) : "n/a";
-    const h = game.talent.homeLineupAverage !== null ? game.talent.homeLineupAverage.toFixed(1) : "n/a";
-    parts.push(`Lineup OVR: ${a} vs ${h}`);
+  if (game.talent && game.talent.awayLineupAverage !== null && game.talent.homeLineupAverage !== null) {
+    parts.push(
+      `Lineup OVR: ${game.talent.awayLineupAverage.toFixed(1)} vs ${game.talent.homeLineupAverage.toFixed(1)}`,
+    );
   }
   if (game.headToHead) {
     const { awayWins, homeWins, ties } = game.headToHead;
@@ -115,14 +115,14 @@ export function buildFallbackEditorial(packet: NewsletterPacket): NewsletterEdit
       topUpset.winnerTeamKey === topUpset.home.team.teamKey
         ? topUpset.away.team.teamName
         : topUpset.home.team.teamName;
-    headline = trimTo(`${winner} Stuns ${loser} in ${packet.recap?.weekLabel ?? packet.periodText}`, 90);
+    headline = trimTo(`${winner} Stuns ${loser} in ${packet.recap?.weekLabel ?? packet.editionLabel ?? packet.periodText}`, 90);
   } else if (topRiser) {
     const delta = Math.round(topRiser.ratingChange);
     headline = trimTo(`${topRiser.coachName} Surges +${delta} in Chaos Elo`, 90);
   } else if (marquee) {
-    headline = trimTo(`${marquee.away.teamName} at ${marquee.home.teamName} Headlines ${packet.periodText}`, 90);
+    headline = trimTo(`${marquee.away.teamName} at ${marquee.home.teamName} Headlines ${packet.editionLabel ?? packet.periodText}`, 90);
   } else {
-    headline = trimTo(`The Daily Drive: ${packet.periodText}`, 90);
+    headline = trimTo(`The Daily Drive: ${packet.editionLabel ?? packet.periodText}`, 90);
   }
 
   const subheadParts: string[] = [];
@@ -138,7 +138,7 @@ export function buildFallbackEditorial(packet: NewsletterPacket): NewsletterEdit
     subheadParts.push(`Game of the Week: ${marquee.away.teamName} @ ${marquee.home.teamName}`);
   }
   const subhead = trimTo(
-    subheadParts.length > 0 ? subheadParts.join(" · ") : `Chaos Dynasty coverage for ${packet.periodText}.`,
+    subheadParts.length > 0 ? subheadParts.join(" · ") : `Chaos Dynasty coverage for ${packet.editionLabel ?? packet.periodText}.`,
     160,
   );
 
@@ -150,7 +150,7 @@ export function buildFallbackEditorial(packet: NewsletterPacket): NewsletterEdit
         ? ` including ${packet.results.upsets.length} upset${packet.results.upsets.length === 1 ? "" : "s"}`
         : "";
     sections.results = trimTo(
-      `${totalGames} league game${totalGames === 1 ? "" : "s"} in the books for ${packet.recap?.weekLabel ?? packet.periodText}${upsetNote}.`,
+      `${totalGames} league game${totalGames === 1 ? "" : "s"} in the books for ${packet.recap?.weekLabel ?? packet.editionLabel ?? packet.periodText}${upsetNote}.`,
       240,
     );
   }
@@ -212,7 +212,7 @@ export function renderNewsletterSections(
 
   if (packet.results) {
     const headerLines = [
-      `**🏈 ${packet.recap?.weekLabel ?? packet.periodText} Results**`,
+      `**🏈 ${packet.recap?.weekLabel ?? packet.editionLabel ?? packet.periodText} Results**`,
       editorial.sections.results ? `*${editorial.sections.results}*` : "",
     ];
     const items: string[] = [];
@@ -242,9 +242,11 @@ export function renderNewsletterSections(
           s.movement && s.movement !== 0
             ? ` (${s.movement > 0 ? `+${s.movement}` : s.movement})`
             : "";
-        return `- **Heisman Watch #${s.heismanRank ?? "?"}${moveStr}:** ${s.playerName} (${s.position}, ${s.teamName}): ${s.statLine}`;
+      const stat = s.statLine?.trim() ? `: ${s.statLine.trim()}` : "";
+      return `- **Heisman Watch #${s.heismanRank ?? "?"}${moveStr}:** ${s.playerName} (${s.position}, ${s.teamName})${stat}`;
       }
-      return `- **${s.award ?? "Player of the Week"}:** ${s.playerName} (${s.position}, ${s.teamName}): ${s.statLine}`;
+      const stat = s.statLine?.trim() ? `: ${s.statLine.trim()}` : "";
+      return `- **${s.award ?? "Player of the Week"}:** ${s.playerName} (${s.position}, ${s.teamName})${stat}`;
     });
     rendered.standouts = fitSectionLines(headerLines, items);
   }

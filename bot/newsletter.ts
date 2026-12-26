@@ -756,8 +756,12 @@ export async function processScheduledNewsletter(
 
   // Eligibility 4: Elo caught up (latestWeek >= R), up to maxWaitPolls
   let eloCaughtUp = false;
+  // When no head to head result has been rated yet, Elo has no week to catch up to.
+  // Waiting would only delay the recap, so publish now and leave Elo movers out.
+  let eloHasRatedWeek = true;
   try {
     const rankings = await getEloRankings(leagueId);
+    eloHasRatedWeek = rankings === undefined ? true : Boolean(rankings.latestWeek);
     eloCaughtUp = Boolean(
       rankings?.latestWeek && compareEloPeriods(rankings.latestWeek, recap) >= 0,
     );
@@ -765,7 +769,7 @@ export async function processScheduledNewsletter(
     logError("Daily Drive scheduled check failed to check Elo rankings", error);
   }
 
-  if (!eloCaughtUp && seenCount < maxWaitPolls) {
+  if (!eloCaughtUp && eloHasRatedWeek && seenCount < maxWaitPolls) {
     return;
   }
 
