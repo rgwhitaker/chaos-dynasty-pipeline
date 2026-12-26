@@ -66,8 +66,8 @@ export function detectRumorLeadPhrase(copyText: string): string {
   const text = copyText.trim();
   const colon = text.indexOf(":");
   if (colon > 0 && colon <= 32) return text.slice(0, colon + 1);
-  const sentence = text.match(/^(.{2,28}?[.!?])(\s|$)/);
-  if (sentence) return sentence[1];
+  const sentence = text.match(/^(.{2,64}?[.!?])(\s|$)/);
+  if (sentence && sentence[1].length < text.length) return sentence[1];
   const comma = text.indexOf(",");
   if (comma > 0 && comma <= 24) return text.slice(0, comma + 1);
   return "";
