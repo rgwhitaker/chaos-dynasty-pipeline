@@ -785,5 +785,93 @@ test("20261224000029_full_roster_storage_index.sql creates the private bucket an
   assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
   assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
   assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
-  assert.ok(schemaText.trimEnd().endsWith(sqlText.trim()), "schema.sql must mirror 000029 byte-identically at the end");
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000029 byte-identically");
+});
+
+test("20261224000030_rumor_mill.sql mirrors schema.sql byte-identically and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261224000030_rumor_mill.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000030 byte-identically");
+});
+
+test("20261226000031_pickem_and_survivor.sql mirrors schema.sql byte-identically and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261226000031_pickem_and_survivor.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000031 byte-identically");
+});
+
+test("20261226000032_portal_scouting.sql mirrors schema.sql byte-identically and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261226000032_portal_scouting.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000032 byte-identically");
+});
+
+test("20261226000033_coach_profiles_avatars_hof.sql mirrors schema.sql byte-identically and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261226000033_coach_profiles_avatars_hof.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000033 byte-identically");
+});
+
+test("20261226000034_watch_party.sql mirrors schema.sql byte-identically and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261226000034_watch_party.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000034 byte-identically");
+});
+
+test("20261226000035_coach_hof_hardening.sql mirrors schema.sql byte-identically and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261226000035_coach_hof_hardening.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.includes(sqlText.trim()), "schema.sql must mirror 000035 byte-identically");
+});
+
+test("20261226000036_ai_usage_ledger.sql creates ai_usage_ledger with RLS, service_role grants, mirrors schema.sql, and has zero dashes", () => {
+  const sqlText = readFileSync(
+    new URL("../supabase/migrations/20261226000036_ai_usage_ledger.sql", import.meta.url),
+    "utf8",
+  );
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  assert.match(sqlText, /create table if not exists public\.ai_usage_ledger/i);
+  assert.match(sqlText, /alter table public\.ai_usage_ledger enable row level security/i);
+  assert.match(sqlText, /revoke all on table public\.ai_usage_ledger from anon, authenticated/i);
+  assert.match(sqlText, /grant select, insert, update, delete on table public\.ai_usage_ledger to service_role/i);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.trimEnd().endsWith(sqlText.trim()), "schema.sql must mirror 000036 byte-identically at the end");
 });

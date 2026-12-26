@@ -21,6 +21,12 @@ import {
 } from "@/lib/season/fullRosterStorage";
 import { formatInGameWeekLabel } from "@/lib/season/labels";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
+import {
+  enforceAndRecordDailyAiCap,
+  getAiUsageLedger,
+  resolvePortalScoutDailyAiCap,
+  type AiUsageLedger,
+} from "@/lib/ai/usageLedger";
 import { runPortalAiScout } from "./aiScout";
 import { evaluateDealbreakerCompatibility } from "./compatibility";
 import { buildDemoPortalProspects } from "./demoData";
@@ -745,6 +751,9 @@ export async function runScoutForMe(input: {
   upsideWeight: number;
   filters?: PortalScoutFilters;
   forceRefresh?: boolean;
+  usageLedger?: AiUsageLedger | null;
+  dailyCap?: number;
+  nowMs?: number;
 }): Promise<PortalScoutAiResult> {
   const dynastyId = getLeagueConfig().dynastyId;
   const upsideWeight = Math.max(0, Math.min(100, Math.round(input.upsideWeight)));
@@ -792,16 +801,41 @@ export async function runScoutForMe(input: {
     shortlistedKeys,
   );
 
-  const ai = await runPortalAiScout({
-    coachDisplayName: input.coach.displayName,
-    teamName: input.coach.teamName,
-    mode,
-    upsideWeight,
-    sourceMode: board.sourceMode,
-    positionNeeds: board.positionNeeds,
-    candidates,
-    fitByKey: board.fitByProspectKey,
-    maxPicks: 5,
+  const usageLedger = input.usageLedger !== undefined ? input.usageLedger : getAiUsageLedger();
+  const dailyLimit = input.dailyCap ?? resolvePortalScoutDailyAiCap();
+
+  const ai = await enforceAndRecordDailyAiCap({
+    ledger: usageLedger,
+    dynastyId,
+    feature: "portal_scout",
+    discordUserId: input.coach.discordUserId,
+    dailyLimit,
+    nowMs: input.nowMs,
+    metadata: {
+      forceRefresh: Boolean(input.forceRefresh),
+      mode,
+      sourceMode: board.sourceMode,
+      filtersHash,
+    },
+    run: async () => {
+      const scoutResult = await runPortalAiScout({
+        coachDisplayName: input.coach.displayName,
+        teamName: input.coach.teamName,
+        mode,
+        upsideWeight,
+        sourceMode: board.sourceMode,
+        positionNeeds: board.positionNeeds,
+        candidates,
+        fitByKey: board.fitByProspectKey,
+        maxPicks: 5,
+      });
+      return {
+        result: scoutResult,
+        model: scoutResult.model,
+        promptTokens: scoutResult.promptTokens ?? 0,
+        completionTokens: scoutResult.completionTokens ?? 0,
+      };
+    },
   });
 
   if (store) {

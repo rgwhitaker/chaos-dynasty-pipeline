@@ -3992,3 +3992,593 @@ alter table public.dynasty_period_storage_objects enable row level security;
 revoke all on table public.dynasty_period_storage_objects from public, anon, authenticated;
 grant select, insert on table public.dynasty_period_storage_objects to service_role;
 grant usage, select on sequence public.dynasty_period_storage_objects_id_seq to service_role;
+
+/* 20261224000030_rumor_mill.sql
+   Recruiting Rumor Mill storage and scheduled drop kind extension. */
+
+create table if not exists public.dynasty_rumor_mill (
+  id uuid primary key default gen_random_uuid(),
+  dynasty_id text not null,
+  league_id integer not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  week_index integer not null,
+  period_key text not null,
+  week_label text not null,
+  dedupe_key text not null,
+  recruit_key bigint not null,
+  recruit_name text not null,
+  recruit_position text not null,
+  recruit_stars integer not null check (recruit_stars between 1 and 5),
+  recruit_stage text not null,
+  subject_team_key bigint not null,
+  subject_team_name text not null,
+  subject_coach_name text not null,
+  rival_team_name text,
+  category_key text not null,
+  severity_tier text not null check (severity_tier in ('calm', 'uneasy', 'frustrated', 'crash_out')),
+  heat_score integer not null check (heat_score between 0 and 100),
+  headline text not null,
+  rumor_text text not null,
+  persona_id text not null,
+  signals_json jsonb not null default '{}'::jsonb,
+  xpost_status text not null default 'pending' check (xpost_status in ('pending', 'posted', 'skipped')),
+  discord_channel_id text,
+  discord_message_id text,
+  posted_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint dynasty_rumor_mill_period_dedupe_unique unique (dynasty_id, period_key, dedupe_key)
+);
+
+create index if not exists dynasty_rumor_mill_archive_idx
+  on public.dynasty_rumor_mill (dynasty_id, season_year desc, week_index desc, heat_score desc);
+
+create index if not exists dynasty_rumor_mill_pending_idx
+  on public.dynasty_rumor_mill (dynasty_id, period_key, xpost_status, heat_score desc);
+
+alter table public.dynasty_rumor_mill enable row level security;
+
+revoke all on table public.dynasty_rumor_mill from anon, authenticated;
+grant select, insert, update, delete on public.dynasty_rumor_mill to service_role;
+
+/* Extend dynasty_scheduled_drops.kind check constraint to include rumor_mill. */
+alter table public.dynasty_scheduled_drops
+  drop constraint if exists dynasty_scheduled_drops_kind_check;
+
+alter table public.dynasty_scheduled_drops
+  add constraint dynasty_scheduled_drops_kind_check
+  check (kind in ('blitz_episode', 'blitz_xpost', 'record_book_alert', 'marquee', 'rumor_mill'));
+
+/* 20261226000031_pickem_and_survivor.sql
+   Weekly Chaos Pick'em and Survivor Pool tables. */
+
+create table if not exists public.pickem_weeks (
+  id uuid primary key default gen_random_uuid(),
+  dynasty_id text not null,
+  league_id integer not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  week_index integer not null,
+  week_label text not null,
+  status text not null default 'open' check (status in ('open', 'locked', 'scored')),
+  lock_at timestamptz,
+  tiebreaker_game_key bigint,
+  tiebreaker_actual_total integer,
+  reminder_message_id text,
+  reminder_posted_at timestamptz,
+  results_message_id text,
+  results_posted_at timestamptz,
+  opened_at timestamptz not null default now(),
+  scored_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint pickem_weeks_unique unique (dynasty_id, season_year, week_index)
+);
+
+create index if not exists pickem_weeks_season_idx
+  on public.pickem_weeks (dynasty_id, season_year desc, week_index desc);
+
+create table if not exists public.pickem_games (
+  id uuid primary key default gen_random_uuid(),
+  dynasty_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  week_index integer not null,
+  game_key bigint not null,
+  sort_order integer not null default 0,
+  category text not null check (category in ('pvp', 'member_vs_ranked', 'top25', 'member_game')),
+  home_team_key bigint not null,
+  home_team_name text not null,
+  home_coach_name text,
+  home_rank integer,
+  away_team_key bigint not null,
+  away_team_name text not null,
+  away_coach_name text,
+  away_rank integer,
+  spread_home numeric(5,1),
+  over_under numeric(5,1),
+  is_tiebreaker boolean not null default false,
+  is_played boolean not null default false,
+  home_score integer,
+  away_score integer,
+  winner_team_key bigint,
+  ats_winner_side text check (ats_winner_side in ('home', 'away', 'push')),
+  commissioner_override boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint pickem_games_unique unique (dynasty_id, season_year, week_index, game_key)
+);
+
+create index if not exists pickem_games_week_idx
+  on public.pickem_games (dynasty_id, season_year, week_index, sort_order asc);
+
+create table if not exists public.pickem_picks (
+  id uuid primary key default gen_random_uuid(),
+  dynasty_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  week_index integer not null,
+  game_key bigint not null,
+  discord_user_id text not null,
+  coach_display_name text not null,
+  coach_team_key bigint,
+  picked_team_key bigint not null,
+  picked_side text not null check (picked_side in ('home', 'away')),
+  pick_mode text not null default 'straight' check (pick_mode in ('straight', 'ats')),
+  result_status text not null default 'pending' check (result_status in ('pending', 'win', 'loss', 'push')),
+  points_awarded numeric(4,1) not null default 0,
+  commissioner_override boolean not null default false,
+  submitted_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint pickem_picks_unique unique (dynasty_id, season_year, week_index, game_key, discord_user_id)
+);
+
+create index if not exists pickem_picks_season_user_idx
+  on public.pickem_picks (dynasty_id, season_year, discord_user_id, week_index);
+
+create table if not exists public.pickem_tiebreakers (
+  id uuid primary key default gen_random_uuid(),
+  dynasty_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  week_index integer not null,
+  discord_user_id text not null,
+  coach_display_name text not null,
+  predicted_total integer not null check (predicted_total between 0 and 250),
+  updated_at timestamptz not null default now(),
+  constraint pickem_tiebreakers_unique unique (dynasty_id, season_year, week_index, discord_user_id)
+);
+
+create table if not exists public.survivor_settings (
+  dynasty_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  max_strikes integer not null default 1 check (max_strikes between 1 and 5),
+  allow_team_reuse boolean not null default false,
+  updated_by_discord_id text,
+  updated_at timestamptz not null default now(),
+  primary key (dynasty_id, season_year)
+);
+
+create table if not exists public.survivor_picks (
+  id uuid primary key default gen_random_uuid(),
+  dynasty_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  week_index integer not null,
+  week_label text not null,
+  discord_user_id text not null,
+  coach_display_name text not null,
+  coach_team_key bigint,
+  game_key bigint not null,
+  picked_team_key bigint not null,
+  picked_team_name text not null,
+  opponent_team_name text not null,
+  result_status text not null default 'pending' check (result_status in ('pending', 'survived', 'eliminated', 'void')),
+  strikes_added integer not null default 0 check (strikes_added in (0, 1)),
+  commissioner_override boolean not null default false,
+  submitted_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint survivor_picks_unique unique (dynasty_id, season_year, week_index, discord_user_id)
+);
+
+create index if not exists survivor_picks_season_user_idx
+  on public.survivor_picks (dynasty_id, season_year, discord_user_id, week_index);
+
+alter table public.pickem_weeks enable row level security;
+alter table public.pickem_games enable row level security;
+alter table public.pickem_picks enable row level security;
+alter table public.pickem_tiebreakers enable row level security;
+alter table public.survivor_settings enable row level security;
+alter table public.survivor_picks enable row level security;
+
+revoke all on table public.pickem_weeks from anon, authenticated;
+revoke all on table public.pickem_games from anon, authenticated;
+revoke all on table public.pickem_picks from anon, authenticated;
+revoke all on table public.pickem_tiebreakers from anon, authenticated;
+revoke all on table public.survivor_settings from anon, authenticated;
+revoke all on table public.survivor_picks from anon, authenticated;
+
+grant select, insert, update, delete on table public.pickem_weeks to service_role;
+grant select, insert, update, delete on table public.pickem_games to service_role;
+grant select, insert, update, delete on table public.pickem_picks to service_role;
+grant select, insert, update, delete on table public.pickem_tiebreakers to service_role;
+grant select, insert, update, delete on table public.survivor_settings to service_role;
+grant select, insert, update, delete on table public.survivor_picks to service_role;
+
+/* 20261226000032_portal_scouting.sql
+   Portal Scouting Tool: private coach shortlists with NIL planning and per-period AI scout cache. */
+
+create table if not exists public.portal_scout_shortlists (
+  id uuid primary key default gen_random_uuid(),
+  dynasty_id text not null,
+  season_year integer not null check (season_year between 1900 and 2200),
+  discord_user_id text not null,
+  team_key bigint not null,
+  prospect_key bigint not null,
+  prospect_name text not null,
+  position text not null default '',
+  archetype text not null default '',
+  stars integer not null default 0 check (stars between 0 and 5),
+  transfer_from text,
+  desired_nil integer not null default 0 check (desired_nil >= 0),
+  planned_nil integer,
+  source_mode text not null default 'portal' check (source_mode in ('portal', 'hs_fallback', 'demo')),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint portal_scout_shortlists_unique unique (dynasty_id, season_year, discord_user_id, prospect_key, source_mode)
+);
+
+create index if not exists portal_scout_shortlists_coach_idx
+  on public.portal_scout_shortlists (dynasty_id, season_year, discord_user_id, source_mode);
+
+create index if not exists portal_scout_shortlists_team_idx
+  on public.portal_scout_shortlists (dynasty_id, season_year, team_key);
+
+alter table public.portal_scout_shortlists enable row level security;
+
+revoke all on table public.portal_scout_shortlists from anon, authenticated;
+grant select, insert, update, delete on public.portal_scout_shortlists to service_role;
+
+create table if not exists public.portal_scout_ai_cache (
+  id uuid primary key default gen_random_uuid(),
+  dynasty_id text not null,
+  period_key text not null,
+  discord_user_id text not null,
+  team_key bigint not null,
+  mode text not null check (mode in ('win_now', 'balanced', 'development')),
+  upside_weight integer not null default 50 check (upside_weight between 0 and 100),
+  source_mode text not null check (source_mode in ('portal', 'hs_fallback', 'demo')),
+  filters_hash text not null,
+  model text not null,
+  summary text not null,
+  picks_json jsonb not null default '[]'::jsonb,
+  prompt_tokens integer,
+  completion_tokens integer,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint portal_scout_ai_cache_unique unique (dynasty_id, period_key, discord_user_id, mode, source_mode, filters_hash)
+);
+
+create index if not exists portal_scout_ai_cache_lookup_idx
+  on public.portal_scout_ai_cache (dynasty_id, period_key, discord_user_id);
+
+alter table public.portal_scout_ai_cache enable row level security;
+
+revoke all on table public.portal_scout_ai_cache from anon, authenticated;
+grant select, insert, update, delete on public.portal_scout_ai_cache to service_role;
+
+/* Canonical Coach Profiles, AI Coach Avatars, and Cross-Version Chaos Hall of Fame.
+   These tables live outside dynasty-scoped tables so coach identities, tenure histories,
+   avatars, and Hall of Fame plaques persist across July 2027 wipes and future CFB versions. */
+
+create table if not exists public.coaches (
+  id uuid primary key default gen_random_uuid(),
+  discord_user_id text not null unique,
+  slug text not null unique,
+  display_name text not null,
+  gamertag text,
+  avatar_url text,
+  avatar_storage_path text,
+  avatar_updated_at timestamptz,
+  bio text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.coach_tenures (
+  id uuid primary key default gen_random_uuid(),
+  coach_id uuid not null references public.coaches(id) on delete cascade,
+  game_version text not null,
+  dynasty_id text not null,
+  league_id integer,
+  member_user_id bigint,
+  team_key integer,
+  school_name text not null,
+  school_slug text,
+  start_season_year integer not null,
+  end_season_year integer,
+  is_active boolean not null default true,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (coach_id, game_version, dynasty_id, school_name, start_season_year)
+);
+
+create index if not exists idx_coach_tenures_coach_active
+  on public.coach_tenures (coach_id, is_active desc, start_season_year desc);
+
+create index if not exists idx_coach_tenures_league_member
+  on public.coach_tenures (league_id, member_user_id);
+
+create table if not exists public.coach_avatar_generations (
+  id uuid primary key default gen_random_uuid(),
+  coach_id uuid not null references public.coaches(id) on delete cascade,
+  requested_by_discord_id text not null,
+  source_storage_path text,
+  status text not null default 'generated'
+    check (status in ('generated', 'selected', 'discarded', 'failed')),
+  model text not null,
+  approach text not null
+    check (approach in ('image_edit', 'vision_fallback')),
+  options_json jsonb not null default '[]'::jsonb,
+  selected_index integer,
+  image_count integer not null default 0,
+  estimated_cost_usd numeric(8,4) not null default 0,
+  error_message text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_coach_avatar_generations_rate_limit
+  on public.coach_avatar_generations (coach_id, created_at desc);
+
+create table if not exists public.hall_of_fame_inductees (
+  id uuid primary key default gen_random_uuid(),
+  coach_id uuid not null references public.coaches(id) on delete cascade,
+  status text not null default 'pending'
+    check (status in ('pending', 'approved', 'rejected')),
+  source text not null default 'auto_proposal'
+    check (source in ('auto_proposal', 'commissioner_manual')),
+  game_version text not null,
+  dynasty_id text,
+  season_year integer,
+  years_label text not null,
+  schools_json jsonb not null default '[]'::jsonb,
+  criterion_key text not null,
+  criterion_label text not null,
+  headline text not null,
+  achievements_json jsonb not null default '[]'::jsonb,
+  citation text,
+  snapshot_avatar_url text,
+  snapshot_display_name text not null,
+  proposed_at timestamptz not null default now(),
+  reviewed_at timestamptz,
+  reviewed_by_discord_id text,
+  review_note text,
+  idempotency_key text unique
+);
+
+create index if not exists idx_hof_inductees_status_version
+  on public.hall_of_fame_inductees (status, game_version, proposed_at desc);
+
+alter table public.coaches enable row level security;
+alter table public.coach_tenures enable row level security;
+alter table public.coach_avatar_generations enable row level security;
+alter table public.hall_of_fame_inductees enable row level security;
+
+grant select, insert, update, delete on
+  public.coaches,
+  public.coach_tenures,
+  public.coach_avatar_generations,
+  public.hall_of_fame_inductees
+  to service_role;
+
+/* Create storage buckets: private for uploaded source photos, public for chosen 512px WebP avatars. */
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('coach-avatar-sources', 'coach-avatar-sources', false, 6291456, array['image/jpeg', 'image/png', 'image/webp']),
+  ('coach-avatars', 'coach-avatars', true, 2097152, array['image/webp', 'image/png', 'image/jpeg'])
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+/* Seed canonical coaches for the 7 league members (pc-sync-01 is never a coach). */
+insert into public.coaches (discord_user_id, slug, display_name, gamertag)
+values
+  ('223514170543308800', 'rob', 'Rob', 'RibFalcon'),
+  ('749815094547841034', 'al', 'Al', 'Alonius38'),
+  ('1391142587934703717', 'tony', 'Tony', 'vAutoBoard'),
+  ('1262477200737828877', 'kevin', 'Kevin', 'Buckeye3333'),
+  ('368190541781008384', 'grice', 'Grice', 'Dodgerblue2544'),
+  ('673571562334453796', 'derek', 'Derek', 'HookJamORWeasel'),
+  ('356284036358078465', 'jpatt', 'JPATT', 'I Jpatt I')
+on conflict (discord_user_id) do update
+  set display_name = coalesce(public.coaches.display_name, excluded.display_name),
+      gamertag = coalesce(public.coaches.gamertag, excluded.gamertag),
+      updated_at = now();
+
+/* Seed the 7 active CFB 27 tenures for dynasty default, league 5659488. */
+with seed_tenures (discord_user_id, member_user_id, team_key, school_name, school_slug) as (
+  values
+    ('223514170543308800', 169583228::bigint, 832438274, 'Alabama', 'alabama'),
+    ('749815094547841034', 169580312::bigint, 832438364, 'Oregon', 'oregon'),
+    ('1391142587934703717', 1005453896963::bigint, 832438293, 'Clemson', 'clemson'),
+    ('1262477200737828877', 246579300::bigint, 832438359, 'Ohio State', 'ohio-state'),
+    ('368190541781008384', 2000474752::bigint, 832438337, 'Miami', 'miami'),
+    ('673571562334453796', 170550045::bigint, 832438312, 'Georgia', 'georgia'),
+    ('356284036358078465', 181907280::bigint, 832438384, 'Texas', 'texas')
+)
+insert into public.coach_tenures (
+  coach_id, game_version, dynasty_id, league_id, member_user_id, team_key,
+  school_name, school_slug, start_season_year, end_season_year, is_active
+)
+select
+  c.id, 'CFB 27', 'default', 5659488, s.member_user_id, s.team_key,
+  s.school_name, s.school_slug, 2026, null, true
+from seed_tenures s
+join public.coaches c on c.discord_user_id = s.discord_user_id
+on conflict (coach_id, game_version, dynasty_id, school_name, start_season_year) do update
+  set league_id = excluded.league_id,
+      member_user_id = excluded.member_user_id,
+      team_key = excluded.team_key,
+      school_slug = excluded.school_slug,
+      updated_at = now();
+
+/* 20261226000034_watch_party.sql
+   PvP stream viewing and Watch Party rooms: coach stream channels, live status,
+   prediction poll votes, reactions, saved VODs and go live post dedupe. */
+
+create table if not exists public.coach_stream_channels (
+  dynasty_id text not null,
+  discord_user_id text not null,
+  platform text not null check (platform in ('twitch', 'youtube', 'kick')),
+  channel_handle text not null,
+  channel_url text not null,
+  youtube_channel_id text,
+  updated_by text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (dynasty_id, discord_user_id, platform)
+);
+
+create table if not exists public.coach_stream_live (
+  dynasty_id text not null,
+  discord_user_id text not null,
+  platform text not null check (platform in ('twitch', 'youtube', 'kick')),
+  is_live boolean not null default false,
+  source text not null default 'manual' check (source in ('manual', 'twitch', 'youtube', 'kick')),
+  title text,
+  game_key bigint,
+  started_at timestamptz,
+  expires_at timestamptz,
+  updated_at timestamptz not null default now(),
+  primary key (dynasty_id, discord_user_id, platform)
+);
+
+create table if not exists public.watch_party_votes (
+  dynasty_id text not null,
+  game_key bigint not null,
+  discord_user_id text not null,
+  pick text not null check (pick in ('home', 'away')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (dynasty_id, game_key, discord_user_id)
+);
+
+create index if not exists watch_party_votes_game_idx
+  on public.watch_party_votes (dynasty_id, game_key);
+
+create table if not exists public.watch_party_reactions (
+  dynasty_id text not null,
+  game_key bigint not null,
+  discord_user_id text not null,
+  reaction text not null check (reaction in ('fire', 'eyes', 'shock', 'clap')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (dynasty_id, game_key, discord_user_id, reaction)
+);
+
+create table if not exists public.watch_party_vods (
+  id uuid primary key default gen_random_uuid(),
+  dynasty_id text not null,
+  game_key bigint not null,
+  discord_user_id text not null,
+  platform text not null check (platform in ('twitch', 'youtube', 'kick')),
+  vod_url text not null,
+  video_id text,
+  title text,
+  created_at timestamptz not null default now(),
+  constraint watch_party_vods_unique unique (dynasty_id, game_key, vod_url)
+);
+
+create index if not exists watch_party_vods_recent_idx
+  on public.watch_party_vods (dynasty_id, created_at desc);
+
+create table if not exists public.watch_party_live_posts (
+  dynasty_id text not null,
+  game_key bigint not null,
+  discord_channel_id text,
+  discord_message_id text,
+  claimed_at timestamptz not null default now(),
+  posted_at timestamptz,
+  primary key (dynasty_id, game_key)
+);
+
+alter table public.coach_stream_channels enable row level security;
+alter table public.coach_stream_live enable row level security;
+alter table public.watch_party_votes enable row level security;
+alter table public.watch_party_reactions enable row level security;
+alter table public.watch_party_vods enable row level security;
+alter table public.watch_party_live_posts enable row level security;
+
+revoke all on table public.coach_stream_channels from anon, authenticated;
+revoke all on table public.coach_stream_live from anon, authenticated;
+revoke all on table public.watch_party_votes from anon, authenticated;
+revoke all on table public.watch_party_reactions from anon, authenticated;
+revoke all on table public.watch_party_vods from anon, authenticated;
+revoke all on table public.watch_party_live_posts from anon, authenticated;
+
+grant select, insert, update, delete on table public.coach_stream_channels to service_role;
+grant select, insert, update, delete on table public.coach_stream_live to service_role;
+grant select, insert, update, delete on table public.watch_party_votes to service_role;
+grant select, insert, update, delete on table public.watch_party_reactions to service_role;
+grant select, insert, update, delete on table public.watch_party_vods to service_role;
+grant select, insert, update, delete on table public.watch_party_live_posts to service_role;
+
+/* Coach profiles, avatars and Hall of Fame hardening.
+   1. Revoke anon and authenticated access on the four coach and Hall of Fame tables.
+   2. Block deletes on coaches so Hall of Fame plaques, tenures and avatars are never cascaded away. */
+
+revoke all on table public.coaches from anon, authenticated;
+revoke all on table public.coach_tenures from anon, authenticated;
+revoke all on table public.coach_avatar_generations from anon, authenticated;
+revoke all on table public.hall_of_fame_inductees from anon, authenticated;
+
+create or replace function public.prevent_coaches_delete()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  raise exception 'Deleting rows from coaches is blocked so Hall of Fame history is preserved.';
+end;
+$$;
+
+drop trigger if exists coaches_block_delete on public.coaches;
+create trigger coaches_block_delete
+  before delete on public.coaches
+  for each row
+  execute function public.prevent_coaches_delete();
+
+drop trigger if exists coaches_block_truncate on public.coaches;
+create trigger coaches_block_truncate
+  before truncate on public.coaches
+  for each statement
+  execute function public.prevent_coaches_delete();
+
+/*
+ * Central AI usage ledger for tracking token spend and enforcing per coach daily caps
+ * across Portal Scout AI and future AI features.
+ */
+
+create table if not exists public.ai_usage_ledger (
+  id uuid primary key default gen_random_uuid(),
+  dynasty_id text not null default 'default',
+  feature text not null,
+  discord_user_id text,
+  model text not null,
+  prompt_tokens integer not null default 0 check (prompt_tokens >= 0),
+  completion_tokens integer not null default 0 check (completion_tokens >= 0),
+  estimated_cost_usd numeric(10, 6) not null default 0 check (estimated_cost_usd >= 0),
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists ai_usage_ledger_feature_user_created_idx
+  on public.ai_usage_ledger (feature, discord_user_id, created_at desc);
+
+create index if not exists ai_usage_ledger_created_idx
+  on public.ai_usage_ledger (created_at desc);
+
+alter table public.ai_usage_ledger enable row level security;
+
+revoke all on table public.ai_usage_ledger from anon, authenticated;
+
+grant select, insert, update, delete on table public.ai_usage_ledger to service_role;

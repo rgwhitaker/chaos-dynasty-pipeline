@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { AiDailyCapError } from "@/lib/ai/usageLedger";
 import {
   requirePortalScoutCoach,
   runScoutForMe,
@@ -52,6 +53,17 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(result, { status: 200, headers: NO_STORE_HEADERS });
   } catch (error) {
+    if (error instanceof AiDailyCapError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          limit: error.limit,
+          used: error.used,
+          resetAt: error.resetAt,
+        },
+        { status: error.status, headers: NO_STORE_HEADERS },
+      );
+    }
     console.error("Failed to run Portal AI Scout", error);
     return NextResponse.json(
       { error: "Could not generate AI scouting picks right now." },
