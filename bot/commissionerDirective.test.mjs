@@ -221,6 +221,7 @@ function loadChat(feedbackMod, grokReply = "Grok reply") {
     },
     "@/bot/commissionerOverrideChat": { handleCommissionerOverrideMessage: async () => false },
     "@/bot/blitzRoomChat": { handleBlitzRoomMessage: async () => false },
+    "@/bot/watchParty": { handleWhoIsLiveMessage: async () => false },
     "@/bot/coachRegistration": { handleCoachNameMessage: async () => false },
     "@/bot/coachHistory": { handleCoachHistoryMessage: async () => false, loadCoachSeasons: async () => [] },
     "@/bot/memory": {
@@ -430,6 +431,7 @@ test("16. Chat guard replaces fake backlog claims and leaves normal answers unch
     "@/bot/feedbackIntake": { handleFeedbackIntake: async () => false },
     "@/bot/commissionerOverrideChat": { handleCommissionerOverrideMessage: async () => false },
     "@/bot/blitzRoomChat": { handleBlitzRoomMessage: async () => false },
+    "@/bot/watchParty": { handleWhoIsLiveMessage: async () => false },
     "@/bot/coachRegistration": { handleCoachNameMessage: async () => false },
     "@/bot/coachHistory": { handleCoachHistoryMessage: async () => false, loadCoachSeasons: async () => [] },
     "@/bot/memory": { approvedMemoryChannels: () => [], formatSharedMemories: () => "", loadSharedMemories: async () => [], withMemoryLock: async (fn) => fn() },

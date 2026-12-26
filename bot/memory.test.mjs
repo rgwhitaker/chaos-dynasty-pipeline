@@ -160,6 +160,7 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
     "@/bot/commissionerOverrideChat": { handleCommissionerOverrideMessage: async () => false },
     "@/bot/blitzRoomChat": { handleBlitzRoomMessage: async () => false },
     "@/bot/memory": memory,
+    "@/bot/watchParty": { handleWhoIsLiveMessage: async () => false },
     "@/bot/coachRegistration": {
       handleCoachNameMessage: async (_message, text) => text === "confirm my coach name",
     },
