@@ -28,7 +28,6 @@ export default async function CommissionerPage() {
               environment.
             </p>
           </section>
-          <CommissionerHallOfFamePanel />
       </main>
       </div>
     );
@@ -108,6 +107,8 @@ export default async function CommissionerPage() {
         </div>
 
         <CommissionerConsole initialState={initialState} initialSync={initialSync} />
+
+        <CommissionerHallOfFamePanel />
       </main>
     </div>
   );

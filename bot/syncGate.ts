@@ -14,6 +14,7 @@ import { recomputeCfbAnalyticsForGate } from "@/bot/analyticsRecompute";
 import { capturePeriodSnapshotsForGate } from "@/bot/periodSnapshots";
 import { generateRumorMillForGate } from "@/bot/rumorMill";
 import { processPickemAndSurvivorForGate } from "@/bot/pickemSurvivor";
+import { syncCoachTenuresForGate } from "@/lib/coaches/tenureSync";
 import { syncEloRankings } from "@/bot/elo";
 import { logBot, logError, logWarn } from "@/bot/logger";
 import { processLeagueRecordBook } from "@/bot/records";
@@ -66,6 +67,7 @@ export interface SyncGateDeps {
   capturePeriodSnapshots?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
   generateRumorMill?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
   processPickemSurvivor?: (client: Client, gate: WeekSyncGateRow) => Promise<void>;
+  syncCoachTenures?: (gate: WeekSyncGateRow) => Promise<unknown>;
   notifyCommissioner?: (
     client: Client,
     leagueId: number,
@@ -193,6 +195,10 @@ async function runDefaultSilentComputations(
     const generateRumors = deps.generateRumorMill ?? generateRumorMillForGate;
     await generateRumors(client, gate).catch((err) =>
       logError("Rumor Mill generation on gate release failed", err),
+    );
+    const syncTenures = deps.syncCoachTenures ?? syncCoachTenuresForGate;
+    await syncTenures(gate).catch((err) =>
+      logError("Coach tenure sync on gate release failed", err),
     );
     const runPickemSurvivor = deps.processPickemSurvivor ?? processPickemAndSurvivorForGate;
     await runPickemSurvivor(client, gate).catch((err) =>

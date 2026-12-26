@@ -6,6 +6,22 @@ import { evaluateSeasonHallOfFameProposals } from "./criteria";
 import { getHallOfFameStore, type HallOfFameRepository } from "./store";
 import type { SeasonCloseCoachMetrics } from "./types";
 
+/** The tenure a coach held during a season, preferring the one active at the end of it. */
+export function tenureForSeason<T extends { startSeasonYear: number; endSeasonYear: number | null; isActive: boolean }>(
+  tenures: readonly T[],
+  seasonYear: number,
+): T | null {
+  const covering = tenures.filter(
+    (t) => t.startSeasonYear <= seasonYear && (t.endSeasonYear === null || t.endSeasonYear >= seasonYear),
+  );
+  if (covering.length === 0) return null;
+  const sorted = [...covering].sort((a, b) => {
+    if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+    return b.startSeasonYear - a.startSeasonYear;
+  });
+  return sorted[0] ?? null;
+}
+
 function norm(s: string | null | undefined): string {
   return (s ?? "").trim().toLowerCase();
 }
@@ -56,10 +72,11 @@ export async function queueHallOfFameProposalsForSeasonClose(input: {
   }
 
   const metrics: SeasonCloseCoachMetrics[] = coaches.map((coach) => {
-    const memberId = coach.activeTenure?.memberUserId ?? null;
-    const teamKey = coach.activeTenure?.teamKey ?? null;
-    const schoolName = coach.activeTenure?.schoolName ?? "Unassigned";
-    const schoolSlug = coach.activeTenure?.schoolSlug ?? null;
+    const seasonTenure = tenureForSeason(coach.tenures, input.closingSeasonYear) ?? coach.activeTenure;
+    const memberId = seasonTenure?.memberUserId ?? null;
+    const teamKey = seasonTenure?.teamKey ?? null;
+    const schoolName = seasonTenure?.schoolName ?? "Unassigned";
+    const schoolSlug = seasonTenure?.schoolSlug ?? null;
 
     const matchRow = (r: { memberUserId: number; coachName: string }) =>
       (memberId !== null && r.memberUserId === memberId) || norm(r.coachName) === norm(coach.displayName);

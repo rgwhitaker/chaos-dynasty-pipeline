@@ -22,6 +22,7 @@ import {
   type SeasonTransitionResult,
 } from "@/lib/season";
 import { queueHallOfFameProposalsForSeasonClose } from "@/lib/hof/rollover";
+import { syncCoachTenures } from "@/lib/coaches/tenureSync";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 
 const globalForSeason = globalThis as typeof globalThis & {
@@ -110,11 +111,24 @@ export function getSeasonTransitionDispatcher(): SeasonTransitionDispatcher {
       if (!event.isSeasonRollover || !event.from) {
         return "skipped";
       }
+      /* Proposals read the closing season's tenures first, then tenures roll forward to the new season. */
       const res = await queueHallOfFameProposalsForSeasonClose({
         dynastyId: event.dynastyId,
         leagueId: event.leagueId,
         closingSeasonYear: event.from.seasonYear,
       });
+      try {
+        const tenureSync = await syncCoachTenures({
+          seasonYear: event.to.seasonYear,
+          dynastyId: event.dynastyId,
+          rollover: true,
+        });
+        logBot(
+          "Coach tenure sync at rollover: " + tenureSync.openedTenures + " opened, " + tenureSync.closedTenures + " closed, " + tenureSync.createdCoaches + " new coach(es).",
+        );
+      } catch (error) {
+        logError("Coach tenure sync at season rollover failed", error);
+      }
       logBot(
         `Hall of Fame rollover listener queued ${res.inserted} proposal(s) (skipped ${res.skipped}) for Season ${event.from.seasonYear}.`,
       );
