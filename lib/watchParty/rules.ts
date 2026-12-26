@@ -1,3 +1,5 @@
+import { normalizeScheduleWeekIndex } from "@/bot/weekAdvanceCardData";
+import { formatGranularWeekLabel } from "@/lib/season/labels";
 /**
  * Pure Watch Party rules: who may do what, poll locking, live expiry and go live dedupe.
  */
@@ -128,6 +130,23 @@ export function pickGameForLiveCoach(
   return sorted[0]?.gameKey ?? null;
 }
 
+/** Unposted go-live claims expire after 10 minutes so a crashed process cannot wedge alerts. */
+export const LIVE_POST_CLAIM_TTL_MS = 10 * 60 * 1000;
+
+/** Returns true when a go-live claim has never been posted and is older than the TTL. */
+export function isLivePostClaimStale(
+  claimedAt: string | null | undefined,
+  postedAt: string | null | undefined,
+  nowMs = Date.now(),
+  ttlMs = LIVE_POST_CLAIM_TTL_MS,
+): boolean {
+  if (postedAt) return false;
+  if (!claimedAt) return true;
+  const claimedMs = Date.parse(claimedAt);
+  if (!Number.isFinite(claimedMs)) return true;
+  return nowMs - claimedMs >= ttlMs;
+}
+
 export interface LivePostClaimStore {
   /** Insert a claim for the game. Resolves true only for the first caller. */
   claimLivePost(gameKey: number): Promise<boolean>;
@@ -182,4 +201,22 @@ export function isWhoIsLivePrompt(prompt: string): boolean {
     .replace(/\s+/g, " ")
     .trim();
   return /^(who'?s|who is|whos) (live|streaming)( now| right now)?$/.test(cleaned) || /^(live now|streams|who'?s on stream)$/.test(cleaned);
+}
+
+/**
+ * Resolve Watch Party week index and granular CFB 27 display label.
+ * API week 1 corresponds to schedule index 1 ("Week 0"), so missing displayed_week
+ * uses formatGranularWeekLabel(weekIndex) instead of off-by-one "Week " + apiWeek.
+ */
+export function resolveWatchPartyWeek(
+  displayedWeek: string | null | undefined,
+  apiWeek: number,
+  season: number,
+): { weekIndex: number; weekLabel: string } {
+  const trimmed = displayedWeek?.trim();
+  const weekIndex = (trimmed ? normalizeScheduleWeekIndex(trimmed, season) : undefined) ?? apiWeek;
+  return {
+    weekIndex,
+    weekLabel: formatGranularWeekLabel(weekIndex),
+  };
 }

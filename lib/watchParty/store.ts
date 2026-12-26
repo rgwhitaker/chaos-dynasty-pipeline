@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getLeagueConfig } from "@/bot/config";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 import type { StreamPlatform } from "./channels";
+import { LIVE_POST_CLAIM_TTL_MS } from "./rules";
 import type { LivePostClaimStore, ReactionKey } from "./rules";
 
 export interface StreamChannelRow {
@@ -275,11 +276,25 @@ export class SupabaseWatchPartyStore implements WatchPartyStore {
     if (error) throw new Error("Failed to save recording: " + error.message);
   }
 
-  async claimLivePost(gameKey: number): Promise<boolean> {
+  async claimLivePost(gameKey: number, nowMs = Date.now()): Promise<boolean> {
+    const staleBeforeIso = new Date(nowMs - LIVE_POST_CLAIM_TTL_MS).toISOString();
+    const { error: expireError } = await this.client
+      .from("watch_party_live_posts")
+      .delete()
+      .eq("dynasty_id", this.dynastyId)
+      .eq("game_key", gameKey)
+      .is("posted_at", null)
+      .lt("claimed_at", staleBeforeIso);
+    if (expireError) throw new Error("Failed to expire stale live post claim: " + expireError.message);
+
     const { data, error } = await this.client
       .from("watch_party_live_posts")
       .upsert(
-        { dynasty_id: this.dynastyId, game_key: gameKey },
+        {
+          dynasty_id: this.dynastyId,
+          game_key: gameKey,
+          claimed_at: new Date(nowMs).toISOString(),
+        },
         { onConflict: "dynasty_id,game_key", ignoreDuplicates: true },
       )
       .select("game_key");

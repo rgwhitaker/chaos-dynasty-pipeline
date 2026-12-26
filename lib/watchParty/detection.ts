@@ -1,7 +1,8 @@
 /**
  * Automatic live detection.
  * Twitch: Helix Get Streams, needs TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET.
- * YouTube: Data API search for a live broadcast, needs YOUTUBE_API_KEY.
+ * YouTube: disabled by default (Data API search burns 100 quota units per call).
+ * Opt in explicitly with WATCH_YOUTUBE_DETECTION=on alongside YOUTUBE_API_KEY.
  * Kick: public channel endpoint, no credentials needed.
  * Without credentials, coaches use the manual Go Live button instead.
  */
@@ -12,10 +13,15 @@ export interface DetectionAvailability {
   kick: boolean;
 }
 
+export function isYoutubeDetectionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const flag = env.WATCH_YOUTUBE_DETECTION?.trim().toLowerCase();
+  return flag === "on" || flag === "true" || flag === "1";
+}
+
 export function detectionAvailability(env: NodeJS.ProcessEnv = process.env): DetectionAvailability {
   return {
     twitch: Boolean(env.TWITCH_CLIENT_ID?.trim() && env.TWITCH_CLIENT_SECRET?.trim()),
-    youtube: Boolean(env.YOUTUBE_API_KEY?.trim()),
+    youtube: Boolean(env.YOUTUBE_API_KEY?.trim()) && isYoutubeDetectionEnabled(env),
     kick: env.WATCH_KICK_DETECTION?.trim().toLowerCase() !== "off",
   };
 }

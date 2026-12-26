@@ -6,7 +6,7 @@ import { getWeekIndexFromApiPeriod } from "@/bot/dynastyWeekSync";
 import { getMatchupPreviewStore, type MatchupPreviewMetadata } from "@/bot/store/matchupPreviewStore";
 import { getRecordBookStore } from "@/bot/store/recordBookStore";
 import { teamLogoSlug } from "@/bot/ui/teamLogos";
-import { normalizeScheduleWeekIndex } from "@/bot/weekAdvanceCardData";
+import { resolveWatchPartyWeek } from "./rules";
 import { CFB_MEDIA_PERSONALITIES } from "@/lib/commentary/personalities";
 import { hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 import { loadScheduleData, teamAccentColor, type NavMeta } from "@/lib/website/dashboardData";
@@ -219,11 +219,12 @@ export async function loadWatchLeague(): Promise<WatchLeague> {
         return (holder ? holder.coachName + " holds " : "Record: ") + r.displayLabel + " (" + r.displayValue + ")";
       });
 
+    const resolvedWeek = resolveWatchPartyWeek(g.displayed_week, g.week, g.season);
     const base: Omit<WatchGame, "pregameNote"> = {
       gameKey: g.key,
       season: g.season,
-      weekIndex: normalizeScheduleWeekIndex(g.displayed_week, g.season) ?? g.week,
-      weekLabel: g.displayed_week || "Week " + g.week,
+      weekIndex: resolvedWeek.weekIndex,
+      weekLabel: resolvedWeek.weekLabel,
       date: g.date,
       played: Boolean(g.played),
       home: { coach: homeCoach, score: g.played ? g.home.score : null, isHome: true },
