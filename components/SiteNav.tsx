@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { href: "/watch", label: "Watch" },
   { href: "/rosters", label: "Rosters" },
   { href: "/recruiting", label: "Recruiting" },
+  { href: "/portal-scout", label: "Portal Scout" },
   { href: "/rumor-mill", label: "Rumor Mill" },
   { href: "/records", label: "Record Book" },
   { href: "/coaches", label: "Coaches" },
