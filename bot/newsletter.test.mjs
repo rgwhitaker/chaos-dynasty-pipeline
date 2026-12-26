@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { createTsLoader } from "../lib/season/testLoader.mjs";
+const coachIdentityLib = createTsLoader().load("lib/coaches/identity.ts");
 import crypto from "node:crypto";
 import { NotFoundError } from "cfb27-dynasty";
 
@@ -60,7 +62,7 @@ function buildHarness(overrides = {}) {
   const dynastyMembersLib = loadTs("./dynastyMembers.ts", {
     "@/lib/dynasty/coachName": coachNameLib,
   });
-  const roastsLib = loadTs("../lib/grok/roasts.ts", { "@/lib/grok/client": {} });
+  const roastsLib = loadTs("../lib/grok/roasts.ts", { "@/lib/grok/client": {}, "@/lib/coaches/identity": coachIdentityLib });
   const packetLib = loadTs("../lib/newsletter/packet.ts", {
     "@/lib/elo": eloLib,
     "@/lib/dynasty/coachName": coachNameLib,

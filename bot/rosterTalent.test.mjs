@@ -10,21 +10,35 @@ const nodeRequire = createRequire(import.meta.url);
 /** Load real modules recursively, replacing only the given dependencies. */
 function createLoader(overrides) {
   const modules = new Map();
-  const load = (name) => {
+  const loadFrom = (name, fromDir = null) => {
     if (name in overrides) return overrides[name];
-    if (!name.startsWith("@/")) return nodeRequire(name);
-    if (!modules.has(name)) {
+    let resolved = name;
+    if (name.startsWith("./") || name.startsWith("../")) {
+      if (!fromDir) return nodeRequire(name);
+      const joined = new URL(name, new URL(`../${fromDir}/`, import.meta.url));
+      const root = new URL("../", import.meta.url);
+      if (joined.pathname.endsWith(".json")) {
+        return JSON.parse(readFileSync(joined, "utf8"));
+      }
+      resolved = "@/" + joined.pathname.slice(root.pathname.length).replace(/\.ts$/, "");
+    } else if (!name.startsWith("@/")) {
+      return nodeRequire(name);
+    }
+    if (resolved in overrides) return overrides[resolved];
+    if (!modules.has(resolved)) {
       const exports = {};
-      modules.set(name, exports);
-      const source = readFileSync(new URL(`../${name.slice(2)}.ts`, import.meta.url), "utf8");
+      modules.set(resolved, exports);
+      const rel = resolved.slice(2);
+      const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+      const source = readFileSync(new URL(`../${rel}.ts`, import.meta.url), "utf8");
       const compiled = ts.transpileModule(source, {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
       }).outputText;
-      new Function("exports", "require", compiled)(exports, load);
+      new Function("exports", "require", compiled)(exports, (child) => loadFrom(child, dir));
     }
-    return modules.get(name);
+    return modules.get(resolved);
   };
-  return load;
+  return (name) => loadFrom(name, null);
 }
 
 let nextKey = 1;
