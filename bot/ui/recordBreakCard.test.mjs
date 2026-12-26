@@ -31,6 +31,7 @@ const personasMod = loadTs("../../lib/records/personas.ts", {
 });
 const cardMod = loadTs("./recordBreakCard.ts", {
   "./teamLogos": teamLogos,
+  "./xpostCardShared": loadTs("./xpostCardShared.ts"),
 });
 
 test("renders valid 984x566 PNG for broken record with two team logos", async () => {

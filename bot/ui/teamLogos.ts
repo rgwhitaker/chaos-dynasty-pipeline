@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { logWarn } from "@/bot/logger";
-import logoData from "./teamLogoData.json";
-import manifestData from "./teamLogoManifest.json";
+import logoDataImport from "./teamLogoData.json";
+import manifestDataImport from "./teamLogoManifest.json";
 
 export interface TeamLogoManifestEntry {
   slug: string;
@@ -10,6 +10,47 @@ export interface TeamLogoManifestEntry {
   mascot?: string;
   file: string;
 }
+
+/*
+ * Some CommonJS test loaders resolve relative imports as TypeScript modules,
+ * which turns a JSON array into an empty object, and a default import can also
+ * arrive wrapped as { default: ... }. Normalize both, and if the import did not
+ * yield real data, read the bundled JSON from disk instead.
+ */
+function unwrapJsonModule(mod: unknown): unknown {
+  if (mod && typeof mod === "object" && "default" in (mod as Record<string, unknown>) && !Array.isArray(mod)) {
+    return (mod as { default: unknown }).default;
+  }
+  return mod;
+}
+
+function readBundledJson(fileName: string): unknown {
+  const fs = process.getBuiltinModule("node:fs");
+  const candidates = [
+    join(process.cwd(), "bot", "ui", fileName),
+    join(process.cwd(), fileName),
+  ];
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(fs.readFileSync(candidate, "utf8"));
+    } catch {
+      /* try next */
+    }
+  }
+  return undefined;
+}
+
+const logoDataCandidate = unwrapJsonModule(logoDataImport);
+const logoData = (
+  logoDataCandidate && typeof logoDataCandidate === "object" && Object.keys(logoDataCandidate).length > 0
+    ? logoDataCandidate
+    : readBundledJson("teamLogoData.json")
+) as Record<string, string>;
+
+const manifestCandidate = unwrapJsonModule(manifestDataImport);
+const manifestData = (
+  Array.isArray(manifestCandidate) ? manifestCandidate : readBundledJson("teamLogoManifest.json")
+) as TeamLogoManifestEntry[];
 
 const MANIFEST: readonly TeamLogoManifestEntry[] = manifestData;
 
