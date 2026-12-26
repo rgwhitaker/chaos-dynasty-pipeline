@@ -327,3 +327,21 @@ test("duplicate/concurrent publish posts once, and admin force edits existing me
   assert.equal(h.editedMessages.length, 0);
   assert.equal(h.sentMessages.length, 0);
 });
+
+test("Daily Drive publishes on the first check when Elo has no rated head to head week", async () => {
+  const h = buildHarness({
+    maxWaitPolls: 6,
+    getEloRankings: async () => ({
+      leagueId: 7,
+      kFactor: 24,
+      rankings: [],
+      unregistered: [],
+      recentChanges: [],
+    }),
+  });
+  await h.mod.processScheduledNewsletter(h.fakeClient, h.defaultSnapshot);
+  const stored = await h.store.get({ leagueId: 7, season: 2026, periodId: 4 });
+  assert.equal(stored?.status, "published");
+  await h.mod.processScheduledNewsletter(h.fakeClient, h.defaultSnapshot);
+  assert.equal((await h.store.get({ leagueId: 7, season: 2026, periodId: 4 }))?.attempts ?? 1, stored?.attempts ?? 1);
+});
