@@ -4,6 +4,8 @@ import test from "node:test";
 import vm from "node:vm";
 import * as discord from "discord.js";
 import ts from "typescript";
+import { createTsLoader } from "../lib/season/testLoader.mjs";
+const coachIdentityLib = createTsLoader().load("lib/coaches/identity.ts");
 
 function loadModule(path, dependencies, globals = {}) {
   const source = readFileSync(new URL(path, import.meta.url), "utf8");
@@ -264,6 +266,7 @@ test("roast generation sends no personal context and sanitizes generic responses
   let prompt;
   let system;
   const roasts = loadModule("../lib/grok/roasts.ts", {
+    "@/lib/coaches/identity": coachIdentityLib,
     "@/lib/grok/client": {
       generateNarrative: async (value, instructions) => {
         prompt = value;

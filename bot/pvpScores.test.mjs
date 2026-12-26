@@ -6,6 +6,7 @@ import test from "node:test";
 import vm from "node:vm";
 import * as discord from "discord.js";
 import ts from "typescript";
+import { createTsLoader } from "../lib/season/testLoader.mjs";
 
 function loadModule(path, dependencies) {
   const source = readFileSync(new URL(path, import.meta.url), "utf8");
@@ -22,8 +23,10 @@ function loadModule(path, dependencies) {
   return exports;
 }
 
+const identityHelpers = createTsLoader().load("lib/coaches/identity.ts");
 const roastHelpers = loadModule("../lib/grok/roasts.ts", {
   "@/lib/grok/client": {},
+  "@/lib/coaches/identity": identityHelpers,
 });
 const weekSchedule = loadModule("../lib/weekSchedule.ts", {});
 
@@ -243,7 +246,7 @@ test("full ledger, standings, and head-to-head include older pages and exclude o
   const summary = ledger.summarizePvpScores(await f.loadAllPvpScores("guild", "10"));
   assert.equal(summary.confirmedGames, 526);
   assert.equal(summary.coachRecords.find((record) => record.name === "Rob").wins, 524);
-  const matchup = summary.headToHead.find((record) => record.coachOne === "Jpatt" && record.coachTwo === "Rob");
+  const matchup = summary.headToHead.find((record) => record.coachOne === "JPATT" && record.coachTwo === "Rob");
   assert.equal(matchup.coachOneWins, 1);
   assert.equal(matchup.coachTwoWins, 524);
   assert.equal(matchup.ties, 1);
@@ -261,15 +264,15 @@ test("full ledger, standings, and head-to-head include older pages and exclude o
   assert.ok(await ledger.handlePvpLedgerRequest(msg, "rank each member by winning percentage", ["Iowa", "Indiana"]));
   assert.match(msg.payload.content, /526 confirmed game/);
   assert.match(msg.payload.content, /Rob: 99\.7% \(524-1-1\)/);
-  assert.match(msg.payload.content, /Jpatt: 0\.3% \(1-524-1\)/);
+  assert.match(msg.payload.content, /JPATT: 0\.3% \(1-524-1\)/);
   assert.ok(await ledger.handlePvpLedgerRequest(msg, "tell me the winning percentage for each team", ["Iowa", "Indiana"]));
   assert.match(msg.payload.content, /Iowa: 99\.7% \(524-1-1\)/);
   assert.ok(await ledger.handlePvpLedgerRequest(msg, "tell me the wins and losses between Rob and Jpatt", []));
   assert.match(msg.payload.content, /526 confirmed game/);
-  assert.match(msg.payload.content, /Rob 524 wins, Jpatt 1 wins, 1 ties/);
+  assert.match(msg.payload.content, /Rob 524 wins, JPATT 1 wins, 1 ties/);
   assert.ok(await ledger.handlePvpLedgerRequest(msg, "print out all the logged games in a table", []));
   const table = msg.payload.files[0].attachment.toString("utf8");
-  assert.match(table, /2027 \| Week 0 \| Jpatt \(Indiana\) \| 10 \| Rob \(Iowa\) \| 30 \| Indiana/);
+  assert.match(table, /2027 \| Week 0 \| JPATT \(Indiana\) \| 10 \| Rob \(Iowa\) \| 30 \| Indiana/);
   assert.doesNotMatch(table, /2030 \| Week 1/);
   assert.ok(await ledger.handlePvpLedgerRequest(f.message("30"), "print all games", []));
   const denied = f.message("30");
@@ -367,7 +370,7 @@ test("the reported 2026 Week 0 game is confirmed and saved with the correct home
   const msg = f.message();
   await f.handleScoreMessage(msg, "in 2026 Week 0, Al beat Jpatt 38 to 16. Al was at home.", entries);
   assert.match(msg.payload.content, /Al \(UNLV\): \*\*38\*\*/);
-  assert.match(msg.payload.content, /Jpatt \(Indiana\): \*\*16\*\*/);
+  assert.match(msg.payload.content, /JPATT \(Indiana\): \*\*16\*\*/);
   assert.match(msg.payload.content, /Home: Al \(UNLV\)/);
   await f.handleScoreButton(f.click(msg.payload.components[0].toJSON().components[0].custom_id));
   const [stored] = await f.store.listScores("guild", ["10"], 20);
@@ -410,14 +413,14 @@ test("a missing historical assignment uses the registered user's current team wi
   const msg = f.message();
   await f.handleScoreMessage(msg, "in 2026 Week 0, Al beat Jpatt 38 to 16. Al was at home.", entries);
   assert.match(msg.payload.content, /Al \(Michigan\): \*\*38\*\*/);
-  assert.match(msg.payload.content, /Jpatt \(Florida\): \*\*16\*\*/);
+  assert.match(msg.payload.content, /JPATT \(Florida\): \*\*16\*\*/);
   assert.match(msg.payload.content, /currently registered teams/);
   await f.handleScoreButton(f.click(msg.payload.components[0].toJSON().components[0].custom_id));
   const [stored] = await f.store.listScores("guild", ["10"], 20);
-  assert.equal(stored.teamOneCoach, "Jpatt");
+  assert.equal(stored.teamOneCoach, "JPATT");
   assert.equal(stored.teamTwoCoach, "Al");
   const [context] = await f.loadAllPvpScores("guild", "20");
-  assert.equal(context.teamOneCoach, "Jpatt");
+  assert.equal(context.teamOneCoach, "JPATT");
   assert.equal(context.teamTwoCoach, "Al");
   f.setSeasons([{
     year: 2026, revisionId: "history-two",
@@ -558,7 +561,7 @@ test("historical assignments resolve old programs and prevent stale score confir
   await f.handleScoreMessage(fresh, "Rob beat Jpatt", f.entries);
   await f.handleScoreButton(f.click(fresh.payload.components[0].toJSON().components[0].custom_id));
   const [context] = await f.loadAllPvpScores("guild", "20");
-  assert.equal(context.teamOneCoach, "Jpatt");
+  assert.equal(context.teamOneCoach, "JPATT");
   assert.equal(context.teamTwoCoach, "Rob");
 });
 

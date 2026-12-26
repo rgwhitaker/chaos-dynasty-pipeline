@@ -5,6 +5,8 @@ import test from "node:test";
 import vm from "node:vm";
 import * as discord from "discord.js";
 import ts from "typescript";
+import { createTsLoader } from "../lib/season/testLoader.mjs";
+const coachIdentityLib = createTsLoader().load("lib/coaches/identity.ts");
 
 function loadModule(path, dependencies) {
   const source = readFileSync(new URL(path, import.meta.url), "utf8");
@@ -25,7 +27,7 @@ function setup() {
     "@/lib/supabase/service": {},
   });
   const store = new InMemoryCoachHistoryStore();
-  const roastHelpers = loadModule("../lib/grok/roasts.ts", { "@/lib/grok/client": {} });
+  const roastHelpers = loadModule("../lib/grok/roasts.ts", { "@/lib/grok/client": {}, "@/lib/coaches/identity": coachIdentityLib });
   let response = { isHistory: false, assignments: [] };
   const history = loadModule("./coachHistory.ts", {
     "node:crypto": crypto,
@@ -108,7 +110,7 @@ test("season rosters require reporter confirmation and corrections preserve othe
   await f.handleCoachHistoryButton(f.click(correction.payload.components[0].toJSON().components[0].custom_id));
   const assignments = (await f.loadCoachSeasons("guild", "10"))[0].assignments;
   assert.equal(assignments.find((entry) => entry.coach === "Rob").program, "Oregon");
-  assert.equal(assignments.find((entry) => entry.coach === "Jpatt").program, "Indiana");
+  assert.equal(assignments.find((entry) => entry.coach === "JPATT").program, "Indiana");
 });
 
 test("history rejects stale updates, conflicting programs, and unapproved channels", async () => {
