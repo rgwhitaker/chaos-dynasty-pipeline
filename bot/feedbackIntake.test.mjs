@@ -1,4 +1,257 @@
-[... earlier output omitted: 254 lines, 8400 characters dropped from the start ...]
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import ts from "typescript";
+
+function loadTsModule(relativePath, dependencies) {
+  const source = readFileSync(new URL(relativePath, import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      esModuleInterop: true,
+    },
+  }).outputText;
+  const mod = { exports: {} };
+  const load = (name) => {
+    if (name in dependencies) return dependencies[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  };
+  vm.runInThisContext(`(function(exports, require, module) {${compiled}\n})`)(mod.exports, load, mod);
+  return mod.exports;
+}
+
+function loadCoachName() {
+  return loadTsModule("../lib/dynasty/coachName.ts", {});
+}
+
+function loadPermissions(overrides = {}) {
+  const warnings = [];
+  const mod = loadTsModule("./permissions.ts", {
+    "discord.js": { PermissionFlagsBits: { ManageGuild: 32n } },
+    "@/bot/logger": {
+      logWarn: (msg, ...args) => warnings.push([msg, ...args]),
+      ...overrides.logger,
+    },
+  });
+  return { ...mod, warnings };
+}
+
+function loadFeedbackStore(overrides = {}) {
+  return loadTsModule("./store/feedbackIntakeStore.ts", {
+    "node:crypto": crypto,
+    "@/lib/supabase/service": {
+      hasSupabaseServiceCredentials: () => false,
+      getSupabaseServiceClient: () => {
+        throw new Error("Supabase not configured in test");
+      },
+      ...overrides.supabase,
+    },
+  });
+}
+
+function createFeedbackModule(overrides = {}) {
+  const logs = { bot: [], warn: [], error: [] };
+  const permissions = overrides.permissions ?? loadPermissions();
+  const coachName = loadCoachName();
+  const storeModule = overrides.storeModule ?? loadFeedbackStore();
+  const store = overrides.store ?? new storeModule.InMemoryFeedbackIntakeStore();
+
+  const feedbackIntent = loadTsModule("./feedbackIntent.ts", {});
+  const replyContext = loadTsModule("./replyContext.ts", {
+    "@/lib/dynasty/coachName": coachName,
+  });
+  const noDashes = loadTsModule("../lib/text/noDashes.ts", {});
+  const hasCreds = overrides.hasSupabaseCredentials ?? (() => true);
+
+  const mod = loadTsModule("./feedbackIntake.ts", {
+    "node:crypto": crypto,
+    "@/bot/feedbackIntent": feedbackIntent,
+    "@/bot/replyContext": replyContext,
+    "@/lib/supabase/service": { hasSupabaseServiceCredentials: hasCreds },
+    "@/lib/text/noDashes": noDashes,
+    "@/bot/config": {
+      getLeagueConfig: () => ({
+        dynastyId: "default",
+        startWeek: 0,
+        advanceThreshold: null,
+        commissionerRoleId: "1270857109885423758",
+        ...overrides.config,
+      }),
+    },
+    "@/bot/dynastyStatus": {
+      getDynastyStatusSnapshot:
+        overrides.getDynastyStatusSnapshot ??
+        (async () => ({
+          response: { league_id: 123, members: [] },
+          links: [],
+          pulledAt: "2026-12-23T14:00:00.000Z",
+          periodDisplayName: "Preseason",
+        })),
+    },
+    "@/bot/logger": {
+      logBot: (msg, ...args) => logs.bot.push([msg, ...args]),
+      logWarn: (msg, ...args) => logs.warn.push([msg, ...args]),
+      logError: (msg, ...args) => logs.error.push([msg, ...args]),
+    },
+    "@/bot/permissions": {
+      hasCommissionerRole: permissions.hasCommissionerRole,
+    },
+    "@/bot/store/dynastyMemberLinks": {
+      getDynastyMemberLinkStore: () => ({
+        listForLeague: overrides.listForLeague ?? (async () => []),
+      }),
+    },
+    "@/bot/store/feedbackIntakeStore": {
+      getFeedbackIntakeStore: () => store,
+    },
+    "@/lib/dynasty/coachName": coachName,
+  });
+
+  return { mod, store, storeModule, logs, permissions };
+}
+
+function makeMember({ id = "111", displayName = "MemberNick", roleIds = [], partial = false } = {}) {
+  return {
+    id,
+    displayName,
+    partial,
+    roles: {
+      cache: new Set(roleIds),
+    },
+  };
+}
+
+function makeMessage(overrides = {}) {
+  const replies = [];
+  const attachmentsMap = new Map();
+  for (const [idx, url] of (overrides.attachments ?? []).entries()) {
+    attachmentsMap.set(String(idx), { url });
+  }
+
+  const author = {
+    id: "223514170543308800",
+    username: "rob_user",
+    globalName: "RobGlobal",
+    bot: false,
+    ...overrides.author,
+  };
+
+  const member =
+    "member" in overrides
+      ? overrides.member
+      : makeMember({
+          id: author.id,
+          displayName: "RobServerNick",
+          roleIds: ["1270857109885423758"],
+        });
+
+  const guildMembersFetch =
+    overrides.fetchMember ??
+    (async () => {
+      throw new Error("member not found");
+    });
+
+  const inGuildVal = overrides.inGuild ?? true;
+
+  const message = {
+    id: overrides.id ?? "800000000000000001",
+    guildId: overrides.guildId ?? "1262440958897688688",
+    channelId: overrides.channelId ?? "700000000000000001",
+    url:
+      overrides.url ??
+      "https://discord.com/channels/1262440958897688688/700000000000000001/800000000000000001",
+    content: overrides.content ?? "<@999> bug: The ready button does nothing",
+    system: overrides.system ?? false,
+    author,
+    member,
+    guild: {
+      members: {
+        fetch: guildMembersFetch,
+      },
+    },
+    channel: overrides.channel ?? { id: "700000000000000001", name: "lobby" },
+    attachments: attachmentsMap,
+    createdAt: overrides.createdAt ?? new Date("2026-12-23T14:00:00.000Z"),
+    mentions: {
+      users: new Set(overrides.mentionedUserIds ?? ["999"]),
+    },
+    client: {
+      user: { id: "999" },
+    },
+    inGuild() {
+      return inGuildVal;
+    },
+    async reply(payload) {
+      replies.push(payload);
+      return payload;
+    },
+  };
+
+  return { message, replies };
+}
+
+function assertSilentMention(reply) {
+  assert.deepEqual(reply.allowedMentions, { parse: [], repliedUser: false });
+}
+
+// ---------------------------------------------------------------------------
+// 1–7. Parsing
+// ---------------------------------------------------------------------------
+
+test("parseFeedbackIntake maps all supported prefixes to the right kind", () => {
+  const { mod } = createFeedbackModule();
+  const cases = [
+    ["suggestion: add dark mode", "suggestion", "add dark mode"],
+    ["feature: weekly power rankings", "suggestion", "weekly power rankings"],
+    ["feature request: export CSV", "suggestion", "export CSV"],
+    ["feedback: card looks awesome", "suggestion", "card looks awesome"],
+    ["bug: ready button stuck", "bug", "ready button stuck"],
+    ["bug report: score wrong", "bug", "score wrong"],
+  ];
+  for (const [input, expectedKind, expectedContent] of cases) {
+    const parsed = mod.parseFeedbackIntake(input);
+    assert.equal(parsed.matched, true, input);
+    assert.equal(parsed.kind, expectedKind, input);
+    assert.equal(parsed.content, expectedContent, input);
+    assert.equal(parsed.empty, false, input);
+    assert.equal(parsed.truncated, false, input);
+  }
+});
+
+test("parseFeedbackIntake handles case-insensitivity, spaces around colon, and mention stripping", () => {
+  const { mod } = createFeedbackModule();
+
+  const p1 = mod.parseFeedbackIntake("BUG: crash on load");
+  assert.equal(p1.matched, true);
+  assert.equal(p1.kind, "bug");
+  assert.equal(p1.content, "crash on load");
+
+  const p2 = mod.parseFeedbackIntake("Feature Request :   show Elo delta  ");
+  assert.equal(p2.matched, true);
+  assert.equal(p2.kind, "suggestion");
+  assert.equal(p2.content, "show Elo delta");
+
+  const p3 = mod.parseFeedbackIntake("bug :   extra spaces");
+  assert.equal(p3.matched, true);
+  assert.equal(p3.kind, "bug");
+  assert.equal(p3.content, "extra spaces");
+
+  // Mention stripping as done by handleBotMention (both <@id> and <@!id>, including trailing)
+  for (const raw of ["<@999> bug: broken card", "<@!999> suggestion: add stats", "bug: trailing mention <@999>"]) {
+    const stripped = raw.replace(/<@!?999>/g, "").trim();
+    const parsed = mod.parseFeedbackIntake(stripped);
+    assert.equal(parsed.matched, true, raw);
+    assert.equal(parsed.empty, false, raw);
+  }
+});
+
+test("parseFeedbackIntake preserves multi-line text and collapses 3+ blank lines to 2", () => {
+  const { mod } = createFeedbackModule();
+  const parsed = mod.parseFeedbackIntake("bug: line 1\r\nline 2\r\n\r\n\r\n\r\nline 3\n\n\nline 4");
+  assert.equal(parsed.matched, true);
   assert.equal(parsed.content, "line 1\nline 2\n\nline 3\n\nline 4");
 });
 
