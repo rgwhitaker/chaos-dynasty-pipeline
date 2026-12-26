@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { CommissionerConsole } from "@/components/CommissionerConsole";
+import { CommissionerHallOfFamePanel } from "@/components/CommissionerHallOfFamePanel";
 import { SiteNav } from "@/components/SiteNav";
 import { isCommissionerChecksConfigured } from "@/lib/auth/discordOAuth";
 import { hasCommissionerRoleStrict, lookupGuildMember } from "@/lib/auth/guildMember";
@@ -27,7 +28,8 @@ export default async function CommissionerPage() {
               environment.
             </p>
           </section>
-        </main>
+          <CommissionerHallOfFamePanel />
+      </main>
       </div>
     );
   }

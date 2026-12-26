@@ -14,7 +14,7 @@ export type WebsiteSeasonPhaseId =
 
 export type SeasonStatus = "active" | "completed" | "archived";
 
-export type SeasonSurface = "bot" | "blitz_room" | "website" | "record_book" | "elo";
+export type SeasonSurface = "bot" | "blitz_room" | "website" | "record_book" | "elo" | "hall_of_fame";
 
 export type SurfaceReceiptStatus = "ok" | "skipped" | "failed";
 

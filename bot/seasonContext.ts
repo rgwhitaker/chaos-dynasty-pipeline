@@ -21,6 +21,7 @@ import {
   type SeasonTransitionEvent,
   type SeasonTransitionResult,
 } from "@/lib/season";
+import { queueHallOfFameProposalsForSeasonClose } from "@/lib/hof/rollover";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 
 const globalForSeason = globalThis as typeof globalThis & {
@@ -101,6 +102,21 @@ export function getSeasonTransitionDispatcher(): SeasonTransitionDispatcher {
       }
       logBot(
         `Bot rollover listener completed: Season ${event.from.seasonYear} closed, Season ${event.to.seasonYear} (${event.to.label}) active.`,
+      );
+      return "ok";
+    });
+
+    dispatcher.register("hall_of_fame", async (event: SeasonTransitionEvent) => {
+      if (!event.isSeasonRollover || !event.from) {
+        return "skipped";
+      }
+      const res = await queueHallOfFameProposalsForSeasonClose({
+        dynastyId: event.dynastyId,
+        leagueId: event.leagueId,
+        closingSeasonYear: event.from.seasonYear,
+      });
+      logBot(
+        `Hall of Fame rollover listener queued ${res.inserted} proposal(s) (skipped ${res.skipped}) for Season ${event.from.seasonYear}.`,
       );
       return "ok";
     });
