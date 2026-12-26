@@ -31,6 +31,7 @@ export type NewsletterSectionId =
   | "elo"
   | "recruiting"
   | "records"
+  | "rumors"
   | "slate"
   | "storylines";
 
@@ -104,6 +105,20 @@ export interface NewsletterSlateGame {
   headToHead?: { homeWins: number; awayWins: number; ties: number };
   rivalry: boolean;
   marqueeScore: number;
+  /** True when both sides are league members. */
+  memberVsMember: boolean;
+  /** Set when a late backfill finds the slate game already played. */
+  finalScore?: { away: number; home: number };
+}
+
+export interface NewsletterRumorHighlight {
+  headline: string;
+  text: string;
+  recruitName: string;
+  subjectTeamName: string;
+  subjectCoachName: string;
+  rivalTeamName?: string;
+  heatScore: number;
 }
 
 export interface NewsletterStoryline {
@@ -131,6 +146,9 @@ export interface NewsletterPacket {
   elo?: NewsletterEloSection;
   recruiting?: { markdown: string; leaderTeamKey?: number };
   records?: { markdown: string };
+  rumors?: NewsletterRumorHighlight[];
+  /** In-game label for this edition, such as Week 1. */
+  editionLabel?: string;
   slate?: { games: NewsletterSlateGame[]; marquee?: NewsletterSlateGame };
   storylines?: NewsletterStoryline[];
   omitted: Array<{ section: NewsletterSectionId; reason: string }>;
@@ -199,6 +217,7 @@ export interface NewsletterPacketInput {
   eloGames?: EloGame[];
   recruitingMarkdown?: string;
   recordBookMarkdown?: string;
+  rumors?: NewsletterRumorHighlight[];
   recruitingLeaderTeamKey?: number;
   standings?: Standing[];
   talent?: RosterTalentReport;
@@ -790,12 +809,17 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
   );
   const totalEloRanked = input.elo?.rankings.length ?? 0;
 
+  const isSyncSide = (side: GameSide): boolean =>
+    side.user_name?.trim().toLowerCase() === SYNC_ACCOUNT;
+  // Next slate: every league member game in the current in-game week, including games
+  // against CPU opponents. Games already played (late backfill) stay listed with the final score.
   const upcomingHumanGames = input.schedule.filter(
     (g) =>
-      !g.played &&
+      g.kind !== "cpu_vs_cpu" &&
       normalizeText(g.displayed_week) === slateLabelNorm &&
-      isHumanSide(g.home) &&
-      isHumanSide(g.away),
+      !isSyncSide(g.home) &&
+      !isSyncSide(g.away) &&
+      (isHumanSide(g.home) || isHumanSide(g.away)),
   );
 
   if (upcomingHumanGames.length > 0) {
@@ -872,10 +896,14 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
         ...(headToHead ? { headToHead } : {}),
         rivalry,
         marqueeScore,
+        memberVsMember: isHumanSide(game.home) && isHumanSide(game.away),
+        ...(game.played ? { finalScore: { away: game.away.score, home: game.home.score } } : {}),
       };
     });
 
-    slateGames.sort((a, b) => a.gameKey - b.gameKey);
+    slateGames.sort(
+      (a, b) => Number(b.memberVsMember) - Number(a.memberVsMember) || a.gameKey - b.gameKey,
+    );
     const marquee = [...slateGames].sort(
       (a, b) => b.marqueeScore - a.marqueeScore || a.gameKey - b.gameKey,
     )[0];
@@ -969,6 +997,8 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
     ...(eloSection ? { elo: eloSection } : {}),
     ...(recruitingSection ? { recruiting: recruitingSection } : {}),
     ...(input.recordBookMarkdown?.trim() ? { records: { markdown: input.recordBookMarkdown.trim() } } : {}),
+    ...(input.rumors && input.rumors.length > 0 ? { rumors: input.rumors.slice(0, 5) } : {}),
+    editionLabel: input.currentSlateLabel,
     ...(slateSection ? { slate: slateSection } : {}),
     ...(storylinesSection ? { storylines: storylinesSection } : {}),
     omitted,

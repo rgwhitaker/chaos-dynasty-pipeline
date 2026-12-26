@@ -65,9 +65,9 @@ function formatResultLine(game: NewsletterResultGame): string {
   let upsetTag = "";
   if (game.upset) {
     if (game.upset.basis === "elo" && game.upset.underdogWinProbability !== undefined) {
-      upsetTag = ` — UPSET (${Math.round(game.upset.underdogWinProbability * 100)}% pregame)`;
+      upsetTag = `: UPSET (${Math.round(game.upset.underdogWinProbability * 100)}% pregame)`;
     } else {
-      upsetTag = " — UPSET";
+      upsetTag = ": UPSET";
     }
   }
   return `- ${awayStr} @ ${homeStr}${upsetTag}`;
@@ -76,6 +76,9 @@ function formatResultLine(game: NewsletterResultGame): string {
 function formatSlateLine(game: NewsletterSlateGame, isMarquee: boolean): string {
   const prefix = isMarquee ? "⭐ " : "- ";
   const matchup = `**${teamLabel(game.away)} @ ${teamLabel(game.home)}**`;
+  if (game.finalScore) {
+    return `${prefix}${matchup}: Final ${game.finalScore.away} to ${game.finalScore.home}`;
+  }
   const parts: string[] = [];
   if (game.awayWinProbability !== undefined && game.homeWinProbability !== undefined) {
     const awayPct = Math.round(game.awayWinProbability * 100);
@@ -83,8 +86,8 @@ function formatSlateLine(game: NewsletterSlateGame, isMarquee: boolean): string 
     parts.push(`Win prob: ${game.away.teamName} ${awayPct}% / ${game.home.teamName} ${homePct}%`);
   }
   if (game.talent && (game.talent.awayLineupAverage !== null || game.talent.homeLineupAverage !== null)) {
-    const a = game.talent.awayLineupAverage !== null ? game.talent.awayLineupAverage.toFixed(1) : "—";
-    const h = game.talent.homeLineupAverage !== null ? game.talent.homeLineupAverage.toFixed(1) : "—";
+    const a = game.talent.awayLineupAverage !== null ? game.talent.awayLineupAverage.toFixed(1) : "n/a";
+    const h = game.talent.homeLineupAverage !== null ? game.talent.homeLineupAverage.toFixed(1) : "n/a";
     parts.push(`Lineup OVR: ${a} vs ${h}`);
   }
   if (game.headToHead) {
@@ -92,7 +95,7 @@ function formatSlateLine(game: NewsletterSlateGame, isMarquee: boolean): string 
     const tiePart = ties > 0 ? `-${ties}` : "";
     parts.push(`H2H: ${awayWins}-${homeWins}${tiePart}${game.rivalry ? " (Rivalry)" : ""}`);
   }
-  return parts.length > 0 ? `${prefix}${matchup} — ${parts.join(" · ")}` : `${prefix}${matchup}`;
+  return parts.length > 0 ? `${prefix}${matchup}: ${parts.join(" · ")}` : `${prefix}${matchup}`;
 }
 
 export function buildFallbackEditorial(packet: NewsletterPacket): NewsletterEditorial {
@@ -170,6 +173,13 @@ export function buildFallbackEditorial(packet: NewsletterPacket): NewsletterEdit
   if (packet.recruiting) {
     sections.recruiting = trimTo("The latest commits, class rankings, and recruiting battles across the dynasty.", 240);
   }
+  if (packet.rumors && packet.rumors.length > 0) {
+    const top = packet.rumors[0];
+    sections.rumors = trimTo(
+      `${top.recruitName} and ${top.subjectTeamName} lead this week's Rumor Mill chatter.`,
+      240,
+    );
+  }
   if (packet.slate) {
     sections.slate = trimTo(
       marquee
@@ -232,9 +242,9 @@ export function renderNewsletterSections(
           s.movement && s.movement !== 0
             ? ` (${s.movement > 0 ? `+${s.movement}` : s.movement})`
             : "";
-        return `- **Heisman Watch #${s.heismanRank ?? "?"}${moveStr}:** ${s.playerName} (${s.position}, ${s.teamName}) — ${s.statLine}`;
+        return `- **Heisman Watch #${s.heismanRank ?? "?"}${moveStr}:** ${s.playerName} (${s.position}, ${s.teamName}): ${s.statLine}`;
       }
-      return `- **${s.award ?? "Player of the Week"}:** ${s.playerName} (${s.position}, ${s.teamName}) — ${s.statLine}`;
+      return `- **${s.award ?? "Player of the Week"}:** ${s.playerName} (${s.position}, ${s.teamName}): ${s.statLine}`;
     });
     rendered.standouts = fitSectionLines(headerLines, items);
   }
@@ -257,7 +267,7 @@ export function renderNewsletterSections(
       const delta = Math.round(r.ratingChange);
       const deltaStr = delta > 0 ? ` (+${delta})` : delta < 0 ? ` (${delta})` : "";
       const teamSuffix = r.teamName ? ` · ${r.teamName}` : "";
-      items.push(`${r.rank}. **${r.coachName}**${teamSuffix} — **${Math.round(r.rating)}**${deltaStr} (${r.record})`);
+      items.push(`${r.rank}. **${r.coachName}**${teamSuffix}: **${Math.round(r.rating)}**${deltaStr} (${r.record})`);
     }
     rendered.elo = fitSectionLines(headerLines, items);
   }
@@ -280,9 +290,18 @@ export function renderNewsletterSections(
     rendered.records = fitSectionLines(headerLines, recordLines);
   }
 
+  if (packet.rumors && packet.rumors.length > 0) {
+    const headerLines = [
+      "**🗣️ Rumor Mill**",
+      editorial.sections.rumors ? `*${editorial.sections.rumors}*` : "",
+    ];
+    const items = packet.rumors.map((r) => `- **${r.headline}:** ${r.text}`);
+    rendered.rumors = fitSectionLines(headerLines, items);
+  }
+
   if (packet.slate) {
     const headerLines = [
-      `**🗓️ Upcoming Slate (${packet.periodText})**`,
+      `**🗓️ Upcoming Slate (${packet.editionLabel ?? packet.periodText})**`,
       editorial.sections.slate ? `*${editorial.sections.slate}*` : "",
     ];
     const marqueeKey = packet.slate.marquee?.gameKey;

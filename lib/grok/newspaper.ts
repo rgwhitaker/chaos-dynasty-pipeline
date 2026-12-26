@@ -52,6 +52,7 @@ const VALID_SECTION_IDS: readonly NewsletterSectionId[] = [
   "elo",
   "recruiting",
   "records",
+  "rumors",
   "slate",
   "storylines",
 ];
@@ -462,6 +463,20 @@ function collectAllowedNames(packet: NewsletterPacket): string[] {
   if (packet.recruiting) {
     add(packet.recruiting.markdown);
   }
+  if (packet.records) {
+    add(packet.records.markdown);
+  }
+  if (packet.rumors) {
+    for (const r of packet.rumors) {
+      add(r.headline);
+      add(r.text);
+      add(r.recruitName);
+      add(r.subjectTeamName);
+      add(r.subjectCoachName);
+      add(r.rivalTeamName);
+    }
+  }
+  add(packet.editionLabel);
   if (packet.slate) {
     for (const g of packet.slate.games) {
       add(g.away.teamName);
@@ -486,6 +501,7 @@ function presentSections(packet: NewsletterPacket): Set<NewsletterSectionId> {
   if (packet.elo) present.add("elo");
   if (packet.recruiting) present.add("recruiting");
   if (packet.records) present.add("records");
+  if (packet.rumors && packet.rumors.length > 0) present.add("rumors");
   if (packet.slate) present.add("slate");
   if (packet.storylines && packet.storylines.length > 0) present.add("storylines");
   return present;
@@ -513,6 +529,21 @@ export function findEditorialGroundingViolations(
     ...Object.values(editorial.sections).filter((v): v is string => Boolean(v)),
     ...editorial.storylineCallouts,
   ];
+
+  // 1b. Banned wording: dashes, sync account, rumor mechanic terms, letter grades, raw API week labels
+  const banned: Array<[RegExp, string]> = [
+    [/\u2014|\u2013|--/, "Dashes are not allowed."],
+    [/pc-sync-01/i, "The sync account must never be mentioned."],
+    [/playing style/i, 'The phrase "playing style" is not allowed.'],
+    [/deal[\s-]?breaker/i, 'The phrase "deal breaker" is not allowed.'],
+    [/\b(?:grade[sd]?|grading)\b[^.!?]{0,30}\b[ABCDF][+-]?\b|\b[ABCDF][+-]?\s+grade/i, "Letter grades must never be shown."],
+    [/\b\d{4}\s+(?:wk|week)\s*\d+/i, "Use in-game week labels such as Week 1, not raw API period text."],
+  ];
+  for (const text of allStrings) {
+    for (const [re, message] of banned) {
+      if (re.test(text) && !violations.includes(message)) violations.push(message);
+    }
+  }
 
   // 2. Every integer or decimal must appear in the packet's allowed number set
   const seenBadNumbers = new Set<string>();
@@ -604,6 +635,10 @@ function buildDailyDriveUserPrompt(
     "- Do NOT add any new numbers.",
     "- Do NOT write about sections missing from the packet.",
     "- Return raw JSON only (no markdown code fences).",
+    "- Refer to coaches by the preferred display names in the packet.",
+    "- Use in-game week labels such as Week 0 or Week 1.",
+    "- Never mention pc-sync-01. Never use em dashes, en dashes, or double hyphens.",
+    "- Never write playing style or deal breaker, and never show letter grades.",
   );
 
   if (priorViolations && priorViolations.length > 0) {
@@ -672,8 +707,12 @@ export async function generateNewsletterEditorial(
       return { editorial: retryEditorial, model };
     }
 
+    console.warn(
+      `Daily Drive editorial failed grounding twice for period ${packet.periodId}; using fallback copy. Violations: ${retryViolations.join(" | ")}`,
+    );
     return { editorial: buildFallbackEditorial(packet), model: "fallback" };
-  } catch {
+  } catch (error) {
+    console.error(`Daily Drive Grok editorial failed for period ${packet.periodId}; using fallback copy`, error);
     return { editorial: buildFallbackEditorial(packet), model: "fallback" };
   }
 }
