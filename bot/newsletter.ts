@@ -9,9 +9,9 @@ import {
 import { NotFoundError, type Award, type Game, type HeismanRank, type Standing } from "cfb27-dynasty";
 import {
   getGuildId,
-  getNewsletterChannelId,
   getNewsletterMaxWaitPolls,
   isNewsletterAutoPostEnabled,
+  getLeagueConfig,
 } from "@/bot/config";
 import { loadCoachSeasons } from "@/bot/coachHistory";
 import {
@@ -31,6 +31,9 @@ import { loadAllPvpScores } from "@/bot/pvpScores";
 import { getWeeklyRecruitingHighlights } from "@/bot/recruiting";
 import { formatRecordBookNewsletterSection, getWeeklyRecordBookWatch } from "@/bot/records";
 import { getRosterTalentReport, isDynastyNotSyncedError } from "@/bot/rosterTalent";
+import { getRecordBookStore } from "@/bot/store/recordBookStore";
+import { getRumorMillStore } from "@/lib/rumorMill";
+import type { NewsletterRumorHighlight } from "@/lib/newsletter/packet";
 import { getEloStore } from "@/bot/store/eloStore";
 import {
   getNewsletterEditionStore,
@@ -356,9 +359,56 @@ export async function loadNewsletterInputs(options: {
     logError("Daily Drive failed to load Record Book Watch", error);
     return undefined;
   });
-  const recordBookMarkdown = recordBookWatch
+  let recordBookMarkdown = recordBookWatch
     ? formatRecordBookNewsletterSection(recordBookWatch)?.markdown
     : undefined;
+  // Include marks still waiting on an organic Discord drop, so the recap lists every new mark.
+  try {
+    const events = await getRecordBookStore().listEventsForPeriod(leagueId, period.season, period.id, [
+      "posted",
+      "rolled_to_digest",
+      "pending",
+    ]);
+    const pending = events.filter((e) => e.alertStatus === "pending");
+    if (pending.length > 0) {
+      const byMember = buildCoachDisplayNameMap(snapshot.links);
+      const byTeam = buildCoachDisplayNameByTeamKey(snapshot.links);
+      const lines = pending.map((evt) => {
+        const coach =
+          (evt.holderMemberUserId !== undefined ? byMember.get(evt.holderMemberUserId) : undefined) ??
+          (evt.holderTeamKey !== undefined ? byTeam.get(evt.holderTeamKey) : undefined) ??
+          evt.holderTeamName ??
+          "League";
+        const who = evt.holderPlayerName ? `${evt.holderPlayerName} (${coach})` : coach;
+        const team = evt.holderTeamName ? ` (${evt.holderTeamName})` : "";
+        return `• **${evt.newDisplayValue}** by ${who}${team}`;
+      });
+      recordBookMarkdown = [recordBookMarkdown, "**New Marks This Week**", ...lines].filter(Boolean).join("\n");
+    }
+  } catch (error) {
+    logError("Daily Drive failed to load pending Record Book marks", error);
+  }
+
+  let rumors: NewsletterRumorHighlight[] = [];
+  try {
+    const periodKey = `${leagueId}:${period.season}:${period.id}`;
+    const rows = await getRumorMillStore().listRumorsForPeriod(getLeagueConfig().dynastyId, periodKey);
+    rumors = rows
+      .filter((r) => r.xpostStatus !== "skipped")
+      .sort((a, b) => b.heatScore - a.heatScore)
+      .slice(0, 5)
+      .map((r) => ({
+        headline: r.headline,
+        text: r.rumorText,
+        recruitName: r.recruitName,
+        subjectTeamName: r.subjectTeamName,
+        subjectCoachName: r.subjectCoachName,
+        ...(r.rivalTeamName ? { rivalTeamName: r.rivalTeamName } : {}),
+        heatScore: r.heatScore,
+      }));
+  } catch (error) {
+    logError("Daily Drive failed to load Rumor Mill highlights", error);
+  }
   const recruitingLeaderTeamKey = recruitingHighlights?.leader?.teamKey;
 
   // Approved memory channel check for PvP scores, coach history, and memories
@@ -457,6 +507,7 @@ export async function loadNewsletterInputs(options: {
     ...(eloState?.games ? { eloGames: eloState.games } : {}),
     ...(recruitingMarkdown ? { recruitingMarkdown } : {}),
     ...(recordBookMarkdown ? { recordBookMarkdown } : {}),
+    ...(rumors.length > 0 ? { rumors } : {}),
     ...(recruitingLeaderTeamKey !== undefined ? { recruitingLeaderTeamKey } : {}),
     ...(standings ? { standings } : {}),
     ...(talent ? { talent } : {}),
@@ -486,8 +537,47 @@ export async function buildEdition(
   return { packet, editorial, sections, model };
 }
 
+const BANNED_OUTPUT: Array<[RegExp, string]> = [
+  [/\s*[\u2014\u2013]\s*/g, ": "],
+  [/\s*--\s*/g, ", "],
+];
+
+/** Strip dashes and the sync account from stored recap text. */
+export function sanitizeDailyDriveText(value: string): string {
+  let out = value;
+  for (const [re, replacement] of BANNED_OUTPUT) out = out.replace(re, replacement);
+  return out.replace(/\bpc-sync-01\b/gi, "the league");
+}
+
+function sanitizeEditorial(editorial: NewsletterEditorial): NewsletterEditorial {
+  const sections: Partial<Record<NewsletterSectionId, string>> = {};
+  for (const [key, value] of Object.entries(editorial.sections)) {
+    if (typeof value === "string") sections[key as NewsletterSectionId] = sanitizeDailyDriveText(value);
+  }
+  return {
+    headline: sanitizeDailyDriveText(editorial.headline),
+    subhead: sanitizeDailyDriveText(editorial.subhead),
+    sections,
+    storylineCallouts: editorial.storylineCallouts.map(sanitizeDailyDriveText),
+  };
+}
+
+function sanitizeSections(
+  sections: Partial<Record<NewsletterSectionId, string>>,
+): Partial<Record<NewsletterSectionId, string>> {
+  const out: Partial<Record<NewsletterSectionId, string>> = {};
+  for (const [key, value] of Object.entries(sections)) {
+    if (typeof value === "string") out[key as NewsletterSectionId] = sanitizeDailyDriveText(value);
+  }
+  return out;
+}
+
+/**
+ * Publishes The Daily Drive as a website edition. Nothing is posted to Discord:
+ * members reach the edition from the site and the Daily Drive button on the week advance card.
+ */
 export async function publishNewsletterEdition(
-  client: Client,
+  _client: Client | null,
   options: {
     trigger: "auto" | "admin";
     force?: boolean;
@@ -495,16 +585,9 @@ export async function publishNewsletterEdition(
     omitElo?: boolean;
     preloadedSchedule?: Game[];
     preloadedRecap?: EloPeriod;
+    editionKind?: "weekly" | "season_preview";
   },
 ): Promise<NewsletterPublishResult> {
-  const channelId = getNewsletterChannelId();
-  if (!channelId) {
-    return {
-      outcome: "not_eligible",
-      reason: "No newsletter or announcement channel is configured.",
-    };
-  }
-
   let snapshot: DynastyStatusSnapshot;
   try {
     snapshot = options.snapshot ?? (await getDynastyStatusSnapshot());
@@ -521,105 +604,61 @@ export async function publishNewsletterEdition(
   };
 
   const store = getNewsletterEditionStore();
-  const existing = options.force ? await store.get(key) : undefined;
+  const existing = await store.get(key);
+  if (!options.force && existing?.status === "published") {
+    return { outcome: "skipped", reason: "Edition already published.", edition: existing };
+  }
 
-  const token = await store.claim(
-    key,
-    period.season_text,
-    options.trigger,
-    Boolean(options.force),
-  );
+  const token = await store.claim(key, period.season_text, options.trigger, Boolean(options.force));
   if (!token) {
     return { outcome: "skipped", reason: "Edition already published or currently generating." };
   }
 
   try {
-    const channel = await client.channels.fetch(channelId);
-    if (!channel || !channel.isTextBased() || !("send" in channel)) {
-      throw new Error(`Configured newsletter channel ${channelId} is not a sendable text channel.`);
-    }
-
-    const { input, memoryContext, topTalentTeam } = await loadNewsletterInputs({
+    const { input, memoryContext } = await loadNewsletterInputs({
       snapshot,
-      guildId: "guildId" in channel && typeof channel.guildId === "string" ? channel.guildId : getGuildId(),
-      channelId,
+      guildId: getGuildId(),
       omitElo: options.omitElo,
       preloadedSchedule: options.preloadedSchedule,
       preloadedRecap: options.preloadedRecap,
+      editionKind: options.editionKind,
     });
 
-    const { packet, editorial, sections, model } = await buildEdition(input, { memoryContext });
-    const payload = await buildNewsletterFrontPagePayload({
-      packet,
-      editorial,
-      sections,
-      topTalentTeam,
-    });
-
-    let messageId: string;
-    let updated = false;
-
-    if (
-      options.force &&
-      existing?.messageId &&
-      existing.channelId === channelId &&
-      "messages" in channel
-    ) {
-      try {
-        const existingMessage = await channel.messages.fetch(existing.messageId);
-        await existingMessage.edit({
-          ...payload,
-          attachments: [],
-          allowedMentions: { parse: [] },
-        });
-        messageId = existingMessage.id;
-        updated = true;
-      } catch {
-        const sent = await channel.send({
-          ...payload,
-          allowedMentions: { parse: [] },
-        });
-        messageId = sent.id;
-      }
-    } else {
-      const sent = await channel.send({
-        ...payload,
-        allowedMentions: { parse: [] },
-      });
-      messageId = sent.id;
-    }
+    const built = await buildEdition(input, { memoryContext });
+    const editorial = sanitizeEditorial(built.editorial);
+    const sections = sanitizeSections(built.sections);
 
     await store.markPublished(key, token, {
       periodText: period.season_text,
-      editionKind: packet.editionKind,
-      ...(packet.recap
+      editionKind: built.packet.editionKind,
+      ...(built.packet.recap
         ? {
             recap: {
-              season: packet.recap.season,
-              stage: packet.recap.stage,
-              week: packet.recap.week,
-              label: packet.recap.weekLabel,
+              season: built.packet.recap.season,
+              stage: built.packet.recap.stage,
+              week: built.packet.recap.week,
+              label: built.packet.recap.weekLabel,
             },
           }
         : {}),
-      packet,
+      packet: built.packet,
       editorial,
       sections,
-      model,
+      model: built.model,
       headline: editorial.headline,
-      channelId,
-      messageId,
+      channelId: "",
+      messageId: "",
     });
 
     const saved = await store.get(key);
     logBot(
-      `Daily Drive ${updated ? "updated" : "published"} for ${period.season_text} (model: ${model}, omitted: ${packet.omitted.map((o) => o.section).join(", ") || "none"}).`,
+      `Daily Drive ${existing?.status === "published" ? "updated" : "published"} on the website for ${built.packet.editionLabel ?? period.season_text} (model: ${built.model}, omitted: ${built.packet.omitted.map((o) => o.section).join(", ") || "none"}).`,
     );
 
     return {
-      outcome: updated ? "updated" : "published",
+      outcome: existing?.status === "published" ? "updated" : "published",
       edition: saved,
-      omitted: packet.omitted,
+      omitted: built.packet.omitted,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 300) : "Unknown error";
@@ -627,7 +666,7 @@ export async function publishNewsletterEdition(
       logError("Failed to release Daily Drive edition claim", releaseError);
     });
     logError("Failed to publish Daily Drive edition", error);
-    return { outcome: "failed", reason: "Failed to generate or post edition." };
+    return { outcome: "failed", reason: "Failed to generate edition." };
   }
 }
 
@@ -636,8 +675,6 @@ export async function processScheduledNewsletter(
   snapshot: DynastyStatusSnapshot,
 ): Promise<void> {
   if (!isNewsletterAutoPostEnabled()) return;
-  const channelId = getNewsletterChannelId();
-  if (!channelId) return;
 
   const leagueId = snapshot.response.league_id;
   const period = snapshot.response.period;

@@ -284,13 +284,20 @@ export default async function DashboardPage(props: {
                     Archive
                   </Link>
                 </div>
-                <div className="text-[13.5px] font-bold leading-snug text-[var(--text-primary)]">
-                  {latestNewsletter?.headline ?? "First edition coming after the first weekly advance"}
-                </div>
+                <Link
+                  href={
+                    latestNewsletter
+                      ? `/newsletter/${latestNewsletter.season}/${latestNewsletter.periodId}`
+                      : "/newsletter"
+                  }
+                  className="text-[13.5px] font-bold leading-snug text-[var(--text-primary)] hover:underline"
+                >
+                  {latestNewsletter?.headline ?? "Next edition publishes after the next advance"}
+                </Link>
                 <div className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">
                   {latestNewsletter?.publishedAt
                     ? `Published ${formatEtTimestamp(latestNewsletter.publishedAt)}`
-                    : "The weekly newsletter posts once Week 1 data is in."}
+                    : "The weekly written recap publishes after each advance."}
                 </div>
               </div>
 
