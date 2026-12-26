@@ -20,6 +20,7 @@ const NAV_LINKS = [
   { href: "/records", label: "Record Book" },
   { href: "/coaches", label: "Coaches" },
   { href: "/hall-of-fame", label: "Hall of Fame" },
+  { href: "/rivalries", label: "Rivalries" },
   { href: "/history", label: "History" },
   { href: "/newsletter", label: "Daily Drive" },
   { href: "/blitz-room", label: "Blitz Room" },

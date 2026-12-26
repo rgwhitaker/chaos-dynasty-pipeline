@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { CommissionerCoachesPollPanel } from "@/components/CommissionerCoachesPollPanel";
 import { CommissionerConsole } from "@/components/CommissionerConsole";
 import { CommissionerGameOfTheWeekPanel } from "@/components/CommissionerGameOfTheWeekPanel";
+import { CommissionerRivalriesPanel } from "@/components/CommissionerRivalriesPanel";
 import { CommissionerHallOfFamePanel } from "@/components/CommissionerHallOfFamePanel";
 import { SiteNav } from "@/components/SiteNav";
 import { isCommissionerChecksConfigured } from "@/lib/auth/discordOAuth";
@@ -115,6 +116,8 @@ export default async function CommissionerPage() {
         <CommissionerHallOfFamePanel />
 
         <CommissionerCoachesPollPanel />
+
+        <CommissionerRivalriesPanel />
       </main>
     </div>
   );

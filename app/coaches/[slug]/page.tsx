@@ -197,6 +197,12 @@ export default async function CoachProfilePage({ params }: CoachProfilePageProps
             <h2 className="font-display text-xl font-black uppercase tracking-wide text-[var(--text-primary)]">
               Head-to-Head vs League
             </h2>
+            <Link
+              href={`/rivalries?coach=${coach.slug}`}
+              className="text-xs font-bold uppercase tracking-wider text-[var(--accent-primary)] hover:underline"
+            >
+              View rivalries and trophies
+            </Link>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
