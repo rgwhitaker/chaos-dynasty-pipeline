@@ -161,6 +161,113 @@ export class CoachStore {
     return all.find((c) => c.discordUserId === discordUserId) ?? null;
   }
 
+  /** Raw coach and tenure rows for tenure sync. Throws on read errors instead of falling back to seed data. */
+  async listCoachTenureRows(): Promise<{ coaches: CoachIdentity[]; tenures: CoachTenure[] }> {
+    if (!this.client) throw new Error("Supabase service credentials are required.");
+    const [{ data: coachRows, error: coachErr }, { data: tenureRows, error: tenureErr }] =
+      await Promise.all([
+        this.client.from("coaches").select("*"),
+        this.client.from("coach_tenures").select("*"),
+      ]);
+    if (coachErr) throw new Error(`Failed to read coaches: ${coachErr.message}`);
+    if (tenureErr) throw new Error(`Failed to read coach tenures: ${tenureErr.message}`);
+    return {
+      coaches: ((coachRows ?? []) as CoachRow[]).map(mapCoach),
+      tenures: ((tenureRows ?? []) as CoachTenureRow[]).map(mapTenure),
+    };
+  }
+
+  async insertCoach(input: {
+    discordUserId: string;
+    slug: string;
+    displayName: string;
+    gamertag: string | null;
+  }): Promise<string> {
+    if (!this.client) throw new Error("Supabase service credentials are required.");
+    const { data, error } = await this.client
+      .from("coaches")
+      .upsert(
+        {
+          discord_user_id: input.discordUserId,
+          slug: input.slug,
+          display_name: input.displayName,
+          gamertag: input.gamertag,
+        },
+        { onConflict: "discord_user_id", ignoreDuplicates: true },
+      )
+      .select("id")
+      .maybeSingle();
+    if (error) throw new Error(`Failed to add coach: ${error.message}`);
+    if (data?.id) return String(data.id);
+    const { data: existing, error: findErr } = await this.client
+      .from("coaches")
+      .select("id")
+      .eq("discord_user_id", input.discordUserId)
+      .single();
+    if (findErr || !existing) throw new Error(`Failed to find coach: ${findErr?.message ?? "missing"}`);
+    return String(existing.id);
+  }
+
+  async closeTenure(tenureId: string, endSeasonYear: number): Promise<void> {
+    if (!this.client) throw new Error("Supabase service credentials are required.");
+    const { error } = await this.client
+      .from("coach_tenures")
+      .update({ is_active: false, end_season_year: endSeasonYear, updated_at: new Date().toISOString() })
+      .eq("id", tenureId);
+    if (error) throw new Error(`Failed to close coach tenure: ${error.message}`);
+  }
+
+  async refreshTenure(
+    tenureId: string,
+    input: { memberUserId: number; teamKey: number; schoolSlug: string | null; leagueId: number },
+  ): Promise<void> {
+    if (!this.client) throw new Error("Supabase service credentials are required.");
+    const { error } = await this.client
+      .from("coach_tenures")
+      .update({
+        member_user_id: input.memberUserId,
+        team_key: input.teamKey,
+        school_slug: input.schoolSlug,
+        league_id: input.leagueId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", tenureId);
+    if (error) throw new Error(`Failed to refresh coach tenure: ${error.message}`);
+  }
+
+  /** Opens a tenure. If the same coach, school and start season already exists (a return), reactivates it. */
+  async openTenure(input: {
+    coachId: string;
+    gameVersion: string;
+    dynastyId: string;
+    leagueId: number;
+    memberUserId: number;
+    teamKey: number;
+    schoolName: string;
+    schoolSlug: string | null;
+    startSeasonYear: number;
+  }): Promise<void> {
+    if (!this.client) throw new Error("Supabase service credentials are required.");
+    const { error } = await this.client.from("coach_tenures").upsert(
+      {
+        coach_id: input.coachId,
+        game_version: input.gameVersion,
+        dynasty_id: input.dynastyId,
+        league_id: input.leagueId,
+        member_user_id: input.memberUserId,
+        team_key: input.teamKey,
+        school_name: input.schoolName,
+        school_slug: input.schoolSlug,
+        start_season_year: input.startSeasonYear,
+        end_season_year: null,
+        is_active: true,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "coach_id,game_version,dynasty_id,school_name,start_season_year" },
+    );
+    if (error) throw new Error(`Failed to open coach tenure: ${error.message}`);
+  }
+
   async updateCoachAvatar(input: {
     coachId: string;
     avatarUrl: string | null;
@@ -256,6 +363,50 @@ export class CoachStore {
       })
       .eq("id", input.generationId);
     if (error) throw new Error(`Failed to update generation selection: ${error.message}`);
+  }
+
+  /** League wide avatar runs created since the given time, for the daily image budget. */
+  async listLeagueAvatarGenerationsSince(sinceIso: string): Promise<CoachAvatarGeneration[]> {
+    if (!this.client) return [];
+    const { data, error } = await this.client
+      .from("coach_avatar_generations")
+      .select("*")
+      .gte("created_at", sinceIso)
+      .order("created_at", { ascending: true })
+      .limit(1000);
+    if (error || !data) return [];
+    return (data as AvatarGenerationRow[]).map(mapGeneration);
+  }
+
+  async updateAvatarGeneration(
+    generationId: string,
+    patch: {
+      status?: AvatarGenerationStatus;
+      approach?: AvatarGenerationApproach;
+      sourceStoragePath?: string | null;
+      options?: AvatarGenerationOption[];
+      imageCount?: number;
+      estimatedCostUsd?: number;
+      errorMessage?: string | null;
+    },
+  ): Promise<CoachAvatarGeneration | null> {
+    if (!this.client) throw new Error("Supabase service credentials are required.");
+    const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (patch.status !== undefined) update.status = patch.status;
+    if (patch.approach !== undefined) update.approach = patch.approach;
+    if (patch.sourceStoragePath !== undefined) update.source_storage_path = patch.sourceStoragePath;
+    if (patch.options !== undefined) update.options_json = patch.options;
+    if (patch.imageCount !== undefined) update.image_count = patch.imageCount;
+    if (patch.estimatedCostUsd !== undefined) update.estimated_cost_usd = patch.estimatedCostUsd;
+    if (patch.errorMessage !== undefined) update.error_message = patch.errorMessage;
+    const { data, error } = await this.client
+      .from("coach_avatar_generations")
+      .update(update)
+      .eq("id", generationId)
+      .select("*")
+      .maybeSingle();
+    if (error) throw new Error("Failed to update avatar generation: " + error.message);
+    return data ? mapGeneration(data as AvatarGenerationRow) : null;
   }
 
   async markAvatarGenerationDiscarded(generationId: string): Promise<void> {

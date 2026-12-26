@@ -4,9 +4,12 @@ import { generateImage, generateNarrative, visionModel } from "@/lib/grok/client
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 import {
   checkAvatarRateLimit,
+  evaluateAvatarReservation,
+  leagueDailyImageBudget,
   validateAvatarUpload,
   type AvatarRateLimitCheck,
 } from "./avatarValidation";
+import type { CoachStore } from "./store";
 import { schoolColorsForAvatar } from "./seed";
 import { getCoachStore } from "./store";
 import type {
@@ -191,6 +194,44 @@ export interface GenerateCoachAvatarOptionsResult {
   rateLimit: AvatarRateLimitCheck;
 }
 
+/**
+ * Discards earlier runs for a coach that finished generating but were never selected,
+ * and deletes their candidate images and source photo. Runs still in progress
+ * (no options yet) and the current run are left alone.
+ */
+export async function discardUnselectedAvatarRuns(input: {
+  store: Pick<CoachStore, "markAvatarGenerationDiscarded">;
+  coachId: string;
+  exceptGenerationId: string;
+  runs: readonly CoachAvatarGeneration[];
+  removeFiles?: (bucket: string, paths: string[]) => Promise<void>;
+}): Promise<number> {
+  const stale = input.runs.filter(
+    (r) =>
+      r.coachId === input.coachId &&
+      r.id !== input.exceptGenerationId &&
+      r.status === "generated" &&
+      r.options.length > 0,
+  );
+  if (stale.length === 0) return 0;
+  const removeFiles =
+    input.removeFiles ??
+    (async (bucket: string, paths: string[]) => {
+      await getSupabaseServiceClient().storage.from(bucket).remove(paths);
+    });
+  for (const run of stale) {
+    const candidates = run.options.map((o) => o.storagePath).filter(Boolean);
+    if (candidates.length > 0) {
+      await removeFiles(AVATAR_PUBLIC_BUCKET, candidates).catch(() => {});
+    }
+    if (run.sourceStoragePath) {
+      await removeFiles(AVATAR_SOURCE_BUCKET, [run.sourceStoragePath]).catch(() => {});
+    }
+    await input.store.markAvatarGenerationDiscarded(run.id);
+  }
+  return stale.length;
+}
+
 export async function generateCoachAvatarOptions(input: {
   coach: CoachWithTenures;
   requestedByDiscordId: string;
@@ -224,8 +265,63 @@ export async function generateCoachAvatarOptions(input: {
 
   const { jpegBuffer } = await normalizeSourcePhoto(input.fileBytes);
   const generationId = crypto.randomUUID();
-  const sourceStoragePath = `${input.coach.id}/${generationId}.jpg`;
+  const sourceStoragePath = input.coach.id + "/" + generationId + ".jpg";
   const supabase = getSupabaseServiceClient();
+  const model = resolveAvatarImageModel();
+
+  /* Record the run before any xAI call so simultaneous requests count against the limits. */
+  await store.createAvatarGeneration({
+    id: generationId,
+    coachId: input.coach.id,
+    requestedByDiscordId: input.requestedByDiscordId,
+    sourceStoragePath: null,
+    status: "generated",
+    model,
+    approach: "image_edit",
+    options: [],
+    imageCount: AVATAR_OPTION_COUNT,
+    estimatedCostUsd: Number((AVATAR_OPTION_COUNT * ESTIMATED_COST_PER_IMAGE_USD).toFixed(4)),
+  });
+
+  const dayAgoIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const [coachRuns, leagueRuns] = await Promise.all([
+    store.listRecentAvatarGenerations(input.coach.id, 30),
+    store.listLeagueAvatarGenerationsSince(dayAgoIso),
+  ]);
+  const byId = new Map<string, CoachAvatarGeneration>();
+  for (const r of [...coachRuns, ...leagueRuns]) byId.set(r.id, r);
+  const decision = evaluateAvatarReservation({
+    reservationId: generationId,
+    coachId: input.coach.id,
+    leagueRuns: [...byId.values()].map((r) => ({
+      id: r.id,
+      coachId: r.coachId,
+      createdAt: r.createdAt,
+      status: r.status,
+      imageCount: r.imageCount,
+    })),
+    reservedImages: AVATAR_OPTION_COUNT,
+    leagueDailyImageBudget: leagueDailyImageBudget(),
+  });
+  if (!decision.allowed) {
+    await store
+      .updateAvatarGeneration(generationId, {
+        status: "failed",
+        imageCount: 0,
+        estimatedCostUsd: 0,
+        errorMessage: (decision.reason ?? "Avatar generation rate limit reached.").slice(0, 400),
+      })
+      .catch(() => null);
+    throw new Error(decision.reason ?? "Avatar generation rate limit reached.");
+  }
+
+  /* A new run replaces any earlier run this coach never picked from. */
+  await discardUnselectedAvatarRuns({
+    store,
+    coachId: input.coach.id,
+    exceptGenerationId: generationId,
+    runs: coachRuns,
+  }).catch(() => 0);
 
   const { error: srcUploadErr } = await supabase.storage
     .from(AVATAR_SOURCE_BUCKET)
@@ -234,13 +330,21 @@ export async function generateCoachAvatarOptions(input: {
       upsert: true,
     });
   if (srcUploadErr) {
-    throw new Error(`Failed to store uploaded photo securely: ${srcUploadErr.message}`);
+    await store
+      .updateAvatarGeneration(generationId, {
+        status: "failed",
+        imageCount: 0,
+        estimatedCostUsd: 0,
+        errorMessage: ("Source upload failed: " + srcUploadErr.message).slice(0, 400),
+      })
+      .catch(() => null);
+    throw new Error("Failed to store uploaded photo securely: " + srcUploadErr.message);
   }
+  await store.updateAvatarGeneration(generationId, { sourceStoragePath }).catch(() => null);
 
   const schoolName = input.coach.activeTenure?.schoolName ?? "Chaos Dynasty";
   const variants = buildAvatarVariantPrompts(schoolName);
-  const model = resolveAvatarImageModel();
-  const dataUri = `data:image/jpeg;base64,${jpegBuffer.toString("base64")}`;
+  const dataUri = "data:image/jpeg;base64," + jpegBuffer.toString("base64");
 
   let approach: AvatarGenerationApproach = "image_edit";
   let generatedBuffers: { variant: AvatarVariantSpec; buffer: Buffer }[] = [];
@@ -263,7 +367,7 @@ export async function generateCoachAvatarOptions(input: {
       const description = await describePortraitWithVision(dataUri);
       generatedBuffers = await Promise.all(
         variants.map(async (variant) => {
-          const prompt = `Subject likeness: ${description}. ${variant.prompt}`;
+          const prompt = "Subject likeness: " + description + ". " + variant.prompt;
           const generated = await generateImage(prompt, "1:1");
           return { variant, buffer: generated.buffer };
         }),
@@ -276,48 +380,77 @@ export async function generateCoachAvatarOptions(input: {
           : editError instanceof Error
             ? editError.message
             : "Avatar generation failed.";
-      await store.createAvatarGeneration({
-        id: generationId,
-        coachId: input.coach.id,
-        requestedByDiscordId: input.requestedByDiscordId,
-        sourceStoragePath: null,
-        status: "failed",
-        model,
-        approach,
-        options: [],
-        imageCount: 0,
-        estimatedCostUsd: 0,
-        errorMessage: message.slice(0, 400),
-      });
-      throw new Error(`Could not generate avatar options: ${message}`);
+      await store
+        .updateAvatarGeneration(generationId, {
+          status: "failed",
+          approach,
+          sourceStoragePath: null,
+          options: [],
+          imageCount: 0,
+          estimatedCostUsd: 0,
+          errorMessage: message.slice(0, 400),
+        })
+        .catch(() => null);
+      throw new Error("Could not generate avatar options: " + message);
     }
   }
 
   const options: AvatarGenerationOption[] = [];
-  for (const item of generatedBuffers) {
-    const webp = await encodeAvatarWebp(item.buffer);
-    const storagePath = `candidates/${input.coach.id}/${generationId}-${item.variant.index}.webp`;
-    const { error: optErr } = await supabase.storage
-      .from(AVATAR_PUBLIC_BUCKET)
-      .upload(storagePath, webp, {
-        contentType: "image/webp",
-        upsert: true,
-        cacheControl: "3600",
+  try {
+    for (const item of generatedBuffers) {
+      const webp = await encodeAvatarWebp(item.buffer);
+      const storagePath = "candidates/" + input.coach.id + "/" + generationId + "-" + item.variant.index + ".webp";
+      const { error: optErr } = await supabase.storage
+        .from(AVATAR_PUBLIC_BUCKET)
+        .upload(storagePath, webp, {
+          contentType: "image/webp",
+          upsert: true,
+          cacheControl: "3600",
+        });
+      if (optErr) {
+        throw new Error("Failed to save generated avatar option: " + optErr.message);
+      }
+      const { data: pub } = supabase.storage.from(AVATAR_PUBLIC_BUCKET).getPublicUrl(storagePath);
+      options.push({
+        index: item.variant.index,
+        storagePath,
+        publicUrl: pub.publicUrl,
+        variantLabel: item.variant.variantLabel,
       });
-    if (optErr) {
-      throw new Error(`Failed to save generated avatar option: ${optErr.message}`);
     }
-    const { data: pub } = supabase.storage.from(AVATAR_PUBLIC_BUCKET).getPublicUrl(storagePath);
-    options.push({
-      index: item.variant.index,
-      storagePath,
-      publicUrl: pub.publicUrl,
-      variantLabel: item.variant.variantLabel,
-    });
+  } catch (saveError) {
+    await supabase.storage.from(AVATAR_SOURCE_BUCKET).remove([sourceStoragePath]).catch(() => {});
+    if (options.length > 0) {
+      await supabase.storage
+        .from(AVATAR_PUBLIC_BUCKET)
+        .remove(options.map((o) => o.storagePath))
+        .catch(() => {});
+    }
+    const message = saveError instanceof Error ? saveError.message : "Failed to save generated avatar options.";
+    await store
+      .updateAvatarGeneration(generationId, {
+        status: "failed",
+        approach,
+        sourceStoragePath: null,
+        options: [],
+        imageCount: 0,
+        estimatedCostUsd: 0,
+        errorMessage: message.slice(0, 400),
+      })
+      .catch(() => null);
+    throw new Error(message);
   }
 
   const estimatedCostUsd = Number((options.length * ESTIMATED_COST_PER_IMAGE_USD).toFixed(4));
-  const generation = await store.createAvatarGeneration({
+  const updated = await store.updateAvatarGeneration(generationId, {
+    status: "generated",
+    approach,
+    sourceStoragePath,
+    options,
+    imageCount: options.length,
+    estimatedCostUsd,
+  });
+  const generation: CoachAvatarGeneration = updated ?? {
     id: generationId,
     coachId: input.coach.id,
     requestedByDiscordId: input.requestedByDiscordId,
@@ -326,9 +459,13 @@ export async function generateCoachAvatarOptions(input: {
     model,
     approach,
     options,
+    selectedIndex: null,
     imageCount: options.length,
     estimatedCostUsd,
-  });
+    errorMessage: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
 
   const updatedRateLimit = checkAvatarRateLimit({
     runs: [

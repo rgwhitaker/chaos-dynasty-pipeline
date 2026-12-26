@@ -167,3 +167,94 @@ export function canEditCoachAvatar(input: {
   if (input.viewerIsCommissioner) return true;
   return input.viewerDiscordId === input.targetDiscordId;
 }
+
+export const DEFAULT_AVATAR_LEAGUE_DAILY_IMAGE_BUDGET = 30;
+
+export function leagueDailyImageBudget(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.AVATAR_LEAGUE_DAILY_IMAGE_BUDGET?.trim();
+  const parsed = raw ? Number(raw) : NaN;
+  if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  return DEFAULT_AVATAR_LEAGUE_DAILY_IMAGE_BUDGET;
+}
+
+export interface AvatarReservationRun {
+  id: string;
+  coachId: string;
+  createdAt: string;
+  status: AvatarRateLimitRun["status"];
+  imageCount: number;
+}
+
+function runOrder(a: AvatarReservationRun, b: AvatarReservationRun): number {
+  const diff = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  if (diff !== 0 && Number.isFinite(diff)) return diff;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * Decides whether a reservation row that was already inserted may proceed.
+ * Runs are ordered by creation time, so when concurrent requests all insert first,
+ * only the earliest reservations inside each limit are allowed.
+ */
+export function evaluateAvatarReservation(input: {
+  reservationId: string;
+  coachId: string;
+  leagueRuns: readonly AvatarReservationRun[];
+  reservedImages: number;
+  nowMs?: number;
+  dailyLimit?: number;
+  monthlyLimit?: number;
+  leagueDailyImageBudget?: number;
+}): { allowed: boolean; reason?: string; retryAfterSeconds?: number } {
+  const nowMs = input.nowMs ?? Date.now();
+  const dailyLimit = input.dailyLimit ?? DEFAULT_AVATAR_DAILY_LIMIT;
+  const monthlyLimit = input.monthlyLimit ?? DEFAULT_AVATAR_MONTHLY_LIMIT;
+  const budget = input.leagueDailyImageBudget ?? DEFAULT_AVATAR_LEAGUE_DAILY_IMAGE_BUDGET;
+  const dayAgo = nowMs - 24 * 60 * 60 * 1000;
+  const monthAgo = nowMs - 30 * 24 * 60 * 60 * 1000;
+
+  const billable = input.leagueRuns
+    .filter((r) => r.status !== "failed" || r.id === input.reservationId)
+    .filter((r) => Number.isFinite(Date.parse(r.createdAt)))
+    .slice()
+    .sort(runOrder);
+
+  const coachMonth = billable.filter(
+    (r) => r.coachId === input.coachId && Date.parse(r.createdAt) >= monthAgo,
+  );
+  const coachDay = coachMonth.filter((r) => Date.parse(r.createdAt) >= dayAgo);
+  const dayIndex = coachDay.findIndex((r) => r.id === input.reservationId);
+  const monthIndex = coachMonth.findIndex((r) => r.id === input.reservationId);
+
+  if (dayIndex === -1 || monthIndex === -1) {
+    return { allowed: false, reason: "Avatar generation reservation was not recorded. Try again." };
+  }
+  if (dayIndex >= dailyLimit) {
+    return {
+      allowed: false,
+      reason: "Daily avatar generation limit reached (" + dailyLimit + " per 24 hours). Try again later.",
+    };
+  }
+  if (monthIndex >= monthlyLimit) {
+    return {
+      allowed: false,
+      reason: "Monthly avatar generation limit reached (" + monthlyLimit + " per 30 days).",
+    };
+  }
+
+  let imagesBefore = 0;
+  for (const r of billable) {
+    if (r.id === input.reservationId) break;
+    if (Date.parse(r.createdAt) >= dayAgo) {
+      imagesBefore += r.id === input.reservationId ? 0 : Math.max(0, r.imageCount);
+    }
+  }
+  if (imagesBefore + input.reservedImages > budget) {
+    return {
+      allowed: false,
+      reason:
+        "League daily avatar image budget limit reached (" + budget + " images per 24 hours). Try again tomorrow.",
+    };
+  }
+  return { allowed: true };
+}
