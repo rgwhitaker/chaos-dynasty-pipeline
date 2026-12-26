@@ -294,7 +294,7 @@ export async function loadNewsletterInputs(options: {
     ),
   ]);
 
-  const rawRecap = options.preloadedRecap ?? latestCompletedPeriod(schedule);
+  const rawRecap = options.preloadedRecap ?? latestCompletedLeaguePeriod(schedule);
   const recapPeriod =
     rawRecap && rawRecap.season === period.season ? rawRecap : undefined;
 
@@ -670,6 +670,31 @@ export async function publishNewsletterEdition(
   }
 }
 
+
+/**
+ * Latest fully played league period, counting member games against CPU opponents too.
+ * The Elo ledger only counts member vs member games, which leaves early weeks with no recap.
+ */
+export function latestCompletedLeaguePeriod(schedule: Game[]): EloPeriod | undefined {
+  const periods = new Map<string, { period: EloPeriod; complete: boolean }>();
+  for (const game of schedule) {
+    if (game.kind === "cpu_vs_cpu") continue;
+    const involvesSync = [game.home, game.away].some(
+      (side) => side.user_name?.trim().toLowerCase() === SYNC_ACCOUNT,
+    );
+    if (involvesSync) continue;
+    const period = eloPeriodOfGame(game);
+    const key = `${period.season}:${period.stage}:${period.week}`;
+    const existing = periods.get(key);
+    periods.set(key, { period, complete: (existing?.complete ?? true) && game.played });
+  }
+  return [...periods.values()]
+    .filter(({ complete }) => complete)
+    .map(({ period }) => period)
+    .sort(compareEloPeriods)
+    .at(-1);
+}
+
 export async function processScheduledNewsletter(
   client: Client,
   snapshot: DynastyStatusSnapshot,
@@ -704,7 +729,7 @@ export async function processScheduledNewsletter(
   }
 
   // Eligibility 2b: Require a completed recap period R in P's season
-  const recap = latestCompletedPeriod(schedule);
+  const recap = latestCompletedLeaguePeriod(schedule);
   if (!recap || recap.season !== period.season) {
     logPeriodSkipOnce(
       periodKey,

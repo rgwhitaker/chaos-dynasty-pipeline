@@ -288,7 +288,8 @@ test("auto eligibility skips preseason and no-R, waits on unplayed games & Elo l
   assert.equal(hWait.sentMessages.length, 0);
   await hWait.mod.processScheduledNewsletter(hWait.fakeClient, hWait.defaultSnapshot);
   assert.equal(hWait.sentMessages.length, 0);
-  assert.equal((await hWait.store.get({ leagueId: 7, season: 2026, periodId: 4 }))?.status, "published");
+  // A member game against a CPU opponent is still unplayed, so Week 2 is not a completed recap yet.
+  assert.equal((await hWait.store.get({ leagueId: 7, season: 2026, periodId: 4 }))?.status, undefined);
 
   // Elo lag waits until maxWaitPolls (2), then publishes without Elo
   const hElo = buildHarness({
