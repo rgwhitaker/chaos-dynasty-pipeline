@@ -113,7 +113,7 @@ function setupDelivery() {
   const channel = { send: async (message) => { sent.push(message); return { id: "msg" + sent.length }; } };
   const delivery = loadTs("./blitzRoomXposts.ts", {
     "node:crypto": await0crypto,
-    "discord.js": { AttachmentBuilder: class { constructor(buf, opts) { this.buf = buf; this.opts = opts; } } },
+    "discord.js": { AttachmentBuilder: class { constructor(buf, opts) { this.buf = buf; this.opts = opts; } }, MessageFlags: { SuppressEmbeds: 4 } },
     "@/bot/channels": { fetchSendableTextChannel: async () => channel },
     "@/bot/config": { getAnnounceChannelId: () => "lobby", getLeagueConfig: () => ({ dynastyId: "default" }), isOrganicPacingEnabled: () => false },
     "@/lib/season/labels": { parsePeriodKey: () => null },
@@ -153,13 +153,19 @@ test("Blitz Room X-posts never fire on advance, post at most one per poll, and s
     const { store, sent, delivery } = setupDelivery();
     await seedCandidates(store, 3);
     const deadlineMs = weekStart + 48 * HOUR;
+    // Stamp posted_at with the simulated poll time, the way production stamps it with the real time.
+    let simulatedNowMs = weekStart;
+    store.clockMs = () => simulatedNowMs;
     const times = xposts.computeStaggeredBlitzXpostTimes({
       leagueId: 7, seasonYear: 2026, periodKey: "2026:4", slotCount: 2, weekStartedAtMs: weekStart, deadlineMs,
     });
-    const run = (nowMs, extra = {}) => delivery.deliverBlitzXposts({}, {
-      leagueId: 7, seasonYear: 2026, weekIndex: 4, events: [], nowMs,
-      weekStartedAtMs: weekStart, deadlineMs, periodKey: "2026:4", store, ...extra,
-    });
+    const run = (nowMs, extra = {}) => {
+      simulatedNowMs = nowMs;
+      return delivery.deliverBlitzXposts({}, {
+        leagueId: 7, seasonYear: 2026, weekIndex: 4, events: [], nowMs,
+        weekStartedAtMs: weekStart, deadlineMs, periodKey: "2026:4", store, ...extra,
+      });
+    };
 
     // Right on advance and through the first 6 hours: silent, even with pending candidates.
     assert.equal((await run(weekStart + 60_000)).posted, 0);

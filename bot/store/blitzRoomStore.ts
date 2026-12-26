@@ -240,6 +240,8 @@ export class InMemoryBlitzRoomStore implements BlitzRoomStore {
   public recentPersonalities: string[] = [];
   public sentAnnouncements: Array<{ periodKey: string; previousWeek: number; currentWeek: number }> = [];
   public uploadedFiles = new Map<string, Buffer>();
+  /** Optional clock for tests that drive delivery with a simulated nowMs. Defaults to wall clock. */
+  public clockMs: (() => number) | null = null;
 
   async enqueueEpisode(input: EnqueueBlitzEpisodeInput): Promise<boolean> {
     for (const ep of this.episodes.values()) {
@@ -614,7 +616,7 @@ export class InMemoryBlitzRoomStore implements BlitzRoomStore {
     row.discordMessageId = input.messageId;
     row.claimToken = null;
     row.leaseUntil = null;
-    row.postedAt = new Date().toISOString();
+    row.postedAt = new Date(this.clockMs ? this.clockMs() : Date.now()).toISOString();
     this.recentPersonalities.unshift(input.personalityId);
     return true;
   }
