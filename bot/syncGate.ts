@@ -198,6 +198,13 @@ async function runDefaultSilentComputations(
     await runPickemSurvivor(client, gate).catch((err) =>
       logError("Pick'em and Survivor processing on gate release failed", err),
     );
+    // The Daily Drive runs after the Rumor Mill so it can quote this week's rumors.
+    // It is not awaited: a slow or failed edition never holds up the release or Blitz.
+    if (snapshot) {
+      void import("@/bot/newsletter")
+        .then(({ processScheduledNewsletter }) => processScheduledNewsletter(client, snapshot))
+        .catch((err) => logError("Daily Drive generation on gate release failed", err));
+    }
     if (!deps.syncEloOnRelease && !deps.processRecordBookOnRelease && !deps.recomputeAnalytics) {
       const service = getSeasonContextService();
       await service.getActiveSeasonContext(gate.dynastyId).catch(() => undefined);

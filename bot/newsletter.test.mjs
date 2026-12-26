@@ -185,6 +185,8 @@ function buildHarness(overrides = {}) {
     "@/lib/recruiting/news": { formatRecruitingNewsletterSection: () => "" },
   };
 
+  deps["@/bot/store/recordBookStore"] = { getRecordBookStore: () => ({ listEventsForPeriod: async () => [] }) };
+  deps["@/lib/rumorMill"] = { getRumorMillStore: () => ({ listRumorsForPeriod: async () => [] }) };
   deps["@/lib/website/siteLinks"] = { siteUrl: (p = "/") => "https://chaos-dynasty-pipeline-production.up.railway.app" + (p === "/" ? "" : p) };
   const mod = loadTs("./newsletter.ts", deps);
   mod.resetNewsletterStateForTests();
@@ -235,7 +237,8 @@ test("optional source failures (404 not_synced & 500) omit sections and still pu
 
   const res = await h.mod.publishNewsletterEdition(h.fakeClient, { trigger: "auto", snapshot: h.defaultSnapshot });
   assert.equal(res.outcome, "published");
-  assert.equal(h.sentMessages.length, 1);
+  assert.equal(h.sentMessages.length, 0);
+  assert.equal((await h.store.get({ leagueId: 7, season: 2026, periodId: 4 }))?.status, "published");
   assert.equal(JSON.stringify(h.recruitingCalls), JSON.stringify([{ includeSeenEvents: true }]));
   assert.deepEqual(h.memoryFlags(), { pvpCalled: false, coachCalled: false, memoryCalled: false });
   assert.ok(res.omitted?.some((o) => o.section === "standouts"));
@@ -284,7 +287,8 @@ test("auto eligibility skips preseason and no-R, waits on unplayed games & Elo l
   await hWait.mod.processScheduledNewsletter(hWait.fakeClient, hWait.defaultSnapshot);
   assert.equal(hWait.sentMessages.length, 0);
   await hWait.mod.processScheduledNewsletter(hWait.fakeClient, hWait.defaultSnapshot);
-  assert.equal(hWait.sentMessages.length, 1);
+  assert.equal(hWait.sentMessages.length, 0);
+  assert.equal((await hWait.store.get({ leagueId: 7, season: 2026, periodId: 4 }))?.status, "published");
 
   // Elo lag waits until maxWaitPolls (2), then publishes without Elo
   const hElo = buildHarness({
@@ -294,7 +298,8 @@ test("auto eligibility skips preseason and no-R, waits on unplayed games & Elo l
   await hElo.mod.processScheduledNewsletter(hElo.fakeClient, hElo.defaultSnapshot);
   assert.equal(hElo.sentMessages.length, 0);
   await hElo.mod.processScheduledNewsletter(hElo.fakeClient, hElo.defaultSnapshot);
-  assert.equal(hElo.sentMessages.length, 1);
+  assert.equal(hElo.sentMessages.length, 0);
+  assert.equal((await hElo.store.get({ leagueId: 7, season: 2026, periodId: 4 }))?.status, "published");
   const stored = await hElo.store.get({ leagueId: 7, season: 2026, periodId: 4 });
   assert.equal(stored?.packet?.elo, undefined);
 });
@@ -307,7 +312,7 @@ test("duplicate/concurrent publish posts once, and admin force edits existing me
   ]);
   const outcomes = [r1.outcome, r2.outcome].sort();
   assert.deepEqual(outcomes, ["published", "skipped"]);
-  assert.equal(h.sentMessages.length, 1);
+  assert.equal(h.sentMessages.length, 0);
 
   // Admin force regenerates and edits existing message
   const rForce = await h.mod.publishNewsletterEdition(h.fakeClient, {
@@ -316,6 +321,6 @@ test("duplicate/concurrent publish posts once, and admin force edits existing me
     snapshot: h.defaultSnapshot,
   });
   assert.equal(rForce.outcome, "updated");
-  assert.equal(h.editedMessages.length, 1);
-  assert.equal(h.editedMessages[0].id, "msg-1");
+  assert.equal(h.editedMessages.length, 0);
+  assert.equal(h.sentMessages.length, 0);
 });

@@ -333,10 +333,10 @@ test("newsletter hook is awaited before the podcast, is overlap-guarded, and log
   assert.equal(pollCount, 1);
   assert.equal(newsletterCalls, 1);
 
-  // Second poll while newsletter is still running: the active poll holds the guard, newsletter is not re-entered
+  // The Daily Drive is not awaited, so the poll finishes while it runs, and the newsletter guard blocks re-entry
   poll();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(pollCount, 1);
+  assert.equal(pollCount, 2);
   assert.equal(newsletterCalls, 1);
 
   // Release first call which throws -> error is logged, guard resets
@@ -467,7 +467,7 @@ test("advance poll runs silent syncs, then advance card and persistent card, the
     // Phase 2: advance card and persistent card
     "announce", "dashboard",
     // Phase 3: secondary league updates (roster failure does not block the rest)
-    "records", "rosters", "matchups", "recruiting", "newsletter", "xposts",
+    "records", "newsletter", "rosters", "matchups", "recruiting", "xposts",
     // Phase 4: podcast last
     "podcast",
   ]);
