@@ -228,6 +228,15 @@ export interface BlitzEpisodePacket {
   bettingBoard?: VinnyBettingBoard;
   /** Pre-script Data-Readiness Gate outcome (DBM-38). */
   readiness?: ReadinessResult;
+  /** This week's featured Game of the Week, so the hosts can preview it. */
+  gameOfTheWeek?: {
+    gameKey: number;
+    weekLabel: string;
+    matchup: string;
+    reason: string;
+    homeTeam: string;
+    awayTeam: string;
+  };
   allowedNumbers: string[];
   allowedNames: string[];
 }

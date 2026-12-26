@@ -317,7 +317,12 @@ export async function buildLivePacketForEpisode(
 
   const playerData = await loadBlitzPlayerData();
 
+  const gameOfTheWeekKey = await import("@/lib/gameOfTheWeek/service")
+    .then(({ getStoredGameOfTheWeekKey }) => getStoredGameOfTheWeekKey(episode.seasonYear, episode.weekIndex))
+    .catch(() => null);
+
   return buildBlitzEpisodePacket({
+    gameOfTheWeekKey,
     seasonYear: episode.seasonYear,
     weekIndex: episode.weekIndex,
     previousWeekIndex: episode.previousWeekIndex,

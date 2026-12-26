@@ -135,6 +135,8 @@ export interface BuildBlitzPacketInput {
   /** Set true when /v1/rosters failed so readiness holds rather than silently degrading. */
   rosterFetchFailed?: boolean;
   rosterPeriodId?: number | null;
+  /** Stored Game of the Week key, including a Commissioner override. Falls back to the automatic pick. */
+  gameOfTheWeekKey?: number | null;
 }
 
 function isHumanMember(member: PacketMemberInput): boolean {
@@ -879,9 +881,159 @@ export function buildBlitzEpisodePacket(input: BuildBlitzPacketInput): BlitzEpis
     ]),
   ).sort();
 
+  const gameOfTheWeek = pickPacketGameOfTheWeek(input, coaches, standingByTeamKey);
+  if (gameOfTheWeek) {
+    basePacket.gameOfTheWeek = gameOfTheWeek;
+    if (basePacket.agenda) {
+      const target =
+        basePacket.agenda.segments.find((seg) => seg.topic === "pvp_matchup_scout" || seg.topic === "week_slate" || seg.topic === "lookahead_scout") ??
+        basePacket.agenda.segments.find((seg) => seg.topic !== "close");
+      if (target) {
+        target.brief = target.brief + " Also preview the Game of the Week: " + gameOfTheWeek.matchup + ".";
+      }
+    }
+  }
+
+  const gotwNumbers = gameOfTheWeek ? (gameOfTheWeek.matchup.match(/\d+/g) ?? []) : [];
+  const gotwNames = gameOfTheWeek ? [gameOfTheWeek.homeTeam, gameOfTheWeek.awayTeam] : [];
+
   return {
     ...basePacket,
-    allowedNumbers: Array.from(new Set([...collectAllowedNumbers(basePacket), ...playerNumbers.map(String)])).sort(),
-    allowedNames,
+    allowedNumbers: Array.from(new Set([...collectAllowedNumbers(basePacket), ...playerNumbers.map(String), ...gotwNumbers])).sort(),
+    allowedNames: Array.from(new Set([...allowedNames, ...gotwNames])).sort(),
   };
+}
+
+function pickPacketGameOfTheWeek(
+  input: BuildBlitzPacketInput,
+  coaches: BlitzCoachPacket[],
+  standingByTeamKey: Map<number, PacketStandingInput>,
+): BlitzEpisodePacket["gameOfTheWeek"] {
+  const coachByTeam = new Map(coaches.map((c) => [c.teamId, c]));
+  const games = (input.allSeasonGames ?? input.upcomingGames).filter((g) => g.weekIndex === input.weekIndex);
+  const candidates: BlitzGotwCandidate[] = [];
+  for (const g of games) {
+    const side = (s: PacketGameSideInput) => {
+      const coach = coachByTeam.get(s.team_key);
+      const human = Boolean(coach) && (s.user_name ?? "").trim().toLowerCase() !== "pc-sync-01" && s.user_id !== -1;
+      const rank = [s.rank_at_game, standingByTeamKey.get(s.team_key)?.rank].find(
+        (r) => typeof r === "number" && r >= 1 && r <= 25,
+      );
+      return {
+        teamKey: s.team_key,
+        teamName: s.team,
+        memberUserId: human && coach ? s.team_key : null,
+        coachName: human && coach ? coach.name : null,
+        rank: typeof rank === "number" ? rank : null,
+        elo: human && coach ? coach.elo : null,
+        record: standingByTeamKey.get(s.team_key)?.record ?? null,
+        score: null,
+      };
+    };
+    const home = side(g.home);
+    const away = side(g.away);
+    if (home.memberUserId === null && away.memberUserId === null) continue;
+    const key = Number(g.key);
+    candidates.push({
+      gameKey: Number.isFinite(key) ? key : candidates.length,
+      weekIndex: g.weekIndex,
+      played: g.played,
+      home,
+      away,
+      spreadHome: null,
+      recordStakes: 0,
+      rivalry: false,
+    });
+  }
+  const stored = input.gameOfTheWeekKey ?? null;
+  const auto = selectGameOfTheWeek(candidates);
+  const chosen = (stored !== null ? candidates.find((c) => c.gameKey === stored) : undefined) ??
+    (auto ? candidates.find((c) => c.gameKey === auto.gameKey) : undefined);
+  if (!chosen) return undefined;
+  const reason = auto && auto.gameKey === chosen.gameKey ? auto.reason : "Featured as the Game of the Week.";
+  return {
+    gameKey: chosen.gameKey,
+    weekLabel: weekLabelFor(input.weekIndex),
+    matchup: matchupLabel(chosen),
+    reason,
+    homeTeam: chosen.home.teamName,
+    awayTeam: chosen.away.teamName,
+  };
+}
+
+/* Local copy of the Game of the Week selection order (lib/gameOfTheWeek/selection.ts).
+   Kept inline so the Blitz packet test loaders, which stub unknown imports, keep working. */
+interface BlitzGotwSide {
+  teamKey: number;
+  teamName: string;
+  memberUserId: number | null;
+  coachName: string | null;
+  rank: number | null;
+  elo: number | null;
+  record: string | null;
+  score: number | null;
+}
+
+interface BlitzGotwCandidate {
+  gameKey: number;
+  weekIndex: number;
+  played: boolean;
+  home: BlitzGotwSide;
+  away: BlitzGotwSide;
+  spreadHome: number | null;
+  recordStakes: number;
+  rivalry: boolean;
+}
+
+function blitzGotwRanked(rank: number | null): boolean {
+  return typeof rank === "number" && rank >= 1 && rank <= 25;
+}
+
+function matchupLabel(game: BlitzGotwCandidate): string {
+  const label = (side: BlitzGotwSide) => {
+    const rank = blitzGotwRanked(side.rank) ? "No. " + side.rank + " " : "";
+    return side.coachName ? side.coachName + "'s " + rank + side.teamName : rank + side.teamName;
+  };
+  return label(game.away) + " at " + label(game.home);
+}
+
+function weekLabelFor(weekIndex: number): string {
+  return displayWeekName(weekIndex);
+}
+
+function selectGameOfTheWeek(
+  games: readonly BlitzGotwCandidate[],
+): { gameKey: number; reason: string } | null {
+  const tierOf = (g: BlitzGotwCandidate) => {
+    const h = g.home.memberUserId !== null;
+    const a = g.away.memberUserId !== null;
+    if (!h && !a) return null;
+    if (h && a) return 0;
+    if (blitzGotwRanked(g.home.rank) && blitzGotwRanked(g.away.rank)) return 1;
+    return 2;
+  };
+  const tiered = games.map((g) => ({ g, t: tierOf(g) })).filter((x) => x.t !== null);
+  if (tiered.length === 0) return null;
+  const eloGap = (g: BlitzGotwCandidate) =>
+    g.home.elo === null || g.away.elo === null ? 9999 : Math.abs(g.home.elo - g.away.elo);
+  const spreadGap = (g: BlitzGotwCandidate) => (g.spreadHome === null ? 99 : Math.abs(g.spreadHome));
+  const pvp = tiered.filter((x) => x.t === 0);
+  if (pvp.length > 0) {
+    pvp.sort((a, b) => eloGap(a.g) - eloGap(b.g) || spreadGap(a.g) - spreadGap(b.g) || a.g.gameKey - b.g.gameKey);
+    const g = pvp[0].g;
+    const gap = g.home.elo !== null && g.away.elo !== null ? " with a " + Math.round(eloGap(g)) + " point Elo gap" : "";
+    return { gameKey: g.gameKey, reason: "Coach vs coach: " + matchupLabel(g) + ", the closest coach matchup this week" + gap + "." };
+  }
+  const ranked = tiered.filter((x) => x.t === 1);
+  if (ranked.length > 0) {
+    const sum = (g: BlitzGotwCandidate) => (g.home.rank ?? 30) + (g.away.rank ?? 30);
+    ranked.sort((a, b) => sum(a.g) - sum(b.g) || spreadGap(a.g) - spreadGap(b.g) || a.g.gameKey - b.g.gameKey);
+    const g = ranked[0].g;
+    return { gameKey: g.gameKey, reason: "No coach vs coach game this week. " + matchupLabel(g) + " is the best ranked vs ranked member game." };
+  }
+  const stakes = (g: BlitzGotwCandidate) =>
+    g.recordStakes * 3 + (g.rivalry ? 2 : 0) + (blitzGotwRanked(g.home.rank) ? 2 : 0) + (blitzGotwRanked(g.away.rank) ? 2 : 0);
+  tiered.sort((a, b) => stakes(b.g) - stakes(a.g) || a.g.gameKey - b.g.gameKey);
+  const g = tiered[0].g;
+  return { gameKey: g.gameKey, reason: "No coach vs coach or ranked vs ranked game this week. " + matchupLabel(g) + " is the highest stakes member game." };
 }
