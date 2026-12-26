@@ -10,6 +10,7 @@ const NAV_LINKS = [
   { href: "/standings", label: "Standings & Elo" },
   { href: "/compare", label: "Compare" },
   { href: "/schedule", label: "Schedule" },
+  { href: "/watch", label: "Watch" },
   { href: "/rosters", label: "Rosters" },
   { href: "/recruiting", label: "Recruiting" },
   { href: "/rumor-mill", label: "Rumor Mill" },

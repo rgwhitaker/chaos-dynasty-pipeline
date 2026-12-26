@@ -22,6 +22,7 @@ import { getRoastStore } from "@/bot/store/roastStore";
 import { generateNarrative } from "@/lib/grok/client";
 import { sanitizeNoDashes } from "@/lib/text/noDashes";
 import { LEAGUE_OWNERS, mentionTermsFor, messageMentionsName } from "@/lib/grok/roasts";
+import { handleWhoIsLiveMessage } from "@/bot/watchParty";
 
 const CHAT_TIMEOUT_MS = 30_000;
 const MAX_CHAT_INPUT_LENGTH = 1_800;
@@ -181,6 +182,7 @@ export async function handleBotMention(message: Message): Promise<void> {
   if (await handleCommissionerOverrideMessage(message, prompt)) return;
   if (await handleBlitzRoomMessage(message, prompt)) return;
   if (await handleCoachNameMessage(message, prompt)) return;
+  if (await handleWhoIsLiveMessage(message, prompt)) return;
 
   // Work that doesn't touch memory runs after the lock so it can't stall other chats.
   const followUps: Array<() => Promise<void>> = [];

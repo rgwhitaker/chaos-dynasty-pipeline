@@ -24,10 +24,14 @@ import { processRequesterShipNotifications } from "@/bot/requesterShipNotifier";
 import { processScheduledDrops } from "@/bot/scheduledDrops";
 import { ensureSyncGateTickRunning, evaluateActiveGates, isPeriodGateWaiting, openOrSupersedeGateForTransition, stopSyncGateTick } from "@/bot/syncGate";
 import { MS_PER_MINUTE } from "@/bot/time";
+import { processWatchPartyLive } from "@/bot/watchParty";
 
 export const MEMORY_PRUNE_INTERVAL_MS = 30 * MS_PER_MINUTE;
 export const API_STATUS_REFRESH_MS = 5 * MS_PER_MINUTE;
 export const WEEK_ANNOUNCEMENT_CHECK_MS = 5_000;
+export const WATCH_PARTY_CHECK_MS = 2 * MS_PER_MINUTE;
+let watchPartyLastRunMs = 0;
+let watchPartyRunning = false;
 
 const globalForScheduler = globalThis as typeof globalThis & {
   botSchedulerStarted?: boolean;
@@ -270,6 +274,15 @@ export function startScheduler(client: Client): void {
     void processRequesterShipNotifications(client).catch((error) => logError("Requester ship notification failed", error));
     if (isOrganicPacingEnabled()) {
       void processScheduledDrops(client).catch((error) => logError("Scheduled drop dispatch failed", error));
+    }
+    if (Date.now() - watchPartyLastRunMs >= WATCH_PARTY_CHECK_MS && !watchPartyRunning) {
+      watchPartyLastRunMs = Date.now();
+      watchPartyRunning = true;
+      void processWatchPartyLive(client)
+        .catch((error) => logError("Watch Party live check failed", error))
+        .finally(() => {
+          watchPartyRunning = false;
+        });
     }
     // Without Dynasty API polling there is no end-of-poll worker, so drain episodes here instead.
     if (!getDynastyApiKey() && !globalForScheduler.apiStatusPollRunning) {
