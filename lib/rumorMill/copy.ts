@@ -320,27 +320,27 @@ function cleanCopy(text: string, maxChars = 220): string {
 
 const HEADLINE_TEMPLATES: Readonly<Record<RumorAngle, readonly string[]>> = Object.freeze({
   visit_buzz: [
-    "Visit watch: {recruit} {name} and {school}",
+    "Visit watch: {recruit} and {school}",
     "{school} pushes for more face time with {name}",
     "All eyes on {name}'s next visit",
   ],
   camp_worry: [
-    "{recruit} {name} camp uneasy with {school}",
+    "{recruit} camp uneasy with {school}",
     "Questions growing around {name} and {school}",
     "{name}'s camp wants answers from {coach}",
   ],
   rival_surge: [
     "{rival} gaining ground on {school} for {name}",
-    "{rival} makes its move for {recruit} {name}",
+    "{rival} makes its move for {recruit}",
     "Recruiting battle heats up for {name}",
   ],
   flip_watch: [
-    "Flip watch: {recruit} {name} and {school}",
+    "Flip watch: {recruit} and {school}",
     "Is {name} still gettable? {school} keeps recruiting",
     "Nothing settled yet for {name}",
   ],
   commitment_wobble: [
-    "{recruit} {name} takes another look at {school}",
+    "{recruit} takes another look at {school}",
     "{school} working to steady things with {name}",
     "{name} and {school}: shakier than it looks",
   ],
