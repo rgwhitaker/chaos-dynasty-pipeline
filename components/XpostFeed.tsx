@@ -95,9 +95,18 @@ export function XpostFeed({ feed }: { feed: XpostFeedData }) {
                   {item.text}
                 </p>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold">
-                  <span className="rounded-full bg-[var(--accent-secondary-bg)] px-2 py-0.5 uppercase tracking-wider text-[var(--accent-secondary)]">
-                    {item.sourceLabel}
-                  </span>
+                  {item.href ? (
+                    <Link
+                      href={item.href}
+                      className="rounded-full bg-[var(--accent-secondary-bg)] px-2 py-0.5 uppercase tracking-wider text-[var(--accent-secondary)] transition hover:underline"
+                    >
+                      {item.sourceLabel}
+                    </Link>
+                  ) : (
+                    <span className="rounded-full bg-[var(--accent-secondary-bg)] px-2 py-0.5 uppercase tracking-wider text-[var(--accent-secondary)]">
+                      {item.sourceLabel}
+                    </span>
+                  )}
                   <span className="rounded-full border border-[var(--border-main)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[var(--text-secondary)]">
                     {item.contextLabel}
                   </span>

@@ -378,7 +378,7 @@ async function loadXpostFeedForDashboard(
           leagueId: core.leagueId,
           seasonYears: resolved.seasonYears,
         }),
-      { blitzRows: [], recordBookRows: [] },
+      { blitzRows: [], recordBookRows: [], rumorMillRows: [] },
     );
     const snapshot = await safe(
       () => getDynastyStatusSnapshot({ cacheMaxAgeMs: 15_000, timeoutMs: 8_000 }),
@@ -388,6 +388,7 @@ async function loadXpostFeedForDashboard(
     items = buildXpostFeedItems({
       blitzRows: rows.blitzRows,
       recordBookRows: rows.recordBookRows,
+      rumorMillRows: rows.rumorMillRows ?? [],
       aliases,
       seasonYears: resolved.seasonYears,
     });
