@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { SiteNav } from "@/components/SiteNav";
 import { StatusPill } from "@/components/StatusPill";
+import { GameOfTheWeekCard } from "@/components/GameOfTheWeekCard";
 import { HomeCoachPowerTable } from "@/components/HomeCoachPowerTable";
 import { MyTeamStrip } from "@/components/MyTeamStrip";
 import { XpostFeed } from "@/components/XpostFeed";
@@ -14,6 +15,7 @@ import {
   resolveSeasonPhase,
 } from "@/lib/website/dashboardData";
 import { buildGranularWeekStrip } from "@/lib/website/granularWeekStrip";
+import { loadCurrentGameOfTheWeek } from "@/lib/gameOfTheWeek/service";
 
 export const dynamic = "force-dynamic";
 
@@ -21,9 +23,10 @@ export default async function DashboardPage(props: {
   searchParams: Promise<{ season?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const [data, scheduleData] = await Promise.all([
+  const [data, scheduleData, gameOfTheWeek] = await Promise.all([
     loadDashboardData({ seasonParam: searchParams.season }),
     loadScheduleData().catch(() => null),
+    loadCurrentGameOfTheWeek().catch(() => null),
   ]);
   const scheduleGames = scheduleData?.games ?? [];
   const { nav, clock, coaches, latestEpisode, latestNewsletter, recentRecords, feeds } = data;
@@ -184,6 +187,8 @@ export default async function DashboardPage(props: {
             </div>
           </div>
         </section>
+
+        {gameOfTheWeek ? <GameOfTheWeekCard game={gameOfTheWeek} compact /> : null}
 
         {/* Main 2-Column Layout */}
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[62fr_38fr]">

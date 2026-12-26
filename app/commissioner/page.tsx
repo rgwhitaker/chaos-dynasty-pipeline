@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { CommissionerConsole } from "@/components/CommissionerConsole";
+import { CommissionerGameOfTheWeekPanel } from "@/components/CommissionerGameOfTheWeekPanel";
 import { CommissionerHallOfFamePanel } from "@/components/CommissionerHallOfFamePanel";
 import { SiteNav } from "@/components/SiteNav";
 import { isCommissionerChecksConfigured } from "@/lib/auth/discordOAuth";
@@ -107,6 +108,8 @@ export default async function CommissionerPage() {
         </div>
 
         <CommissionerConsole initialState={initialState} initialSync={initialSync} />
+
+        <CommissionerGameOfTheWeekPanel />
 
         <CommissionerHallOfFamePanel />
       </main>

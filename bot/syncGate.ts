@@ -204,6 +204,9 @@ async function runDefaultSilentComputations(
     await runPickemSurvivor(client, gate).catch((err) =>
       logError("Pick'em and Survivor processing on gate release failed", err),
     );
+    await import("@/lib/gameOfTheWeek/service")
+      .then(({ selectGameOfTheWeekForGate }) => selectGameOfTheWeekForGate(gate))
+      .catch((err) => logError("Game of the Week selection on gate release failed", err));
     // The Daily Drive runs after the Rumor Mill so it can quote this week's rumors.
     // It is not awaited: a slow or failed edition never holds up the release or Blitz.
     if (snapshot) {

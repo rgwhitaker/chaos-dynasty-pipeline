@@ -11,6 +11,7 @@ const NAV_LINKS = [
   { href: "/compare", label: "Compare" },
   { href: "/schedule", label: "Schedule" },
   { href: "/watch", label: "Watch" },
+  { href: "/game-of-the-week", label: "Game of the Week" },
   { href: "/rosters", label: "Rosters" },
   { href: "/recruiting", label: "Recruiting" },
   { href: "/recruiting-battles", label: "Recruiting Battles" },
