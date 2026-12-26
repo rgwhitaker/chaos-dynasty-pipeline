@@ -11,10 +11,10 @@ import { logBot, logError, logWarn } from "@/bot/logger";
 import { getDynastyMemberLinkStore } from "@/bot/store/dynastyMemberLinks";
 import type { ScheduledDropRow } from "@/bot/store/scheduledDropStore";
 import {
-  buildCommentaryCardFallbackText,
-  renderCommentaryCardPng,
-  type CommentaryCardInput,
-} from "@/bot/ui/commentaryCard";
+  buildRumorMillCardFallbackText,
+  renderRumorMillCardPng,
+  type RumorMillCardInput,
+} from "@/bot/ui/rumorMillCard";
 import {
   CFB_MEDIA_PERSONALITIES,
   getCommentaryPersonalityById,
@@ -24,6 +24,8 @@ import {
   RUMOR_MILL_HEADER_PILL,
   evaluateRecruitingRumorCandidates,
   generateRumorCopy,
+  chooseRumorAngle,
+  buildFallbackRumorHeadline,
   getRumorMillStore,
   routeRumorPersonality,
   type HumanCoachTarget,
@@ -32,8 +34,11 @@ import {
   type RawProPotentialCategory,
   type RawRecruitSnapshotItem,
   type RawSchoolGradeCategory,
+  type RecentRumorPhrase,
+  type RumorAngle,
   type RumorMillStore,
 } from "@/lib/rumorMill";
+import { SEVERITY_HEAT_LABELS } from "@/lib/rumorMill/config";
 import { decodeGzipPayload, type PeriodSnapshotRow } from "@/lib/season/archiveStore";
 import { formatInGameWeekLabel, parsePeriodKey } from "@/lib/season/labels";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
@@ -228,7 +233,29 @@ export async function generateRumorMillForPeriod(input: {
 
   const weekLabel = formatInGameWeekLabel(input.weekIndex);
   const usedPersonas = new Set<string>();
+  const usedAngles: RumorAngle[] = [];
   const rowsToInsert = [];
+
+  // Recent phrases memory: earlier rumors (this period first) so new copy avoids their openers and scripts.
+  const recentPhrases: RecentRumorPhrase[] = [];
+  try {
+    const recentRows = await store.listRecentRumors(input.dynastyId, 24);
+    for (const row of recentRows) {
+      recentPhrases.push({
+        text: row.rumorText,
+        entities: {
+          recruitName: row.recruitName,
+          subjectTeamName: row.subjectTeamName,
+          subjectCoachName: row.subjectCoachName,
+          rivalTeamName: row.rivalTeamName,
+        },
+      });
+    }
+  } catch (error) {
+    logWarn("Rumor Mill (" + input.periodKey + "): could not load recent rumors for variety check", error);
+  }
+  let fallbackCount = 0;
+  const recentHeadlines: string[] = [];
 
   for (const cand of evaluation.selected) {
     const personality = routeRumorPersonality({
@@ -239,8 +266,27 @@ export async function generateRumorMillForPeriod(input: {
     });
     usedPersonas.add(personality.id);
 
-    const { headline, rumorText } = await generateRumorCopy(cand, personality, {
+    const angle = chooseRumorAngle(cand, usedAngles);
+    usedAngles.push(angle);
+
+    const generated = await generateRumorCopy(cand, personality, {
       useLlm: input.useLlm,
+      recent: recentPhrases,
+      angle,
+      log: (message) => logWarn(message),
+    });
+    const { rumorText, usedFallback } = generated;
+    const headline = buildFallbackRumorHeadline(cand, { angle, recentHeadlines });
+    recentHeadlines.push(headline);
+    if (usedFallback) fallbackCount += 1;
+    recentPhrases.unshift({
+      text: rumorText,
+      entities: {
+        recruitName: cand.recruitName,
+        subjectTeamName: cand.subjectTeamName,
+        subjectCoachName: cand.subjectCoachName,
+        rivalTeamName: cand.rivalTeamName,
+      },
     });
 
     rowsToInsert.push({
@@ -272,7 +318,7 @@ export async function generateRumorMillForPeriod(input: {
 
   const inserted = await store.upsertRumors(rowsToInsert);
   logBot(
-    `Rumor Mill (${input.periodKey}): generated=${rowsToInsert.length}, inserted=${inserted}, excluded=${evaluation.excluded.length}`,
+    `Rumor Mill (${input.periodKey}): generated=${rowsToInsert.length}, inserted=${inserted}, excluded=${evaluation.excluded.length}, templateFallback=${fallbackCount}`,
   );
   return {
     generated: rowsToInsert.length,
@@ -356,20 +402,24 @@ export async function deliverOneRumorMillXpostDrop(
       ? lookedUp
       : (getCommentaryPersonalityById("pete_thamel") ?? CFB_MEDIA_PERSONALITIES[0]);
 
-  const cardInput: CommentaryCardInput = {
+  const cardInput: RumorMillCardInput = {
     personality,
     headerPill: RUMOR_MILL_HEADER_PILL,
     timestampLabel: formatEtTimestamp(new Date()),
     copyText: candidate.rumorText,
-    comparisonLeft:
+    recruitLine:
       candidate.recruitStars + "-star " + candidate.recruitPosition + " " + candidate.recruitName,
-    comparisonRight: candidate.subjectTeamName + " (" + candidate.subjectCoachName + ")",
+    subjectTeamName: candidate.subjectTeamName,
+    subjectCoachName: candidate.subjectCoachName,
     weekLabel: candidate.weekLabel,
+    heatLabel: SEVERITY_HEAT_LABELS[candidate.severityTier] ?? "Recruiting Buzz",
+    seed: candidate.id,
+    typeTag: "RUMOR",
   };
 
   let sentMessageId: string | undefined;
   try {
-    const png = await renderCommentaryCardPng(cardInput);
+    const png = await renderRumorMillCardPng(cardInput);
     const attachment = new AttachmentBuilder(png, { name: "chaos-rumor-mill.png" });
     const sent = await channel.send({
       content: buildRumorMillTeaser(personality.displayName),
@@ -384,7 +434,7 @@ export async function deliverOneRumorMillXpostDrop(
       content:
         buildRumorMillTeaser(personality.displayName) +
         "\n\n" +
-        buildCommentaryCardFallbackText(cardInput),
+        buildRumorMillCardFallbackText(cardInput),
       allowedMentions: { parse: [] },
       flags: MessageFlags.SuppressEmbeds,
     });

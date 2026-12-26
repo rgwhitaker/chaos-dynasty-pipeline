@@ -4,3 +4,4 @@ export * from "./severity";
 export * from "./validate";
 export * from "./copy";
 export * from "./store";
+export * from "./variety";
