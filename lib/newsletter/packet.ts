@@ -105,6 +105,8 @@ export interface NewsletterSlateGame {
   headToHead?: { homeWins: number; awayWins: number; ties: number };
   rivalry: boolean;
   marqueeScore: number;
+  /** True when this game is the stored Game of the Week. */
+  gameOfTheWeek?: boolean;
   /** True when both sides are league members. */
   memberVsMember: boolean;
   /** Set when a late backfill finds the slate game already played. */
@@ -224,6 +226,8 @@ export interface NewsletterPacketInput {
   headToHead?: Record<string, { homeWins: number; awayWins: number; ties: number }>;
   pvpScores?: NewsletterPvpScoreInput[];
   coachSeasons?: NewsletterCoachSeasonInput[];
+  /** Stored Game of the Week key for the current slate, when known. */
+  gameOfTheWeekKey?: number | null;
   /** Optional explicit omission reasons from I/O loaders. */
   omissionHints?: Partial<Record<NewsletterSectionId, string>>;
 }
@@ -934,8 +938,16 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
       };
     });
 
+    if (input.gameOfTheWeekKey) {
+      for (const g of slateGames) {
+        if (g.gameKey === input.gameOfTheWeekKey) g.gameOfTheWeek = true;
+      }
+    }
     slateGames.sort(
-      (a, b) => Number(b.memberVsMember) - Number(a.memberVsMember) || a.gameKey - b.gameKey,
+      (a, b) =>
+        Number(Boolean(b.gameOfTheWeek)) - Number(Boolean(a.gameOfTheWeek)) ||
+        Number(b.memberVsMember) - Number(a.memberVsMember) ||
+        a.gameKey - b.gameKey,
     );
     const marquee = [...slateGames].sort(
       (a, b) => b.marqueeScore - a.marqueeScore || a.gameKey - b.gameKey,

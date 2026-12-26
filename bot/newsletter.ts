@@ -490,7 +490,18 @@ export async function loadNewsletterInputs(options: {
     };
   }
 
+  const slateWeekIndex = schedule.find(
+    (g) => g.displayed_week.trim().toLowerCase() === currentSlateLabel.trim().toLowerCase(),
+  )?.week;
+  const gameOfTheWeekKey =
+    typeof slateWeekIndex === "number"
+      ? await import("@/lib/gameOfTheWeek/service")
+          .then(({ getStoredGameOfTheWeekKey }) => getStoredGameOfTheWeekKey(period.season, slateWeekIndex))
+          .catch(() => null)
+      : null;
+
   const input: NewsletterPacketInput = {
+    ...(gameOfTheWeekKey ? { gameOfTheWeekKey } : {}),
     leagueId,
     period,
     editionKind,

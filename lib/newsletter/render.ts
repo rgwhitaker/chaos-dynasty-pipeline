@@ -74,7 +74,7 @@ function formatResultLine(game: NewsletterResultGame): string {
 }
 
 function formatSlateLine(game: NewsletterSlateGame, isMarquee: boolean): string {
-  const prefix = isMarquee ? "⭐ " : "- ";
+  const prefix = game.gameOfTheWeek ? "- Game of the Week: " : isMarquee ? "⭐ " : "- ";
   const matchup = `**${teamLabel(game.away)} @ ${teamLabel(game.home)}**`;
   if (game.finalScore) {
     return `${prefix}${matchup}: Final ${game.finalScore.away} to ${game.finalScore.home}`;
