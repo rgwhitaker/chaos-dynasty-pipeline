@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { CommissionerCoachesPollPanel } from "@/components/CommissionerCoachesPollPanel";
 import { CommissionerConsole } from "@/components/CommissionerConsole";
 import { CommissionerGameOfTheWeekPanel } from "@/components/CommissionerGameOfTheWeekPanel";
 import { CommissionerHallOfFamePanel } from "@/components/CommissionerHallOfFamePanel";
@@ -112,6 +113,8 @@ export default async function CommissionerPage() {
         <CommissionerGameOfTheWeekPanel />
 
         <CommissionerHallOfFamePanel />
+
+        <CommissionerCoachesPollPanel />
       </main>
     </div>
   );

@@ -30,6 +30,10 @@ function buildPickemButtons(): ActionRowBuilder<ButtonBuilder> {
       .setStyle(ButtonStyle.Link)
       .setLabel("Survivor Pool")
       .setURL(siteUrl("/survivor")),
+    new ButtonBuilder()
+      .setStyle(ButtonStyle.Link)
+      .setLabel("Coaches Poll")
+      .setURL(siteUrl("/coaches-poll")),
   );
 }
 
@@ -143,6 +147,7 @@ export async function processPickemAndSurvivorForGate(
         `${currentSync.games.length} notable games on the slate${pvpCount > 0 ? ` (including ${pvpCount} member vs member)` : ""}.`,
         `Tiebreaker game: ${featuredText}.`,
         "Picks lock at kickoff or the weekly advance deadline. Sign in with Discord on the site to lock yours in.",
+        "Coaches Poll ballots are open. Rank your top 10 teams on the site.",
       ];
 
       const embed = new EmbedBuilder()

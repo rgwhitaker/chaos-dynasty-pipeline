@@ -25,6 +25,7 @@ const NAV_LINKS = [
   { href: "/blitz-room", label: "Blitz Room" },
   { href: "/sportsbook", label: "Sportsbook" },
   { href: "/pickem", label: "Pick'em" },
+  { href: "/coaches-poll", label: "Coaches Poll" },
   { href: "/survivor", label: "Survivor" },
 ] as const;
 
