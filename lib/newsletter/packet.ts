@@ -122,7 +122,7 @@ export interface NewsletterRumorHighlight {
 }
 
 export interface NewsletterStoryline {
-  kind: "streak" | "new_leader" | "rank_jump" | "coach_move";
+  kind: "streak" | "new_leader" | "rank_jump" | "coach_move" | "recap";
   text: string;
   teamKeys: number[];
 }
@@ -1004,6 +1004,39 @@ export function buildNewsletterPacket(input: NewsletterPacketInput): NewsletterP
           teamKeys: matchedTeam ? [matchedTeam.teamKey] : [],
         });
       }
+    }
+  }
+
+  // When no streak, Elo, or program change storyline exists, build storylines from this edition's real results.
+  if (storylines.length === 0 && input.editionKind === "weekly") {
+    const coachOf = (team: NewsletterTeamRef): string =>
+      team.ownerName ? `${team.teamName} (${team.ownerName})` : team.teamName;
+    const played = [...(resultsSection?.games ?? []), ...(resultsSection?.userVsCpu ?? [])];
+    const featured = [...played].sort((a, b) => b.margin - a.margin || a.gameKey - b.gameKey)[0];
+    if (featured && featured.winnerTeamKey !== undefined) {
+      const winner = featured.winnerTeamKey === featured.home.team.teamKey ? featured.home : featured.away;
+      const loser = featured.winnerTeamKey === featured.home.team.teamKey ? featured.away : featured.home;
+      storylines.push({
+        kind: "recap",
+        text: `${coachOf(winner.team)} beat ${loser.team.teamName} ${Math.max(winner.score, loser.score)} to ${Math.min(winner.score, loser.score)} in ${featured.weekLabel}.`,
+        teamKeys: [winner.team.teamKey],
+      });
+    }
+    const rumor = input.rumors?.[0];
+    if (rumor) {
+      storylines.push({
+        kind: "recap",
+        text: `Rumor Mill: ${rumor.headline}.`,
+        teamKeys: [],
+      });
+    }
+    const marquee = slateSection?.marquee;
+    if (marquee) {
+      storylines.push({
+        kind: "recap",
+        text: `${input.currentSlateLabel} spotlight: ${coachOf(marquee.away)} at ${coachOf(marquee.home)}.`,
+        teamKeys: [marquee.away.teamKey, marquee.home.teamKey],
+      });
     }
   }
 
