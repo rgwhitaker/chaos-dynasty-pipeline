@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CommissionerPickemPanel } from "./CommissionerPickemPanel";
 import type {
   CommissionerCoachRow,
   CommissionerConsoleState,
@@ -753,6 +754,7 @@ export function CommissionerConsole({
           Open Engineering Board
         </Link>
       </section>
+      <CommissionerPickemPanel />
     </div>
   );
 }
