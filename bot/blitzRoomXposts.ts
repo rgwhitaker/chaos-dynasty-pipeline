@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { AttachmentBuilder, type Client } from "discord.js";
+import { AttachmentBuilder, MessageFlags, type Client } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { getAnnounceChannelId, isOrganicPacingEnabled } from "@/bot/config";
 import type { ScheduledDropRow } from "@/bot/store/scheduledDropStore";
@@ -45,7 +45,7 @@ export function isBlitzXpostsEnabled(): boolean {
 }
 
 export function buildBlitzXpostTeaser(personalityDisplayName: string): string {
-  return "New post from " + personalityDisplayName + " in The Chaos Blitz Room: " + siteUrl("/blitz-room");
+  return "New post from " + personalityDisplayName + " in The Chaos Blitz Room: <" + siteUrl("/blitz-room") + ">";
 }
 
 function formatEtTimestamp(date: Date): string {
@@ -250,6 +250,7 @@ export async function deliverBlitzXposts(
           content: contentLine,
           files: [attachment],
           allowedMentions: { parse: [] },
+          flags: MessageFlags.SuppressEmbeds,
         });
         messageId = sent.id;
       } catch (renderError) {
@@ -257,6 +258,7 @@ export async function deliverBlitzXposts(
         const sent = await channel.send({
           content: contentLine + "\n\n" + buildCommentaryCardFallbackText(cardInput),
           allowedMentions: { parse: [] },
+          flags: MessageFlags.SuppressEmbeds,
         });
         messageId = sent.id;
       }
@@ -581,12 +583,14 @@ export async function deliverOneBlitzXpostDrop(
         content: contentLine,
         files: [attachment],
         allowedMentions: { parse: [] },
+        flags: MessageFlags.SuppressEmbeds,
       });
       messageId = sent.id;
     } catch {
       const sent = await channel.send({
         content: contentLine + "\n\n" + buildCommentaryCardFallbackText(cardInput),
         allowedMentions: { parse: [] },
+        flags: MessageFlags.SuppressEmbeds,
       });
       messageId = sent.id;
     }

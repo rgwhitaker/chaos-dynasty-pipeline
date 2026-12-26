@@ -1,4 +1,4 @@
-import { AttachmentBuilder, type Client } from "discord.js";
+import { AttachmentBuilder, MessageFlags, type Client } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { getAnnounceChannelId } from "@/bot/config";
 import {
@@ -315,8 +315,9 @@ export function buildRumorMillTeaser(personalityDisplayName: string): string {
   return (
     "New recruiting buzz from " +
     personalityDisplayName +
-    " in the Chaos Rumor Mill: " +
-    siteUrl("/rumor-mill")
+    " in the Chaos Rumor Mill: <" +
+    siteUrl("/rumor-mill") +
+    ">"
   );
 }
 
@@ -374,6 +375,7 @@ export async function deliverOneRumorMillXpostDrop(
       content: buildRumorMillTeaser(personality.displayName),
       files: [attachment],
       allowedMentions: { parse: [] },
+      flags: MessageFlags.SuppressEmbeds,
     });
     sentMessageId = sent.id;
   } catch (error) {
@@ -384,6 +386,7 @@ export async function deliverOneRumorMillXpostDrop(
         "\n\n" +
         buildCommentaryCardFallbackText(cardInput),
       allowedMentions: { parse: [] },
+      flags: MessageFlags.SuppressEmbeds,
     });
     sentMessageId = sent.id;
   }
