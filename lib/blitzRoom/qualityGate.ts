@@ -474,33 +474,76 @@ export function recoverMislabeledScoutSegments(script: BlitzScript, packet: Blit
       return o !== undefined && o < sIdx;
     };
 
-    let start = -1;
+    const starts: number[] = [];
     for (let i = 0; i < turns.length; i += 1) {
-      if (eligible(turns[i]) && mentionsMatchup(turns[i].text.toLowerCase(), pairs)) {
-        start = i;
-        break;
+      if (eligible(turns[i]) && mentionsMatchup(turns[i].text.toLowerCase(), pairs)) starts.push(i);
+    }
+    if (starts.length === 0) return;
+
+    /* A results recap can name both teams of the scout matchup in passing. Try each mention in
+       order and keep the first run that leaves the earlier required segment covered. */
+    let chosen: { from: number; to: number } | null = null;
+    for (const start of starts) {
+      let from = start;
+      while (from > 0 && eligible(turns[from - 1]) && mentionsMatchup(turns[from - 1].text.toLowerCase(), pairs)) from -= 1;
+      let to = start;
+      while (to + 1 < turns.length && eligible(turns[to + 1])) to += 1;
+
+      const owners = new Set<string>();
+      for (let i = from; i <= to; i += 1) if (turns[i].agendaSegmentId) owners.add(turns[i].agendaSegmentId as string);
+      let keepsOwners = true;
+      for (const id of owners) {
+        const owner = segments[order.get(id) as number];
+        if (owner.optional) continue;
+        const kept = turns.some((t, i) => (i < from || i > to) && t.agendaSegmentId === id && !isDisclosure(t));
+        if (!kept) keepsOwners = false;
       }
+      if (!keepsOwners) continue;
+      chosen = { from, to };
+      break;
     }
-    if (start < 0) return;
-
-    let from = start;
-    while (from > 0 && eligible(turns[from - 1]) && mentionsMatchup(turns[from - 1].text.toLowerCase(), pairs)) from -= 1;
-    let to = start;
-    while (to + 1 < turns.length && eligible(turns[to + 1])) to += 1;
-
-    const owners = new Set<string>();
-    for (let i = from; i <= to; i += 1) if (turns[i].agendaSegmentId) owners.add(turns[i].agendaSegmentId as string);
-    for (const id of owners) {
-      const owner = segments[order.get(id) as number];
-      if (owner.optional) continue;
-      const kept = turns.some((t, i) => (i < from || i > to) && t.agendaSegmentId === id && !isDisclosure(t));
-      if (!kept) return;
-    }
-    for (let i = from; i <= to; i += 1) turns[i].agendaSegmentId = seg.id;
+    if (!chosen) return;
+    for (let i = chosen.from; i <= chosen.to; i += 1) turns[i].agendaSegmentId = seg.id;
     changed = true;
   });
 
-  return changed ? { ...script, turns } : script;
+  repairRoundsOrder(turns, segments, isDisclosure);
+
+  return changed || turns.some((t, i) => t.agendaSegmentId !== script.turns[i].agendaSegmentId)
+    ? { ...script, turns }
+    : script;
+}
+
+/**
+ * The model sometimes returns to the results recap id after tagging the scout segment, which
+ * reads as out of agenda order. When a rounds turn carries an earlier rounds id after a later
+ * rounds segment already started, and that earlier segment is still covered by a turn before
+ * the later segment, retag it with the later rounds segment id.
+ */
+function repairRoundsOrder(
+  turns: BlitzScriptTurn[],
+  segments: NonNullable<BlitzEpisodePacket["agenda"]>["segments"],
+  isDisclosure: (t: BlitzScriptTurn) => boolean,
+): void {
+  const order = new Map(segments.map((s, i) => [s.id, i]));
+  let latest = -1;
+  turns.forEach((turn, idx) => {
+    if (isDisclosure(turn) || !turn.agendaSegmentId) return;
+    const o = order.get(turn.agendaSegmentId);
+    if (o === undefined) return;
+    if (o >= latest) {
+      latest = o;
+      return;
+    }
+    if (normalizeSegmentKind(turn.segment) !== "rounds") return;
+    if (normalizeSegmentKind(segments[latest].segment) !== "rounds") return;
+    const earlierId = turn.agendaSegmentId;
+    const coveredEarlier = turns.some(
+      (t, i) => i < idx && t.agendaSegmentId === earlierId && !isDisclosure(t),
+    );
+    if (!coveredEarlier) return;
+    turn.agendaSegmentId = segments[latest].id;
+  });
 }
 
 /**

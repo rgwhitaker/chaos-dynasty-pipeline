@@ -228,6 +228,9 @@ export async function runContinuityCriticGate(
 }
 
 export const MAX_QUALITY_GATE_ATTEMPTS = 3;
+/** Extra script attempts allowed only so the Stage B critic still gets up to 3 evaluations
+ *  when earlier attempts were spent on Stage A failures. */
+export const MAX_QUALITY_GATE_ATTEMPTS_WITH_CRITIC_CATCHUP = 5;
 
 export async function runScriptWithQualityGate(options: {
   packet: BlitzEpisodePacket;
@@ -250,7 +253,15 @@ export async function runScriptWithQualityGate(options: {
   let lastScript: BlitzScript | null = null;
   let previousScript: BlitzScript | null = null;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+  let criticEvaluations = 0;
+  const hardCap = options.maxAttempts ?? MAX_QUALITY_GATE_ATTEMPTS_WITH_CRITIC_CATCHUP;
+  for (let attempt = 1; attempt <= hardCap; attempt += 1) {
+    if (attempt > maxAttempts) {
+      /* Past the normal budget, keep going only while the critic has not had its 3 evaluations
+         and the previous attempt reached the critic and failed it. */
+      const prev = attempts[attempts.length - 1];
+      if (!prev || !prev.stageAPassed || prev.stageBPassed !== false || criticEvaluations >= maxAttempts) break;
+    }
     const raw = await options.generateScript(attempt, priorFailures, previousScript);
     if (!raw) {
       const fail: QualityGateFailure = {
@@ -303,6 +314,7 @@ export async function runScriptWithQualityGate(options: {
       };
     }
 
+    criticEvaluations += 1;
     const stageB = await runContinuityCriticGate(stageA.script, options.packet, options.callCritic);
     attempts.push({
       attempt,
