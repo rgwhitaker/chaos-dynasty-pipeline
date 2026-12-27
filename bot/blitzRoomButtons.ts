@@ -9,7 +9,8 @@ import {
   type ButtonInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
-import { getLeagueConfig } from "@/bot/config";
+import { getGuildId, getLeagueConfig } from "@/bot/config";
+import type { LeagueConfig } from "@/lib/types";
 import { hasCommissionerRole } from "@/bot/permissions";
 import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
 import {
@@ -21,6 +22,28 @@ import { getBlitzAppUrl } from "@/bot/blitzRoomDelivery";
 import { formatRuntimeLabel, paginateTranscript } from "@/lib/blitzRoom/showNotes";
 import { getBlitzTtsProvider } from "@/lib/blitzRoom/tts";
 import { buildEpisodeKey, formatBlitzWeekLabel } from "@/lib/blitzRoom/mode";
+
+/**
+ * Commissioner check that also works in DMs. In a DM interaction.member is null, so look up
+ * the clicker's guild member in the configured guild. Still strictly gated on the
+ * Commissioner role, and fails closed if the guild or member cannot be fetched.
+ */
+export async function resolveCommissionerInGuildOrDm(
+  interaction: Pick<ButtonInteraction, "member" | "client" | "user">,
+  cfg: Pick<LeagueConfig, "commissionerRoleId">,
+): Promise<boolean> {
+  if (interaction.member) return hasCommissionerRole(interaction.member, cfg);
+  const guildId = getGuildId();
+  if (!guildId) return false;
+  try {
+    const guild =
+      interaction.client.guilds.cache.get(guildId) ?? (await interaction.client.guilds.fetch(guildId));
+    const member = await guild.members.fetch(interaction.user.id);
+    return hasCommissionerRole(member, cfg);
+  } catch {
+    return false;
+  }
+}
 
 export function buildPilotConfirmButtons(tokenId: string): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -121,7 +144,7 @@ export async function handleBlitzRoomButton(interaction: ButtonInteraction): Pro
 
   /* Commissioner-only Pilot buttons */
   if (customId.startsWith("blitz:pilot:")) {
-    if (!hasCommissionerRole(interaction.member, getLeagueConfig())) {
+    if (!(await resolveCommissionerInGuildOrDm(interaction, getLeagueConfig()))) {
       await interaction.reply({
         content: "Only the commissioner can run the Blitz Room pilot.",
         ephemeral: true,
@@ -226,7 +249,7 @@ export async function handleBlitzRoomButton(interaction: ButtonInteraction): Pro
 
   /* Commissioner-only Quality Gate Hold Review buttons */
   if (customId.startsWith("blitz:review:")) {
-    if (!hasCommissionerRole(interaction.member, getLeagueConfig())) {
+    if (!(await resolveCommissionerInGuildOrDm(interaction, getLeagueConfig()))) {
       await interaction.reply({
         content: "Only the commissioner can approve or regenerate held Blitz Room episodes.",
         ephemeral: true,
