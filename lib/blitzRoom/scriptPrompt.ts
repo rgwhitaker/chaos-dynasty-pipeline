@@ -695,6 +695,8 @@ const STRUCTURAL_FAILURE_CODES = new Set([
   "missing_disclosure",
   "script_parse_failed",
   "speech_tag_overuse",
+  "agenda_coverage",
+  "agenda_segment_mismatch",
 ]);
 
 /** True when length, runtime, show notes, and role presence passed and only localized checks failed. */
@@ -709,11 +711,12 @@ function previousDraftJsonLines(previousScript: BlitzScript): string[] {
       const out: Record<string, unknown> = { speaker: t.speaker, text: t.text };
       if (t.pause_after_ms !== undefined) out.pause_after_ms = t.pause_after_ms;
       if (t.segment !== undefined) out.segment = t.segment;
+      if (t.agendaSegmentId !== undefined) out.agendaSegmentId = t.agendaSegmentId;
       return out;
     });
   return [
     "",
-    "Previous draft JSON (spoken turns and show notes only; the appended AI disclosure turn is removed, so do not add one). Turn indices in the failures above refer to this turns array:",
+    "Previous draft JSON (spoken turns with their agendaSegmentId, and show notes only; the appended AI disclosure turn is removed, so do not add one). Turn indices in the failures above refer to this turns array:",
     JSON.stringify({
       title: previousScript.title,
       summary: previousScript.summary,

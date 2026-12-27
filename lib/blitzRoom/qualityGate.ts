@@ -444,6 +444,66 @@ export function inferMissingAgendaSegmentIds(script: BlitzScript, packet: BlitzE
 }
 
 /**
+ * The script model sometimes keeps the previous rounds segment id on the turns that scout
+ * the required PvP matchup, so a required scout segment looks uncovered even though its
+ * content is there. When a required scout segment has no tagged turn, find the rounds run
+ * that discusses its required matchup and is tagged with an earlier segment (or untagged),
+ * and tag that run with the scout segment id. The run must leave the earlier required
+ * segment covered, and a scout whose matchup is never discussed stays uncovered.
+ */
+export function recoverMislabeledScoutSegments(script: BlitzScript, packet: BlitzEpisodePacket): BlitzScript {
+  const agenda = packet.agenda;
+  if (!agenda || agenda.segments.length === 0) return script;
+  const isDisclosure = (t: BlitzScriptTurn) => t.segment === "disclosure" || t.text.trim() === AI_DISCLOSURE_TEXT;
+  const segments = agenda.segments;
+  const order = new Map(segments.map((s, i) => [s.id, i]));
+  const turns = script.turns.map((t) => ({ ...t }));
+  let changed = false;
+
+  segments.forEach((seg, sIdx) => {
+    if (seg.optional) return;
+    if (seg.topic !== "pvp_matchup_scout" && seg.topic !== "lookahead_scout") return;
+    if (turns.some((t) => t.agendaSegmentId === seg.id)) return;
+    const pairs = agendaSegmentMatchupPairs(seg, packet);
+    if (pairs.length === 0) return;
+    const kind = normalizeSegmentKind(seg.segment);
+    const eligible = (t: BlitzScriptTurn) => {
+      if (isDisclosure(t) || normalizeSegmentKind(t.segment) !== kind) return false;
+      if (!t.agendaSegmentId) return true;
+      const o = order.get(t.agendaSegmentId);
+      return o !== undefined && o < sIdx;
+    };
+
+    let start = -1;
+    for (let i = 0; i < turns.length; i += 1) {
+      if (eligible(turns[i]) && mentionsMatchup(turns[i].text.toLowerCase(), pairs)) {
+        start = i;
+        break;
+      }
+    }
+    if (start < 0) return;
+
+    let from = start;
+    while (from > 0 && eligible(turns[from - 1]) && mentionsMatchup(turns[from - 1].text.toLowerCase(), pairs)) from -= 1;
+    let to = start;
+    while (to + 1 < turns.length && eligible(turns[to + 1])) to += 1;
+
+    const owners = new Set<string>();
+    for (let i = from; i <= to; i += 1) if (turns[i].agendaSegmentId) owners.add(turns[i].agendaSegmentId as string);
+    for (const id of owners) {
+      const owner = segments[order.get(id) as number];
+      if (owner.optional) continue;
+      const kept = turns.some((t, i) => (i < from || i > to) && t.agendaSegmentId === id && !isDisclosure(t));
+      if (!kept) return;
+    }
+    for (let i = from; i <= to; i += 1) turns[i].agendaSegmentId = seg.id;
+    changed = true;
+  });
+
+  return changed ? { ...script, turns } : script;
+}
+
+/**
  * Stage A deterministic pre-publish quality gate (DBM-38 Section 7).
  */
 export function runDeterministicQualityGate(
@@ -452,7 +512,7 @@ export function runDeterministicQualityGate(
   options?: { hasIntro?: boolean },
 ): DeterministicGateResult {
   const baseValidation = validateBlitzScript(rawScript, packet);
-  const script = inferMissingAgendaSegmentIds(baseValidation.script, packet);
+  const script = recoverMislabeledScoutSegments(inferMissingAgendaSegmentIds(baseValidation.script, packet), packet);
   const failures: QualityGateFailure[] = baseValidation.failures.map((f) => ({
     code: f.code,
     stage: "stage_a",
