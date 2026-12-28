@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo = 25, newDeadline = false, syncStatus = "ok", syncKind = "light", scheduleVersion = 7, allReadyHoursAgo } = {}) {
+function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo = 25, newDeadline = false, syncStatus = "ok", syncKind = "light", scheduleVersion = 7, allReadyHoursAgo, membersData, games, links } = {}) {
   const now = Date.now();
   const deadline = new Date(now - 60 * 60 * 1000).toISOString();
   const response = {
@@ -16,7 +16,8 @@ function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo
       { user_id: 2, user_name: "Bye coach", team_key: 20, opponent: "Bye" },
     ],
   };
-  const snapshot = { response, periodDisplayName: "Week 0" };
+  if (membersData) response.data = membersData;
+  const snapshot = { response, periodDisplayName: "Week 0", links: links ?? [] };
   const schedule = {
     league_id: 123, season: 2033, data_version: scheduleVersion,
     data: [{
@@ -24,6 +25,7 @@ function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo
       home: { team_key: 10 }, away: { team_key: 30 },
     }],
   };
+  if (games) schedule.data = games;
   const notices = new Map();
   const sentAtMap = new Map();
   if (allReadyHoursAgo !== undefined) {
@@ -133,7 +135,7 @@ function setup({ played = true, syncAgeMinutes = 30, periodId = 8, startHoursAgo
     if (name in deps) return deps[name];
     throw new Error(`Unexpected dependency: ${name}`);
   });
-  return { module: exports, snapshot, schedule, client, sent, members, proposedDeadlines, now };
+  return { module: exports, snapshot, schedule, client, sent, members, proposedDeadlines, now, api };
 }
 
 test("played detection requires a completed current-week game or explicit bye for each member", () => {
@@ -184,7 +186,8 @@ test("does not DM before a post-deadline sync, or announce for unplayed or chang
   assert.equal(stale.sent.filter((item) => item.announcement).length, 1);
   assert.equal(stale.sent.filter((item) => item.dm).length, 0);
 
-  for (const options of [{ played: false }, { periodId: 9 }, { scheduleVersion: 8 }]) {
+  // One unplayed CPU game before 24 hours, a changed period, or a changed schedule version: no early advance.
+  for (const options of [{ played: false, startHoursAgo: 12 }, { periodId: 9 }, { scheduleVersion: 8 }]) {
     const example = setup(options);
     await example.module.processDynastyEarlyAdvance(example.client, example.snapshot);
     assert.equal(example.sent.length, 0);
@@ -215,4 +218,156 @@ test("deduplicates Commissioner DM against all-ready within 6h, then allows foll
   const stale = setup({ allReadyHoursAgo: 6.5 });
   await stale.module.processDynastyEarlyAdvance(stale.client, stale.snapshot);
   assert.equal(stale.sent.filter((item) => item.dm).length, 2);
+});
+
+// =========================================
+// 24 hour rule: one CPU game left
+// =========================================
+
+const cpuLeagueMembers = [
+  { user_id: 1, user_name: "coachone", team_key: 10, team_name: "Ohio State", opponent: "Texas" },
+  { user_id: 2, user_name: "coachtwo", team_key: 20, team_name: "Georgia", opponent: "Alabama" },
+  { user_id: 3, user_name: "coachthree", team_key: 30, team_name: "Michigan", opponent: "Bye" },
+];
+const game = (key, homeKey, homeName, awayKey, awayName, played) => ({
+  key, week: 1, displayed_week: "Week 0", played,
+  home: { team_key: homeKey, team: homeName }, away: { team_key: awayKey, team: awayName },
+});
+const oneCpuLeft = () => [
+  game(1, 10, "Ohio State", 40, "Texas", false),
+  game(2, 50, "Alabama", 20, "Georgia", true),
+];
+const links = [{ discordUserId: "d1", leagueId: 123, memberUserId: 1, teamKey: 10, displayName: "Rob" }];
+
+test("classifyRemainingMemberGames separates all played, one CPU game left, PvP, and multiple games left", () => {
+  const { module, snapshot, schedule } = setup({ membersData: cpuLeagueMembers, games: oneCpuLeft() });
+  const classify = () => module.classifyRemainingMemberGames(snapshot.response, "Week 0", schedule);
+  let state = classify();
+  assert.equal(state.allPlayed, false);
+  assert.equal(state.singleCpuGameLeft, true);
+  assert.equal(state.remainingCpuGame.member.user_id, 1);
+  assert.equal(state.remainingCpuGame.teamName, "Ohio State");
+  assert.equal(state.remainingCpuGame.opponentName, "Texas");
+
+  schedule.data[0].played = true;
+  state = classify();
+  assert.equal(state.allPlayed, true);
+  assert.equal(state.singleCpuGameLeft, false);
+
+  // One PvP game left between two active human coaches is not a CPU game.
+  const pvp = setup({
+    membersData: cpuLeagueMembers.slice(0, 2),
+    games: [game(3, 10, "Ohio State", 20, "Georgia", false)],
+  });
+  state = pvp.module.classifyRemainingMemberGames(pvp.snapshot.response, "Week 0", pvp.schedule);
+  assert.equal(state.singleCpuGameLeft, false);
+  assert.equal(state.allPlayed, false);
+  assert.equal(state.unplayedGames, 1);
+
+  const two = setup({
+    membersData: cpuLeagueMembers,
+    games: [game(1, 10, "Ohio State", 40, "Texas", false), game(2, 50, "Alabama", 20, "Georgia", false)],
+  });
+  state = two.module.classifyRemainingMemberGames(two.snapshot.response, "Week 0", two.schedule);
+  assert.equal(state.singleCpuGameLeft, false);
+  assert.equal(state.unplayedGames, 2);
+
+  // Safety checks: mismatched season or a coach with no scheduled game.
+  schedule.data[0].played = false;
+  schedule.season = 2034;
+  assert.equal(classify().singleCpuGameLeft, false);
+  schedule.season = 2033;
+  schedule.data.pop();
+  assert.equal(classify().singleCpuGameLeft, false);
+});
+
+test("24h reached with one CPU game left announces the forced win and DMs the commissioner", async () => {
+  const ex = setup({ membersData: cpuLeagueMembers, games: oneCpuLeft(), links, startHoursAgo: 25 });
+  await ex.module.processDynastyEarlyAdvance(ex.client, ex.snapshot);
+  const anns = ex.sent.filter((item) => item.announcement);
+  assert.equal(anns.length, 1);
+  assert.match(anns[0].announcement.content, /24 hours into Week 0 with only one CPU game left: Rob \(Ohio State\) vs Texas/);
+  assert.match(anns[0].announcement.content, /forced win/);
+  assert.match(anns[0].announcement.content, /injuries off/);
+  assert.doesNotMatch(anns[0].announcement.content, /<@&|@everyone|\u2014|-{2}/);
+  assert.deepEqual(JSON.parse(JSON.stringify(anns[0].announcement.allowedMentions)), { parse: [] });
+  assert.ok(Math.abs(Date.parse(ex.proposedDeadlines[0]) - ex.now) < 1000);
+
+  await ex.module.processDynastyEarlyAdvance(ex.client, ex.snapshot);
+  assert.equal(ex.sent.filter((item) => item.announcement).length, 1);
+  const dms = ex.sent.filter((item) => item.dm);
+  assert.deepEqual(dms.map((item) => item.dm), ["commissioner-1", "commissioner-2"]);
+  assert.match(dms[0].message, /give Rob \(Ohio State\) a forced win over Texas/);
+  assert.match(dms[0].message, /force the Week 0 advance with injuries off/);
+  assert.doesNotMatch(dms[0].message, /\u2014|-{2}/);
+});
+
+test("falls back to the gamertag when no preferred display name is linked", async () => {
+  const ex = setup({ membersData: cpuLeagueMembers, games: oneCpuLeft(), startHoursAgo: 25 });
+  await ex.module.processDynastyEarlyAdvance(ex.client, ex.snapshot);
+  const ann = ex.sent.find((item) => item.announcement)?.announcement;
+  assert.match(ann.content, /coachone \(Ohio State\) vs Texas/);
+});
+
+test("under 24h with one CPU game left does not trigger early advance", async () => {
+  const ex = setup({ membersData: cpuLeagueMembers, games: oneCpuLeft(), links, startHoursAgo: 12, newDeadline: true });
+  await ex.module.processDynastyEarlyAdvance(ex.client, ex.snapshot);
+  assert.equal(ex.sent.length, 0);
+  assert.equal(ex.proposedDeadlines.length, 0);
+});
+
+test("24h reached with one PvP game left does not trigger early advance", async () => {
+  const ex = setup({
+    membersData: cpuLeagueMembers.slice(0, 2),
+    games: [game(3, 10, "Ohio State", 20, "Georgia", false)],
+    startHoursAgo: 30,
+  });
+  await ex.module.processDynastyEarlyAdvance(ex.client, ex.snapshot);
+  assert.equal(ex.sent.length, 0);
+  assert.equal(ex.proposedDeadlines.length, 0);
+});
+
+test("24h reached with two CPU games left does not trigger early advance", async () => {
+  const ex = setup({
+    membersData: cpuLeagueMembers,
+    games: [game(1, 10, "Ohio State", 40, "Texas", false), game(2, 50, "Alabama", 20, "Georgia", false)],
+    startHoursAgo: 30,
+  });
+  await ex.module.processDynastyEarlyAdvance(ex.client, ex.snapshot);
+  assert.equal(ex.sent.length, 0);
+  assert.equal(ex.proposedDeadlines.length, 0);
+});
+
+test("all games played before 24h still triggers the existing early advance", async () => {
+  const ex = setup({ membersData: cpuLeagueMembers, games: oneCpuLeft().map((g) => ({ ...g, played: true })), startHoursAgo: 5, newDeadline: true });
+  await ex.module.processDynastyEarlyAdvance(ex.client, ex.snapshot);
+  const ann = ex.sent.find((item) => item.announcement)?.announcement;
+  assert.match(ann.content, /^All member games are complete\. The new advance deadline is /);
+  assert.ok(Math.abs(Date.parse(ex.proposedDeadlines[0]) - (ex.now + 19 * 60 * 60 * 1000)) < 1000);
+});
+
+test("coach finishing the last CPU game before the post-deadline sync switches the DM to all games complete", async () => {
+  const ex = setup({ membersData: cpuLeagueMembers, games: oneCpuLeft(), links, startHoursAgo: 25, syncAgeMinutes: 90 });
+  await ex.module.processDynastyEarlyAdvance(ex.client, ex.snapshot);
+  assert.equal(ex.sent.filter((item) => item.announcement).length, 1);
+  assert.equal(ex.sent.filter((item) => item.dm).length, 0);
+
+  ex.schedule.data[0].played = true;
+  const now = Date.now();
+  ex.api.listSyncRuns = async () => ({
+    league_id: 123, data_version: 7,
+    data: [{ kind: "light", status: "ok", started_at: new Date(now - 5 * 60 * 1000).toISOString(), finished_at: new Date(now - 4 * 60 * 1000).toISOString() }],
+  });
+  await ex.module.processDynastyEarlyAdvance(ex.client, ex.snapshot);
+  const dms = ex.sent.filter((item) => item.dm);
+  assert.equal(dms.length, 2);
+  assert.match(dms[0].message, /all member games complete; please force the advance\./);
+  assert.doesNotMatch(dms[0].message, /forced win/);
+});
+
+test("single CPU DM waits for a sync after the early deadline", async () => {
+  const ex = setup({ membersData: cpuLeagueMembers, games: oneCpuLeft(), links, startHoursAgo: 25, syncAgeMinutes: 90 });
+  await ex.module.processDynastyEarlyAdvance(ex.client, ex.snapshot);
+  assert.equal(ex.sent.filter((item) => item.announcement).length, 1);
+  assert.equal(ex.sent.filter((item) => item.dm).length, 0);
 });
