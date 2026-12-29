@@ -41,3 +41,20 @@ test("missing credentials, malformed targets, and unsupported options fail close
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /SUPABASE_PROJECT_REF/);
 });
+
+test("connection failure allows deployment only when the API confirms every migration is applied", async (t) => {
+  const { runMigrationsWithVerification } = await import("./migrate.mjs");
+  const { readdirSync } = await import("node:fs");
+  t.mock.method(process.stderr, "write", () => true);
+  t.mock.method(console, "log", () => {});
+  t.mock.method(console, "error", () => {});
+  const versions = readdirSync("supabase/migrations").filter((n) => n.endsWith(".sql")).map((n) => ({ version: n.split("_")[0] }));
+  const fail = () => ({ status: 1, stdout: "", stderr: "IPv6 is not supported on your current network" });
+  const api = (rows) => async () => new Response(JSON.stringify(rows), { status: 200 });
+  assert.equal(await runMigrationsWithVerification(env, [], fail, api(versions)), 0);
+  assert.equal(await runMigrationsWithVerification(env, [], fail, api(versions.slice(1))), 1);
+  await assert.rejects(runMigrationsWithVerification(env, [], fail, async () => new Response("", { status: 500 })));
+  let called = false;
+  assert.equal(await runMigrationsWithVerification(env, [], () => ({ status: 4, stderr: "SQL error" }), async () => { called = true; }), 4);
+  assert.equal(called, false);
+});
