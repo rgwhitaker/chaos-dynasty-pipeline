@@ -1251,3 +1251,75 @@ test("18 & 20 & 21 & 22. Requester attribution rules: direct, self-reply, delete
     assert.equal(res.messageId, "m2");
   }
 });
+
+test("Natural language bug reports and suggestions from Commissioners and members are saved and acknowledged", async () => {
+  const cases = [
+    { commissioner: true, prompt: "the Week 5 episode didn’t deploy to the site or the rss feed", kind: "bug", tier: "auto_implement_commissioner" },
+    { commissioner: false, prompt: "I can’t hear the week five blitz room. The listen now link just brings me to last week’s episode", kind: "bug", tier: "auto_implement_bug" },
+    { commissioner: false, prompt: "the ready button is not working", kind: "bug", tier: "auto_implement_bug" },
+    { commissioner: false, prompt: "it would be nice to add a dark mode to the website", kind: "suggestion", tier: "queue_for_rob_approval" },
+    { commissioner: true, prompt: "it would be nice to add a dark mode to the website", kind: "suggestion", tier: "auto_implement_commissioner" },
+  ];
+  for (const c of cases) {
+    const { mod, store } = createFeedbackModule();
+    const id = c.commissioner ? "rob" : "grice";
+    const msg = makeMessage({
+      author: { id, username: id },
+      member: makeMember({ id, roleIds: c.commissioner ? ["1270857109885423758"] : [] }),
+    });
+    const sent = [];
+    const handled = await mod.handleFeedbackIntake(msg.message, c.prompt, {
+      cooldown: mod.createFeedbackCooldown(),
+      webhookDeps: {
+        webhookUrl: "https://hooks.test/intake",
+        webhookSecret: "s",
+        fetch: async (_url, init) => {
+          sent.push(JSON.parse(init.body));
+          return new Response("ok", { status: 200 });
+        },
+      },
+    });
+    assert.equal(handled, true, c.prompt);
+    const rows = store.listAll();
+    assert.equal(rows.length, 1, c.prompt);
+    assert.equal(rows[0].kind, c.kind, c.prompt);
+    assert.equal(rows[0].triageTier, c.tier, c.prompt);
+    assert.equal(rows[0].isCommissioner, c.commissioner);
+    assert.equal(sent.length, 1);
+    assert.match(msg.replies[0].content, /logged/i);
+  }
+
+  const { mod } = createFeedbackModule();
+  for (const prompt of [
+    "who wins this week?",
+    "Ohio State's defense is broken",
+    "what happened in the blitz room episode?",
+    "the website is not broken",
+    "don't log this, the website is broken",
+    "the blitz episode was great",
+  ]) {
+    for (const isCommissioner of [true, false]) {
+      assert.equal(
+        mod.detectFeedbackIntent({ prompt, isCommissioner, hasReplyParent: false }).matched,
+        false,
+        prompt,
+      );
+    }
+  }
+});
+
+test("Chat model fallback intake saves feedback with the sender's actual permissions", async () => {
+  const { mod, store } = createFeedbackModule();
+  const msg = makeMessage({
+    author: { id: "member", username: "member" },
+    member: makeMember({ id: "member", roleIds: [] }),
+  });
+  const handled = await mod.handleFeedbackIntake(msg.message, "the audio cuts out halfway through", {
+    fallbackKind: "bug",
+    cooldown: mod.createFeedbackCooldown(),
+    webhookDeps: { webhookUrl: "", webhookSecret: "" },
+  });
+  assert.equal(handled, true);
+  assert.equal(store.listAll()[0].triageTier, "auto_implement_bug");
+  assert.match(msg.replies[0].content, /logged/i);
+});

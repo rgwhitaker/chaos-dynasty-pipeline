@@ -3,7 +3,9 @@ import type { GuildMember, Message } from "discord.js";
 import { getLeagueConfig } from "@/bot/config";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import {
+  buildNaturalFeedbackIntent,
   detectFeedbackIntent,
+  isFeedbackOptOut,
   MAX_FEEDBACK_CONTENT_LENGTH,
   parseFeedbackIntake,
   type FeedbackParse,
@@ -93,6 +95,7 @@ export interface FeedbackIntakeDeps {
   webhookDeps?: DeliverFeedbackWebhookDeps;
   hasSupabaseCredentials?: () => boolean;
   loadReplyParent?: typeof loadReplyParent;
+  fallbackKind?: FeedbackKind;
 }
 
 export const MAX_FEEDBACK_ATTACHMENTS = 5;
@@ -521,11 +524,16 @@ export async function handleFeedbackIntake(
     replyParentText: hasUsableParent ? replyParent.content : null,
   });
 
-  if (!intent.matched) {
+  const resolvedIntent: IntakeIntent =
+    !intent.matched && deps?.fallbackKind && prompt.trim() && !isFeedbackOptOut(prompt)
+      ? buildNaturalFeedbackIntent(prompt, deps.fallbackKind, isCommissioner)
+      : intent;
+
+  if (!resolvedIntent.matched) {
     return false;
   }
 
-  if (intent.source === "prefix" && intent.empty) {
+  if (resolvedIntent.source === "prefix" && resolvedIntent.empty) {
     await replySilently(message, EMPTY_FEEDBACK_REPLY);
     return true;
   }
@@ -564,7 +572,7 @@ export async function handleFeedbackIntake(
     }
   }
 
-  const triageTier = classifyFeedbackTriageTier(intent.kind, isCommissioner);
+  const triageTier = classifyFeedbackTriageTier(resolvedIntent.kind, isCommissioner);
   const link = links.find((item) => item.discordUserId === message.author.id);
   const authorDisplayName = resolveCoachDisplayName({
     displayName: link?.displayName,
@@ -588,13 +596,13 @@ export async function handleFeedbackIntake(
   });
 
   const { content: storedContent, truncated } = buildStoredContent({
-    intent,
+    intent: resolvedIntent,
     authorDisplayName,
     replyParent,
   });
 
   const commissionerApproved =
-    (intent.source === "commissioner_backlog" || intent.source === "commissioner_directive") ? intent.approved : false;
+    (resolvedIntent.source === "commissioner_backlog" || resolvedIntent.source === "commissioner_directive") ? resolvedIntent.approved : false;
   const approvedByDiscordId = commissionerApproved ? message.author.id : null;
 
   const combinedAttachments = [
@@ -614,12 +622,12 @@ export async function handleFeedbackIntake(
       jumpUrl: message.url,
       authorDiscordId: message.author.id,
       authorDisplayName,
-      kind: intent.kind,
+      kind: resolvedIntent.kind,
       content: storedContent,
       attachmentUrls: combinedAttachments,
       isCommissioner,
       triageTier,
-      intakeSource: intent.source,
+      intakeSource: resolvedIntent.source,
       referencedMessageId: replyParent?.messageId ?? null,
       referencedAuthorDiscordId: replyParent?.authorDiscordId ?? null,
       referencedAuthorDisplayName: replyParent?.authorDisplayName ?? null,
@@ -645,7 +653,7 @@ export async function handleFeedbackIntake(
   const payload: FeedbackWebhookPayload = {
     version: 1,
     id: insertResult.id,
-    kind: intent.kind,
+    kind: resolvedIntent.kind,
     content: storedContent,
     truncated,
     author: {
@@ -654,7 +662,7 @@ export async function handleFeedbackIntake(
     },
     is_commissioner: isCommissioner,
     triage_tier: triageTier,
-    intake_source: intent.source,
+    intake_source: resolvedIntent.source,
     commissioner_approved: commissionerApproved,
     approved_by_discord_id: approvedByDiscordId,
     referenced_message: replyParent
@@ -703,11 +711,11 @@ export async function handleFeedbackIntake(
   }
 
   logBot(
-    `Feedback intake logged (id=${insertResult.id}, source=${intent.source}, kind=${intent.kind}, tier=${triageTier}, truncated=${truncated}, delivered=${webhookResult.deliveredAt !== null})`,
+    `Feedback intake logged (id=${insertResult.id}, source=${resolvedIntent.source}, kind=${resolvedIntent.kind}, tier=${triageTier}, truncated=${truncated}, delivered=${webhookResult.deliveredAt !== null})`,
   );
 
   const replyText = buildTruthfulReply({
-    intent,
+    intent: resolvedIntent,
     triageTier,
     authorDisplayName,
     replyParent,

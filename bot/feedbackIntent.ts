@@ -288,6 +288,97 @@ export function detectCommissionerDirective(prompt: string): boolean {
   return false;
 }
 
+const NEGATIVE_CHANGE_REGEX = /\b(?:don'?t|do not|no need to|never)\s+(?:need to\s+)?(?:add|change|update|remove|fix|make|include)\b/;
+const PRODUCT_CONTEXT_REGEX =
+  /\b(?:bot|chaos dynasty|web ?site|site|pages?|tabs?|links?|buttons?|rss|podcasts?|feeds?|episodes?|blitz(?: room)?|daily drive|newsletters?|newspaper|record book|sportsbook|notifications?|dms?|audio|transcripts?|dashboard|rumor mill|login|dropdown|filters?|avatars?|pick.?em|portal|menu|depth chart|standings|rulebook|interface|ui|sync|reminders?|announcements?)\b/;
+
+const NEGATIVE_AUX =
+  "(?:didn'?t|did not|doesn'?t|does not|don'?t|do not|isn'?t|is not|wasn'?t|was not|aren'?t|are not|weren'?t|were not|hasn'?t|has not|haven'?t|have not|won'?t|will not|can'?t|cannot|couldn'?t|could not|unable to|never|stopped|failed to|fails to|failing to)";
+
+const NATURAL_BUG_PATTERNS: readonly RegExp[] = [
+  /\b(?:bugs?|buggy|broken|glitch(?:es|ed|ing|y)?|crash(?:es|ed|ing)?|errors?|fucked|messed up|malfunction(?:s|ing)?|incorrect|mislabeled|404)\b/,
+  new RegExp(
+    "\\b" + NEGATIVE_AUX +
+      "\\s+(?:(?:quite|even|actually|properly|fully|seem to|appear to)\\s+)?(?:deploy(?:ed|ing)?|publish(?:ed|ing)?|post(?:ed|ing)?|load(?:s|ed|ing)?|work(?:s|ed|ing)?|show(?:s|ed|n|ing)?|appear(?:s|ed|ing)?|updat(?:e|es|ed|ing)|play(?:s|ed|ing)?|send(?:ing)?|sent|notify(?:ing)?|notified|sync(?:s|ed|ing)?|sav(?:e|es|ed|ing)|generat(?:e|es|ed|ing)|render(?:s|ed|ing)?|open(?:s|ed|ing)?|hear|listen|access|display(?:s|ed|ing)?|refresh(?:es|ed|ing)?|respond(?:s|ed|ing)?)\\b",
+  ),
+  /\b(?:is|are|was|were|seems?|looks?|appears?|still|keeps?|kept)\s+(?:all\s+|still\s+|completely\s+)?(?:wrong|missing|blank|empty|stuck|frozen|outdated|duplicated?|offline|down|failing|failed)\b/,
+  /\bfailed\s+(?:to|again)\b|\b(?:generation|deployment|sync|upload|render(?:ing)?)\s+failed\b/,
+  /\bstill\s+(?:says?|shows?|showing|saying)\b/,
+  /\b(?:link|button|page|site|website|feed)\b[^.!?]*(?:brings?|takes?|sends?|leads?)\s+(?:me|us)\s+to\b/,
+];
+
+const NATURAL_SUGGESTION_PATTERNS: readonly RegExp[] = [
+  /^(?:i\s+)?(?:have\s+a\s+)?(?:suggest(?:ion)?|idea|feature idea|feature request)\b/,
+  /\bi\s+(?:suggest|propose|recommend)\b/,
+  /\bit\s+(?:would|'d)\s+be\s+(?:nice|great|good|cool|better|helpful|useful|easier)\b/,
+  /\b(?:could|can|would)\s+(?:you|we|the bot)\s+(?:please\s+)?(?:add|include|support|allow|improve|change|make|remove|enable)\b/,
+  /\b(?:we|you|the bot|the site|the website)\s+(?:should|need to|needs to)\s+(?:add|include|support|allow|improve|change|make|remove|enable|fix|update)\b/,
+  /\bi\s+(?:wish|would like|'d like|want)\s+(?:the\s+)?(?:bot|site|website|page|podcast|feed|blitz)\b/,
+  /^(?:please\s+)?(?:add|include|improve)\s+/,
+];
+
+const OPT_OUT_REGEX =
+  /\b(?:don'?t|do not|never|no need to)\s+(?:log|record|report|file|queue|backlog|add\s+(?:this|it|that))\b|\b(?:this is not|not)\s+a\s+bug\b/;
+
+const RESOLVED_BUG_REGEX =
+  /\b(?:no|not|isn'?t|wasn'?t|aren'?t|never)\s+(?:any\s+|a\s+)?(?:bugs?|buggy|broken|errors?|glitch(?:es)?)\b/g;
+
+export function isFeedbackOptOut(prompt: string): boolean {
+  const text = normalizeDirectiveText(prompt);
+  return OPT_OUT_REGEX.test(text) || /^(?:please\s+)?(?:don'?t|do not|never)\b/.test(text);
+}
+
+export function buildNaturalFeedbackIntent(
+  prompt: string,
+  kind: FeedbackKind,
+  isCommissioner: boolean,
+): IntakeIntent {
+  const trimmed = prompt.trim();
+  const points = Array.from(trimmed);
+  const content =
+    points.length > MAX_FEEDBACK_CONTENT_LENGTH
+      ? points.slice(0, MAX_FEEDBACK_CONTENT_LENGTH - 1).join("") + "…"
+      : trimmed;
+  if (isCommissioner) {
+    return { matched: true, source: "commissioner_directive", kind, content, approved: true };
+  }
+  return { matched: true, source: "member_backlog", kind, content, approved: false };
+}
+
+function detectNaturalFeedback(input: DetectFeedbackIntentInput): FeedbackKind | null {
+  const text = normalizeDirectiveText(input.prompt);
+  if (!text || isFeedbackOptOut(text)) return null;
+  if (DIRECTIVE_COMMAND_REGEX.test(text)) return null;
+  if (/^(?:please\s+)?(?:roast|predict)\b|^what\s+do\s+you\s+think\b|\bwho\s+wins\b/.test(text)) return null;
+
+  const replyContext = input.hasReplyParent && input.replyParentText
+    ? normalizeDirectiveText(input.replyParentText)
+    : "";
+  const product = PRODUCT_CONTEXT_REGEX.test(text);
+  const contextualProduct =
+    /\b(?:this|it|that|here)\b/.test(text) && PRODUCT_CONTEXT_REGEX.test(replyContext);
+  const genericReport =
+    /\b(?:bugs?|buggy)\b/.test(text) ||
+    /^(?:this|it|that)(?:\s+is|'s)\s+(?:broken|not working|fucked)\b/.test(text);
+
+  if (product || contextualProduct || genericReport) {
+    const cleaned = text.replace(RESOLVED_BUG_REGEX, " ");
+    const isBareRead =
+      /^(?:show me|give me|what happened|tell me)\b/.test(text) &&
+      !/\b(?:but|also)\b/.test(text);
+    if (!isBareRead && NATURAL_BUG_PATTERNS.some((pattern) => pattern.test(cleaned))) {
+      return "bug";
+    }
+  }
+
+  if (product || contextualProduct) {
+    if (!NEGATIVE_CHANGE_REGEX.test(text) && NATURAL_SUGGESTION_PATTERNS.some((pattern) => pattern.test(text))) {
+      return "suggestion";
+    }
+  }
+  return null;
+}
+
 export interface DetectFeedbackIntentInput {
   prompt: string;
   attachmentCount?: number;
@@ -297,7 +388,7 @@ export interface DetectFeedbackIntentInput {
   replyParentText?: string | null;
 }
 
-export function detectFeedbackIntent(input: DetectFeedbackIntentInput): IntakeIntent {
+function detectExistingFeedbackIntent(input: DetectFeedbackIntentInput): IntakeIntent {
   const trimmed = input.prompt.trim();
   const prefix = parseFeedbackIntake(trimmed, input.attachmentCount ?? 0);
   if (prefix.matched) {
@@ -365,4 +456,23 @@ export function detectFeedbackIntent(input: DetectFeedbackIntentInput): IntakeIn
   }
 
   return { matched: false };
+}
+
+export function detectFeedbackIntent(input: DetectFeedbackIntentInput): IntakeIntent {
+  const existing = detectExistingFeedbackIntent(input);
+  if (existing.matched) {
+    if (
+      (existing.source === "commissioner_directive" ||
+        existing.source === "commissioner_backlog" ||
+        existing.source === "member_backlog") &&
+      existing.kind !== "bug" &&
+      detectNaturalFeedback(input) === "bug"
+    ) {
+      return { ...existing, kind: "bug" };
+    }
+    return existing;
+  }
+  const natural = detectNaturalFeedback(input);
+  if (natural) return buildNaturalFeedbackIntent(input.prompt, natural, input.isCommissioner);
+  return existing;
 }
