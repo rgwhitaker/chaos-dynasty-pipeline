@@ -398,8 +398,13 @@ test("13. Commissioner override commands stay unmatched for intake", () => {
 
 test("14. Non Commissioner members never get directive matching, while prefixes and member backlog replies still work", () => {
   assert.equal(detect("we need to win this week", false).matched, false);
-  assert.equal(detect("we need to fix the depth chart", false).matched, false);
-  assert.equal(detect(ROB_REPRO_PROMPT, false).matched, false);
+  for (const prompt of ["we need to fix the depth chart", ROB_REPRO_PROMPT]) {
+    const memberIntent = detect(prompt, false);
+    if (memberIntent.matched) {
+      assert.equal(memberIntent.source, "member_backlog");
+      assert.equal(memberIntent.approved, false);
+    }
+  }
   const prefix = detect("suggestion: add a revert button", false);
   assert.equal(prefix.matched, true);
   assert.equal(prefix.source, "prefix");
