@@ -297,16 +297,22 @@ export async function handleBlitzRoomButton(interaction: ButtonInteraction): Pro
         approvedBy: interaction.user.id,
         approvedAt: new Date().toISOString(),
       };
-      await store.updateEpisodeFields(episode.id, { qualityGateReport: updatedReport });
       const claimToken = randomUUID();
-      await store.updateEpisodeFields(episode.id, { status: "generating" });
+      const claimed = await store.claimApprovedEpisode(episode.id, claimToken, updatedReport);
+      if (!claimed) {
+        await interaction.editReply({
+          content: "This episode is already published, already being processed, or no longer waiting for approval.",
+          allowedMentions: { parse: [] },
+        });
+        return true;
+      }
       await renderAndDeliverApprovedEpisode(
         interaction.client,
         { ...episode, claimToken },
         claimToken,
         episode.packetJson,
         episode.scriptJson,
-        { store },
+        { store, recoverApprovalDelivery: true },
       );
       await interaction.editReply({
         content: "✅ Approved and rendered held episode for " + episode.weekLabel + ".",

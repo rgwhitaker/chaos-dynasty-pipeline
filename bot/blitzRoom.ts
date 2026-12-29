@@ -430,6 +430,36 @@ export interface ProcessEpisodeDeps {
   synthesizeAudio?: (script: BlitzScript, tts: TtsProvider) => Promise<StitchBlitzAudioResult>;
   postToLobby?: typeof postBlitzEpisodeToLobby;
   notifyHold?: typeof sendCommissionerHoldNotice;
+  recoverApprovalDelivery?: boolean;
+}
+
+async function finishRenderedEpisode(
+  store: BlitzRoomStore,
+  episode: BlitzEpisodeRow,
+  claimToken: string,
+  recover: boolean,
+  errorMessage?: string,
+): Promise<void> {
+  const status = episode.isDryRun ? "preview_ready" : "delivered";
+  const finished = await store.finishEpisode({
+    id: episode.id,
+    claimToken,
+    status,
+    ...(errorMessage !== undefined ? { errorMessage } : {}),
+  });
+  if (finished || !recover) return;
+  logError(
+    "Chaos Blitz Room finishEpisode returned false after approval for " + episode.id + "; writing final status directly.",
+    new Error("Episode claim did not match when finishing approved delivery."),
+  );
+  const current = await store.getEpisodeById(episode.id);
+  await store.updateEpisodeFields(episode.id, {
+    status,
+    claimToken: null,
+    leaseUntil: null,
+    errorMessage: errorMessage ?? null,
+    ...(status === "delivered" ? { deliveredAt: current?.deliveredAt ?? new Date().toISOString() } : {}),
+  });
 }
 
 export async function processSingleClaimedEpisode(
@@ -610,12 +640,13 @@ export async function renderAndDeliverApprovedEpisode(
         discordMessageId: posted.messageId,
         errorMessage: "Posted text-only Show Notes fallback after TTS outage: " + ttsError,
       });
-      await store.finishEpisode({
-        id: episode.id,
+      await finishRenderedEpisode(
+        store,
+        episode,
         claimToken,
-        status: "delivered",
-        errorMessage: "TTS outage fallback: " + ttsError,
-      });
+        Boolean(deps.recoverApprovalDelivery),
+        "TTS outage fallback: " + ttsError,
+      );
       return { status: "delivered" };
     }
 
@@ -679,11 +710,7 @@ export async function renderAndDeliverApprovedEpisode(
     });
   }
 
-  await store.finishEpisode({
-    id: episode.id,
-    claimToken,
-    status: episode.isDryRun ? "preview_ready" : "delivered",
-  });
+  await finishRenderedEpisode(store, episode, claimToken, Boolean(deps.recoverApprovalDelivery));
 
   /* Post-episode memory extraction (never for dry runs or held episodes) */
   if (!episode.isDryRun && process.env.XAI_API_KEY?.trim()) {

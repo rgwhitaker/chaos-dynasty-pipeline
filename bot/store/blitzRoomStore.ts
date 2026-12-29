@@ -53,11 +53,14 @@ export interface UpdateEpisodeFieldsInput {
   discordMessageId?: string | null;
   errorMessage?: string | null;
   deliveredAt?: string | null;
+  claimToken?: string | null;
+  leaseUntil?: string | null;
 }
 
 export interface BlitzRoomStore {
   enqueueEpisode(input: EnqueueBlitzEpisodeInput): Promise<boolean>;
   claimNextEpisode(dynastyId: string, claimToken: string): Promise<BlitzEpisodeRow | null>;
+  claimApprovedEpisode(id: string, claimToken: string, qualityGateReport?: QualityGateReport): Promise<boolean>;
   getEpisodeById(id: string): Promise<BlitzEpisodeRow | null>;
   getEpisodeByKey(dynastyId: string, episodeKey: string): Promise<BlitzEpisodeRow | null>;
   updateEpisodeFields(id: string, fields: UpdateEpisodeFieldsInput): Promise<void>;
@@ -128,6 +131,10 @@ export interface BlitzRoomStore {
   releaseXpost(xpostId: string, claimToken: string, error?: string): Promise<boolean>;
   markXpostStatus(xpostId: string, status: BlitzXpostStatus): Promise<void>;
 }
+
+/* Held episodes, plus failed approvals and previews that a Commissioner may retry. */
+const APPROVABLE_STATUSES: BlitzEpisodeStatus[] = ["needs_commissioner_review", "failed", "preview_ready"];
+const APPROVAL_LEASE_MS = 10 * 60_000;
 
 function mapEpisodeRow(row: Record<string, unknown>): BlitzEpisodeRow {
   return {
@@ -317,6 +324,18 @@ export class InMemoryBlitzRoomStore implements BlitzRoomStore {
     target.attempts += 1;
     target.updatedAt = new Date(now).toISOString();
     return { ...target };
+  }
+
+  async claimApprovedEpisode(id: string, claimToken: string, qualityGateReport?: QualityGateReport): Promise<boolean> {
+    const ep = this.episodes.get(id);
+    if (!ep || !APPROVABLE_STATUSES.includes(ep.status)) return false;
+    const now = Date.now();
+    ep.status = "generating";
+    ep.claimToken = claimToken;
+    ep.leaseUntil = new Date(now + APPROVAL_LEASE_MS).toISOString();
+    if (qualityGateReport !== undefined) ep.qualityGateReport = qualityGateReport;
+    ep.updatedAt = new Date(now).toISOString();
+    return true;
   }
 
   async getEpisodeById(id: string): Promise<BlitzEpisodeRow | null> {
@@ -671,6 +690,25 @@ class SupabaseBlitzRoomStore implements BlitzRoomStore {
     return rows.length > 0 ? mapEpisodeRow(rows[0] as Record<string, unknown>) : null;
   }
 
+  async claimApprovedEpisode(id: string, claimToken: string, qualityGateReport?: QualityGateReport): Promise<boolean> {
+    const now = Date.now();
+    const payload: Record<string, unknown> = {
+      status: "generating",
+      claim_token: claimToken,
+      lease_until: new Date(now + APPROVAL_LEASE_MS).toISOString(),
+      updated_at: new Date(now).toISOString(),
+    };
+    if (qualityGateReport !== undefined) payload.quality_gate_report = qualityGateReport;
+    const { data, error } = await this.client
+      .from("dynasty_blitz_episodes")
+      .update(payload)
+      .eq("id", id)
+      .in("status", APPROVABLE_STATUSES)
+      .select("id");
+    if (error) throw new Error("claimApprovedEpisode failed: " + error.message);
+    return Array.isArray(data) && data.length > 0;
+  }
+
   async getEpisodeById(id: string): Promise<BlitzEpisodeRow | null> {
     const { data, error } = await this.client
       .from("dynasty_blitz_episodes")
@@ -713,6 +751,8 @@ class SupabaseBlitzRoomStore implements BlitzRoomStore {
     if (fields.discordMessageId !== undefined) payload.discord_message_id = fields.discordMessageId;
     if (fields.errorMessage !== undefined) payload.error_message = fields.errorMessage;
     if (fields.deliveredAt !== undefined) payload.delivered_at = fields.deliveredAt;
+    if (fields.claimToken !== undefined) payload.claim_token = fields.claimToken;
+    if (fields.leaseUntil !== undefined) payload.lease_until = fields.leaseUntil;
 
     const { error } = await this.client.from("dynasty_blitz_episodes").update(payload).eq("id", id);
     if (error) throw new Error("updateEpisodeFields failed: " + error.message);
