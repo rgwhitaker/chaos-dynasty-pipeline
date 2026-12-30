@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { TeamMedallion } from "@/components/TeamMedallion";
+import { PvpScheduleBadge } from "@/components/PvpScheduleBadge";
+import type { PvpBadgeCollection } from "@/lib/pvpScheduler/view";
 import { LiveBadge, WatchStreamPlayer } from "@/components/WatchStreamPlayer";
 import type { CoachStreamView, GameCardView, StreamLinkView, WatchPageData } from "@/lib/watchParty/pageData";
 
@@ -89,7 +91,8 @@ function SideBlock({ side, streams, align }: { side: GameCardView["home"]; strea
   );
 }
 
-export function PvpGameCard({ game }: { game: GameCardView }) {
+export function PvpGameCard({ game, pvpSchedules }: { game: GameCardView; pvpSchedules?: PvpBadgeCollection }) {
+  const pvpSchedule = pvpSchedules?.badges[String(game.gameKey)];
   const spread = spreadLabel(game);
   const proj = game.preview?.projection;
   return (
@@ -104,6 +107,16 @@ export function PvpGameCard({ game }: { game: GameCardView }) {
           <span className="rounded-full border border-[var(--accent-stroke)] bg-[var(--accent-tint)] px-2 py-0.5 text-[10.5px] font-bold uppercase text-[var(--accent-primary)]">PvP</span>
         )}
       </div>
+      {pvpSchedule ? (
+        <PvpScheduleBadge
+          status={pvpSchedule.status}
+          scheduledAt={pvpSchedule.scheduledAt}
+          backupAt={pvpSchedule.backupAt}
+          viewerTimeZone={pvpSchedules?.viewerTimeZone}
+          availabilityHref={pvpSchedule.link}
+          played={game.played}
+        />
+      ) : null}
       <div className="flex items-center gap-2">
         <SideBlock side={game.away} streams={game.awayStreams} align="left" />
         <span className="shrink-0 text-xs font-black uppercase text-[var(--text-muted)]">at</span>
@@ -285,7 +298,7 @@ function StreamManager({ data }: { data: WatchPageData }) {
   );
 }
 
-export function WatchClient({ data }: { data: WatchPageData }) {
+export function WatchClient({ data, pvpSchedules }: { data: WatchPageData; pvpSchedules?: PvpBadgeCollection }) {
   const livePlayers = data.liveNow.flatMap((coach) =>
     coach.streams.filter((s) => s.live).map((s) => ({ coach, stream: s })),
   );
@@ -344,7 +357,7 @@ export function WatchClient({ data }: { data: WatchPageData }) {
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
             {data.slate.map((g) => (
-              <PvpGameCard key={g.gameKey} game={g} />
+              <PvpGameCard key={g.gameKey} game={g} pvpSchedules={pvpSchedules} />
             ))}
           </div>
         )}
@@ -355,7 +368,7 @@ export function WatchClient({ data }: { data: WatchPageData }) {
           <h2 className="font-display text-2xl font-black uppercase tracking-wide">Upcoming PvP Games</h2>
           <div className="grid gap-4 lg:grid-cols-2">
             {data.upcoming.map((g) => (
-              <PvpGameCard key={g.gameKey} game={g} />
+              <PvpGameCard key={g.gameKey} game={g} pvpSchedules={pvpSchedules} />
             ))}
           </div>
         </section>
@@ -399,7 +412,7 @@ export function WatchClient({ data }: { data: WatchPageData }) {
           <h2 className="font-display text-2xl font-black uppercase tracking-wide">Recent PvP Results</h2>
           <div className="grid gap-4 lg:grid-cols-2">
             {data.recentResults.map((g) => (
-              <PvpGameCard key={g.gameKey} game={g} />
+              <PvpGameCard key={g.gameKey} game={g} pvpSchedules={pvpSchedules} />
             ))}
           </div>
         </section>

@@ -1,6 +1,8 @@
 import { ScheduleClient } from "@/components/ScheduleClient";
 import { SiteNav } from "@/components/SiteNav";
 import { loadScheduleData } from "@/lib/website/dashboardData";
+import { getWebSession } from "@/lib/auth/webSession";
+import { loadPvpScheduleBadges } from "@/lib/pvpScheduler/view";
 import { resolveScheduleDefaultWeek } from "@/lib/website/scheduleWeekDefault";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +14,9 @@ interface SchedulePageProps {
 export default async function SchedulePage({ searchParams }: SchedulePageProps) {
   const params = searchParams ? await searchParams : {};
   const data = await loadScheduleData();
+  const keys = data.games.filter((game) => game.isUserVsUser).map((game) => game.key);
+  const viewer = keys.length ? await getWebSession() : null;
+  const pvpSchedules = await loadPvpScheduleBadges(keys, viewer?.discordUserId);
   const { nav, games, weeks, synced } = data;
   const initialWeek = resolveScheduleDefaultWeek({
     weeks,
@@ -40,7 +45,7 @@ export default async function SchedulePage({ searchParams }: SchedulePageProps) 
           </span>
         </div>
 
-        <ScheduleClient games={games} weeks={weeks} synced={synced} initialWeek={initialWeek} />
+        <ScheduleClient games={games} weeks={weeks} synced={synced} initialWeek={initialWeek} pvpSchedules={pvpSchedules} />
       </main>
     </div>
   );

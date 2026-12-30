@@ -3,6 +3,8 @@
 import { useState } from "react";
 import type { ScheduleGameItem } from "@/lib/website/dashboardData";
 import { TeamMedallion } from "./TeamMedallion";
+import { PvpScheduleBadge } from "./PvpScheduleBadge";
+import type { PvpBadgeCollection } from "@/lib/pvpScheduler/view";
 
 export interface ScheduleClientProps {
   games: ScheduleGameItem[];
@@ -10,11 +12,12 @@ export interface ScheduleClientProps {
   synced: boolean;
   /** Week the tab opens on, resolved on the server. */
   initialWeek?: string;
+  pvpSchedules?: PvpBadgeCollection;
 }
 
 type FilterKind = "all" | "pvp" | "ranked";
 
-export function ScheduleClient({ games, weeks, synced, initialWeek }: ScheduleClientProps) {
+export function ScheduleClient({ games, weeks, synced, initialWeek, pvpSchedules }: ScheduleClientProps) {
   const [selectedWeek, setSelectedWeek] = useState<string>(
     initialWeek && weeks.includes(initialWeek) ? initialWeek : (weeks[0] ?? "Week 0"),
   );
@@ -162,6 +165,18 @@ export function ScheduleClient({ games, weeks, synced, initialWeek }: ScheduleCl
               />
             </div>
           </div>
+          {spotlight.isUserVsUser && pvpSchedules?.badges[String(spotlight.key)] ? (
+            <div className="mt-4">
+              <PvpScheduleBadge
+                status={pvpSchedules.badges[String(spotlight.key)].status}
+                scheduledAt={pvpSchedules.badges[String(spotlight.key)].scheduledAt}
+                backupAt={pvpSchedules.badges[String(spotlight.key)].backupAt}
+                viewerTimeZone={pvpSchedules.viewerTimeZone}
+                availabilityHref={pvpSchedules.badges[String(spotlight.key)].link}
+                played={spotlight.played}
+              />
+            </div>
+          ) : null}
 
           {spotlight.preview ? (
             <div className="mt-4 rounded-xl border border-[var(--border-main)] bg-[var(--bg-elevated)] p-3">
@@ -254,6 +269,16 @@ export function ScheduleClient({ games, weeks, synced, initialWeek }: ScheduleCl
                 </span>
               ) : null}
             </div>
+            {g.isUserVsUser && pvpSchedules?.badges[String(g.key)] ? (
+              <PvpScheduleBadge
+                status={pvpSchedules.badges[String(g.key)].status}
+                scheduledAt={pvpSchedules.badges[String(g.key)].scheduledAt}
+                backupAt={pvpSchedules.badges[String(g.key)].backupAt}
+                viewerTimeZone={pvpSchedules.viewerTimeZone}
+                availabilityHref={pvpSchedules.badges[String(g.key)].link}
+                played={g.played}
+              />
+            ) : null}
           </article>
         ))}
       </div>

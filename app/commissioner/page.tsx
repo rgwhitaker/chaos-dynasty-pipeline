@@ -4,6 +4,7 @@ import { CommissionerCoachesPollPanel } from "@/components/CommissionerCoachesPo
 import { CommissionerConsole } from "@/components/CommissionerConsole";
 import { CommissionerGameOfTheWeekPanel } from "@/components/CommissionerGameOfTheWeekPanel";
 import { CommissionerRivalriesPanel } from "@/components/CommissionerRivalriesPanel";
+import { CommissionerPvpSchedulePanel } from "@/components/CommissionerPvpSchedulePanel";
 import { CommissionerHallOfFamePanel } from "@/components/CommissionerHallOfFamePanel";
 import { SiteNav } from "@/components/SiteNav";
 import { isCommissionerChecksConfigured } from "@/lib/auth/discordOAuth";
@@ -118,6 +119,7 @@ export default async function CommissionerPage() {
         <CommissionerCoachesPollPanel />
 
         <CommissionerRivalriesPanel />
+        <CommissionerPvpSchedulePanel />
       </main>
     </div>
   );
