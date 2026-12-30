@@ -873,5 +873,49 @@ test("20261226000036_ai_usage_ledger.sql creates ai_usage_ledger with RLS, servi
   assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
   assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
   assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
-  assert.ok(schemaText.trimEnd().endsWith(sqlText.trim()), "schema.sql must mirror 000036 byte-identically at the end");
+  assert.ok(schemaText.includes(sqlText), "schema.sql must mirror 000036 byte-identically");
+});
+
+test("20261226000037_game_of_the_week.sql mirrors schema.sql byte-identically", () => {
+  const sqlText = readFileSync(new URL("../supabase/migrations/20261226000037_game_of_the_week.sql", import.meta.url), "utf8");
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  const next = readFileSync(new URL("../supabase/migrations/20261230000040_pvp_game_scheduler.sql", import.meta.url), "utf8");
+  const index = schemaText.indexOf(sqlText);
+  assert.ok(index >= 0, "schema.sql must mirror 000037 byte-identically");
+  assert.ok(index < schemaText.lastIndexOf(next), "000037 must appear before 000040");
+});
+
+test("20261226000038_coaches_poll.sql mirrors schema.sql byte-identically", () => {
+  const sqlText = readFileSync(new URL("../supabase/migrations/20261226000038_coaches_poll.sql", import.meta.url), "utf8");
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  const next = readFileSync(new URL("../supabase/migrations/20261230000040_pvp_game_scheduler.sql", import.meta.url), "utf8");
+  const index = schemaText.indexOf(sqlText);
+  assert.ok(index >= 0, "schema.sql must mirror 000038 byte-identically");
+  assert.ok(index < schemaText.lastIndexOf(next), "000038 must appear before 000040");
+});
+
+test("20261226000039_rivalry_renames.sql mirrors schema.sql byte-identically", () => {
+  const sqlText = readFileSync(new URL("../supabase/migrations/20261226000039_rivalry_renames.sql", import.meta.url), "utf8");
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  const next = readFileSync(new URL("../supabase/migrations/20261230000040_pvp_game_scheduler.sql", import.meta.url), "utf8");
+  const index = schemaText.indexOf(sqlText);
+  assert.ok(index >= 0, "schema.sql must mirror 000039 byte-identically");
+  assert.ok(index < schemaText.lastIndexOf(next), "000039 must appear before 000040");
+});
+
+test("20261230000040_pvp_game_scheduler.sql creates scheduler tables with RLS, service role only, mirrors schema.sql, and has zero dashes", () => {
+  const sqlText = readFileSync(new URL("../supabase/migrations/20261230000040_pvp_game_scheduler.sql", import.meta.url), "utf8");
+  const schemaText = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
+  for (const t of ["coach_timezones", "pvp_game_schedules", "pvp_scheduler_settings"]) {
+    assert.match(sqlText, new RegExp("create table if not exists public\\." + t));
+    assert.match(sqlText, new RegExp("alter table public\\." + t + " enable row level security"));
+    assert.match(sqlText, new RegExp("revoke all on table public\\." + t + " from anon, authenticated"));
+    assert.match(sqlText, new RegExp("grant select, insert, update, delete on table public\\." + t + " to service_role"));
+  }
+  assert.match(sqlText, /home_availability_mask bigint/);
+  assert.doesNotMatch(sqlText, /create table if not exists public\.pvp_game_availability/);
+  assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
+  assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
+  assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
+  assert.ok(schemaText.trimEnd().endsWith(sqlText.trim()), "schema.sql must mirror 000040 byte-identically at the end");
 });
