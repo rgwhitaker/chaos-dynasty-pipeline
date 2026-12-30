@@ -1,6 +1,7 @@
 import { SiteNav } from "@/components/SiteNav";
 import { WatchClient } from "@/components/WatchClient";
 import { loadWatchPageData } from "@/lib/watchParty/pageData";
+import { loadPvpScheduleBadges } from "@/lib/pvpScheduler/view";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,10 @@ export const metadata = {
 
 export default async function WatchPage() {
   const data = await loadWatchPageData();
+  const pvpSchedules = await loadPvpScheduleBadges(
+    [...data.slate, ...data.upcoming, ...data.recentResults].map((game) => game.gameKey),
+    data.viewer.discordUserId,
+  );
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -26,7 +31,7 @@ export default async function WatchPage() {
             Watch coach versus coach games right here. See who is live, check this week&apos;s PvP slate, and open a Watch Party for any game.
           </p>
         </div>
-        <WatchClient data={data} />
+        <WatchClient data={data} pvpSchedules={pvpSchedules} />
       </main>
     </div>
   );

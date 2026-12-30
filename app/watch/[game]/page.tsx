@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { SiteNav } from "@/components/SiteNav";
 import { WatchRoomClient } from "@/components/WatchRoomClient";
 import { loadWatchRoomData } from "@/lib/watchParty/pageData";
+import { loadPvpScheduleBadges } from "@/lib/pvpScheduler/view";
+import { PvpScheduleBadge } from "@/components/PvpScheduleBadge";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +17,8 @@ export default async function WatchRoomPage({ params }: WatchRoomPageProps) {
   if (!/^\d{1,15}$/.test(game)) notFound();
   const data = await loadWatchRoomData(Number(game));
   if (!data) notFound();
+  const pvpSchedules = await loadPvpScheduleBadges([data.game.gameKey], data.viewer.discordUserId);
+  const pvpSchedule = pvpSchedules.badges[String(data.game.gameKey)];
 
   const title = data.game.away.coach.coachName + " vs " + data.game.home.coach.coachName;
 
@@ -29,6 +33,16 @@ export default async function WatchRoomPage({ params }: WatchRoomPageProps) {
           <div className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-[var(--accent-primary)]">
             Watch Party · {data.game.weekLabel} · {data.game.date}
           </div>
+          {pvpSchedule ? (
+            <PvpScheduleBadge
+              status={pvpSchedule.status}
+              scheduledAt={pvpSchedule.scheduledAt}
+              backupAt={pvpSchedule.backupAt}
+              viewerTimeZone={pvpSchedules.viewerTimeZone}
+              availabilityHref={pvpSchedule.link}
+              played={data.game.played}
+            />
+          ) : null}
           <h1 className="font-display text-4xl font-black uppercase leading-none tracking-wide text-[var(--text-primary)]">
             {title}
           </h1>

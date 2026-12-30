@@ -47,6 +47,7 @@ test("API polling synchronizes, checks early advance, and does not overlap", asy
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
     "@/bot/watchParty": { processWatchPartyLive: async () => {} },
+    "@/bot/pvpScheduler": { processPvpSchedulerTick: async () => {}, processPvpSchedulerFastTick: async () => {} },
   };
   const exports = {};
   const context = {
@@ -115,6 +116,7 @@ test("announcement retries run independently of failed API polls and do not over
     } },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
     "@/bot/watchParty": { processWatchPartyLive: async () => {} },
+    "@/bot/pvpScheduler": { processPvpSchedulerTick: async () => {}, processPvpSchedulerFastTick: async () => {} },
   };
   const exports = {};
   vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
@@ -180,6 +182,7 @@ test("enabled matchup previews run without blocking early-advance and dashboard 
     } },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
     "@/bot/watchParty": { processWatchPartyLive: async () => {} },
+    "@/bot/pvpScheduler": { processPvpSchedulerTick: async () => {}, processPvpSchedulerFastTick: async () => {} },
   };
   const exports = {};
   vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
@@ -239,6 +242,7 @@ test("recruiting news hook is awaited inside the poll so later phases and the po
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
     "@/bot/watchParty": { processWatchPartyLive: async () => {} },
+    "@/bot/pvpScheduler": { processPvpSchedulerTick: async () => {}, processPvpSchedulerFastTick: async () => {} },
   };
   const exports = {};
   vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
@@ -314,6 +318,7 @@ test("newsletter hook is awaited before the podcast, is overlap-guarded, and log
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
     "@/bot/watchParty": { processWatchPartyLive: async () => {} },
+    "@/bot/pvpScheduler": { processPvpSchedulerTick: async () => {}, processPvpSchedulerFastTick: async () => {} },
   };
   const exports = {};
   vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
@@ -390,6 +395,7 @@ test("poll calls processDynastyAdvanceNotifications and logs errors without stop
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
     "@/bot/watchParty": { processWatchPartyLive: async () => {} },
+    "@/bot/pvpScheduler": { processPvpSchedulerTick: async () => {}, processPvpSchedulerFastTick: async () => {} },
   };
   const exports = {};
   const ctx = {
@@ -447,6 +453,7 @@ test("advance poll runs silent syncs, then advance card and persistent card, the
     "@/bot/matchups": { generateAndPostMatchups: async () => { calls.push(["matchups"]); return { posted: 0 }; } },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
     "@/bot/watchParty": { processWatchPartyLive: async () => {} },
+    "@/bot/pvpScheduler": { processPvpSchedulerTick: async () => {}, processPvpSchedulerFastTick: async () => {} },
   };
   const exports = {};
   vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {
@@ -511,6 +518,7 @@ test("5 second announcement retries never run the podcast worker while Dynasty A
     "@/bot/weekAnnouncementDelivery": { processWeekAnnouncements: async () => {} },
     "@/bot/time": { MS_PER_MINUTE: 60_000 },
     "@/bot/watchParty": { processWatchPartyLive: async () => {} },
+    "@/bot/pvpScheduler": { processPvpSchedulerTick: async () => {}, processPvpSchedulerFastTick: async () => {} },
   };
   const exports = {};
   vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, {

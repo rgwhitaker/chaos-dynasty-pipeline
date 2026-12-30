@@ -25,6 +25,7 @@ import { processScheduledDrops } from "@/bot/scheduledDrops";
 import { ensureSyncGateTickRunning, evaluateActiveGates, isPeriodGateWaiting, openOrSupersedeGateForTransition, stopSyncGateTick } from "@/bot/syncGate";
 import { MS_PER_MINUTE } from "@/bot/time";
 import { processWatchPartyLive } from "@/bot/watchParty";
+import { processPvpSchedulerFastTick, processPvpSchedulerTick } from "@/bot/pvpScheduler";
 
 export const MEMORY_PRUNE_INTERVAL_MS = 30 * MS_PER_MINUTE;
 export const API_STATUS_REFRESH_MS = 5 * MS_PER_MINUTE;
@@ -32,6 +33,8 @@ export const WEEK_ANNOUNCEMENT_CHECK_MS = 5_000;
 export const WATCH_PARTY_CHECK_MS = 2 * MS_PER_MINUTE;
 let watchPartyLastRunMs = 0;
 let watchPartyRunning = false;
+let pvpLastRunMs = 0;
+let pvpRunning = false;
 
 const globalForScheduler = globalThis as typeof globalThis & {
   botSchedulerStarted?: boolean;
@@ -186,6 +189,9 @@ async function pollDynastyApi(client: Client): Promise<void> {
   await runStep("Failed to synchronize the calendar from Dynasty API data", () =>
     syncDynastyWeekFromSnapshot(client, snapshot),
   );
+  await runStep("Failed to process PvP game scheduling", () =>
+    processPvpSchedulerTick(client, snapshot),
+  );
   await runEloSync(client, snapshot);
   await runStep("Failed to process the Dynasty early-advance deadline", () =>
     processDynastyEarlyAdvance(client, snapshot),
@@ -276,6 +282,15 @@ export function startScheduler(client: Client): void {
     void processRequesterShipNotifications(client).catch((error) => logError("Requester ship notification failed", error));
     if (isOrganicPacingEnabled()) {
       void processScheduledDrops(client).catch((error) => logError("Scheduled drop dispatch failed", error));
+    }
+    if (Date.now() - pvpLastRunMs >= 2 * MS_PER_MINUTE && !pvpRunning) {
+      pvpLastRunMs = Date.now();
+      pvpRunning = true;
+      void processPvpSchedulerFastTick(client)
+        .catch((error) => logError("PvP scheduler: fast tick failed", error))
+        .finally(() => {
+          pvpRunning = false;
+        });
     }
     if (Date.now() - watchPartyLastRunMs >= WATCH_PARTY_CHECK_MS && !watchPartyRunning) {
       watchPartyLastRunMs = Date.now();
