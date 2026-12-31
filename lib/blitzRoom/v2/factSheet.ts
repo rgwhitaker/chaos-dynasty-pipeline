@@ -413,7 +413,7 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
 
     const pickMatch = gradedPicksInMemory.find((p) => p.gameId === String(row.key));
 
-    const overtime = Boolean(normBox?.overtime || (typeof row.result === "string" && /OT/i.test(row.result)));
+    const overtime = Boolean(normBox?.overtime || (typeof row.result === "string" && /\bOT\b/.test(row.result)));
 
     return {
       gameKey: row.key,
@@ -945,8 +945,9 @@ function compactRecord(record: string | null | undefined): string {
   const parts = record.split("-");
   if (parts.length < 2) return record;
   const [wins, losses, ties] = parts.map(Number);
-  return numberToSpoken(wins) + " and " + numberToSpoken(losses) +
-    (ties ? " and " + numberToSpoken(ties) : "");
+  const spoken = (n: number) => (n === 0 ? "oh" : numberToSpoken(n));
+  return spoken(wins) + " and " + spoken(losses) +
+    (ties ? " and " + spoken(ties) : "");
 }
 
 function compactQuantity(value: number, singular: string, plural = singular + "s"): string {
@@ -1053,8 +1054,8 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
     for (const g of detailed) {
       last.push(
         compactPlayer(g.awayTeam, g.awayCoach) + " " + g.awayScore + ", at " +
-        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore + (g.overtime ? ", overtime" : "") +
-        ". Records after: " + g.awayTeam + " " + recordFor(g.awayTeamKey, g.awayCoach) + ", " +
+        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore + (g.overtime ? ", in overtime." : ", final in regulation.") +
+        " Records after: " + g.awayTeam + " " + recordFor(g.awayTeamKey, g.awayCoach) + ", " +
         g.homeTeam + " " + recordFor(g.homeTeamKey, g.homeCoach) + ".",
       );
       if (g.teamBox && limits.teamStats) {
@@ -1080,10 +1081,11 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
     for (const g of history) {
       earlier.push(
         g.weekLabel + ": " + compactPlayer(g.awayTeam, g.awayCoach) + " " + g.awayScore + ", at " +
-        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore + (g.overtime ? ", overtime." : "."),
+        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore + (g.overtime ? ", in overtime." : ", final in regulation."),
       );
     }
     if (history.length === 0) earlier.push(allHistory.length === 0 ? "None." : "Earlier results omitted for length.");
+    earlier.push("Only games marked in overtime went to overtime.");
 
     const preview = ["This week's human matchups"];
     for (const g of sheet.thisWeekPvp.games) {
@@ -1124,39 +1126,83 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
     }
 
     let tape = "No PvP box score available.";
-    const tapeGame = detailed.find((g) => g.teamBox || g.topPlayers) ?? allHistory.find((g) => g.teamBox || g.topPlayers);
-    if (tapeGame) {
-      const box = tapeGame.teamBox;
-      if (box && Math.abs(box.away.turnovers - box.home.turnovers) >= 2) {
-        const awayWorse = box.away.turnovers > box.home.turnovers;
-        const worse = awayWorse ? tapeGame.awayTeam : tapeGame.homeTeam;
-        const better = awayWorse ? tapeGame.homeTeam : tapeGame.awayTeam;
-        const worseCount = awayWorse ? box.away.turnovers : box.home.turnovers;
-        const betterCount = awayWorse ? box.home.turnovers : box.away.turnovers;
-        tape = tapeGame.weekLabel + ": " + worse + " committed " + compactQuantity(worseCount, "turnover") +
-          " against " + better + ", which committed " + numberToSpoken(betterCount) + ".";
-      } else {
-        const candidates: Array<{ team: string; score: number; text: string }> = [];
-        for (const side of ["away", "home"] as const) {
-          const team = side === "away" ? tapeGame.awayTeam : tapeGame.homeTeam;
-          const top = tapeGame.topPlayers?.[side];
-          for (const s of compactStandouts(top, 3)) {
-            const all = [...(top?.passing ?? []), ...(top?.rushing ?? []), ...(top?.receiving ?? [])];
-            const p = all.find((entry) => (entry.fullName || entry.shortName) === s.name);
-            const offense = [
-              top?.passing.find((entry) => entry.fullName === p?.fullName)?.passing?.yards ?? 0,
-              top?.rushing.find((entry) => entry.fullName === p?.fullName)?.rushing?.yards ?? 0,
-              top?.receiving.find((entry) => entry.fullName === p?.fullName)?.receiving?.yards ?? 0,
-            ];
-            candidates.push({ team, score: Math.max(...offense), text: s.text });
-          }
+    const standoutScore = (top: TeamTopPlayers | undefined, name: string): number => {
+      const passing = top?.passing.find((p) => (p.fullName || p.shortName) === name)?.passing?.yards ?? 0;
+      const rushing = top?.rushing.find((p) => (p.fullName || p.shortName) === name)?.rushing?.yards ?? 0;
+      const receiving = top?.receiving.find((p) => (p.fullName || p.shortName) === name)?.receiving?.yards ?? 0;
+      return Math.max(passing, rushing, receiving);
+    };
+    const deepDive = detailed.find((g) => g.teamBox || g.topPlayers) ?? detailed[0];
+    const deepDiveCandidates: Array<{ name: string; score: number }> = [];
+    if (deepDive) {
+      for (const side of ["away", "home"] as const) {
+        const top = deepDive.topPlayers?.[side];
+        for (const entry of compactStandouts(top, 3)) {
+          deepDiveCandidates.push({ name: entry.name, score: standoutScore(top, entry.name) });
         }
-        candidates.sort((a, b) => b.score - a.score);
+      }
+    }
+    deepDiveCandidates.sort((x, y) => y.score - x.score);
+    const excluded = deepDiveCandidates[0]?.name;
+
+    const candidatesFor = (g: PvpDeepDiveGame, sides: Array<"away" | "home">) => {
+      const candidates: Array<{ team: string; score: number; text: string }> = [];
+      for (const side of sides) {
+        const top = g.topPlayers?.[side];
+        const team = side === "away" ? g.awayTeam : g.homeTeam;
+        const pools = top
+          ? [
+              ...(top.passing ?? []),
+              ...(top.rushing ?? []),
+              ...(top.receiving ?? []),
+              ...(top.defense ?? []),
+              ...(top.kicking ?? []),
+            ]
+          : [];
+        const filtered: TeamTopPlayers | undefined = top
+          ? {
+              passing: (top.passing ?? []).filter((p) => (p.fullName || p.shortName) !== excluded),
+              rushing: (top.rushing ?? []).filter((p) => (p.fullName || p.shortName) !== excluded),
+              receiving: (top.receiving ?? []).filter((p) => (p.fullName || p.shortName) !== excluded),
+              defense: (top.defense ?? []).filter((p) => (p.fullName || p.shortName) !== excluded),
+              kicking: (top.kicking ?? []).filter((p) => (p.fullName || p.shortName) !== excluded),
+            }
+          : undefined;
+        const entries = compactStandouts(filtered, 4);
+        for (const entry of entries) {
+          const p = pools.find((player) => (player.fullName || player.shortName) === entry.name);
+          const defense = p?.defense ? p.defense.tackles * 10 : 0;
+          candidates.push({
+            team,
+            score: Math.max(standoutScore(filtered, entry.name), defense),
+            text: entry.text,
+          });
+        }
+      }
+      return candidates.sort((x, y) => y.score - x.score);
+    };
+
+    for (const g of allHistory) {
+      const candidates = candidatesFor(g, ["away", "home"]);
+      if (candidates.length > 0) {
+        tape = g.weekLabel + ": " + candidates[0].team + ", " + candidates[0].text + ".";
+        break;
+      }
+    }
+    if (tape === "No PvP box score available." && allHistory.length > 0) {
+      const g = allHistory[0];
+      tape = g.weekLabel + ": " + compactPlayer(g.awayTeam, g.awayCoach) + " " + g.awayScore + ", at " +
+        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore +
+        (g.overtime ? ", in overtime." : ", final in regulation.");
+    }
+    if (allHistory.length === 0) {
+      for (const g of detailed) {
+        const sides: Array<"away" | "home"> =
+          g.awayScore < g.homeScore ? ["away"] : g.homeScore < g.awayScore ? ["home"] : [];
+        const candidates = candidatesFor(g, sides);
         if (candidates.length > 0) {
-          tape = tapeGame.weekLabel + ": " + candidates[0].team + ", " + candidates[0].text + ".";
-        } else if (box) {
-          tape = tapeGame.weekLabel + ": " + tapeGame.awayTeam + " gained " + compactQuantity(box.away.totalYards, "yard") +
-            " and " + tapeGame.homeTeam + " gained " + compactQuantity(box.home.totalYards, "yard") + ".";
+          tape = g.weekLabel + ": " + candidates[0].team + ", " + candidates[0].text + ".";
+          break;
         }
       }
     }
