@@ -1,5 +1,6 @@
 import { parseBlitzScriptJson, stripCodeFences } from "../scriptValidate";
 import { parseScreenplay } from "./screenplay";
+import { requestedBitCount } from "./bits";
 import { ALLOWED_SPEECH_TAGS } from "../speechTags";
 import type { BlitzScript } from "../types";
 import type { V2ModelClient } from "./modelClient";
@@ -135,7 +136,7 @@ export const RHYTHM_EXAMPLE = [
   "ICE: Because I'm not blaming the defense for a pick in the end zone.",
 ].join("\n");
 
-export const SCREENPLAY_FORMAT = "Output format: plain screenplay text. First line is TITLE: followed by a short episode title. Then one spoken line per turn, starting with the speaker label (MOE:, ICE:, VINNY:, DEV:). Put these section markers on their own lines: ## INTRO, ## DEEP DIVE, ## PREVIEW (only if there are games this week), ## BIT tape_room, ## VINNY, ## CLOSE. All of Vinny's corner goes under ## VINNY. Do not write an AI disclosure and do not use code fences.";
+export const SCREENPLAY_FORMAT = "Output format: plain screenplay text. First line is TITLE: followed by a short episode title. Then one spoken line per turn, starting with the speaker label (MOE:, ICE:, VINNY:, DEV:). Put these section markers on their own lines: ## INTRO, ## DEEP DIVE, ## PREVIEW (only if there are games this week), ## BIT <id> (one marker for each bit listed in the fact sheet), ## VINNY, ## CLOSE. All of Vinny's corner goes under ## VINNY. Do not write an AI disclosure and do not use code fences.";
 
 const CONVERSATION_RULES = [
   "Write a real conversation between four friends on the radio. Hosts react to each other, answer each other's questions, interrupt, disagree, tease, and call back to earlier points.",
@@ -161,45 +162,46 @@ export function buildRunningOrder(sheet: FactSheet, mode: BlitzV2Mode): string {
   }
   const epLabel = sheet.episodeWeekLabel ?? "this week";
   const lastGames = sheet.lastPvpWeek?.games ?? [];
-  const skippedWeeks = sheet.lastPvpWeek?.skippedWeeks ?? [];
-  const pvpHistory = sheet.pvpHistory ?? [];
   const previewGames = sheet.thisWeekPvp?.games ?? [];
   const selectedBits = sheet.bits?.selected ?? [];
 
-  const parts: string[] = [
-    "## INTRO Moe opens and welcomes everyone to " + epLabel,
-  ];
-  if (lastGames.length > 0) {
+  const parts: string[] = [];
+  if (sheet.episodeWeekIndex === 22) {
+    parts.push("## INTRO Moe opens and welcomes everyone to " + epLabel + ". Look back at the whole season using the season standings and records.");
+  } else if (lastGames.length > 0) {
+    parts.push("## INTRO Moe opens and welcomes everyone to " + epLabel);
     const gamesText = lastGames
       .map((g) => g.awayCoach + "'s " + g.awayTeam + " at " + g.homeCoach + "'s " + g.homeTeam)
       .join(" and ");
-    const skippedNote =
-      skippedWeeks.length > 0
-        ? " (note plainly that " + skippedWeeks.map((w) => w.weekLabel).join(", ") + " had no PvP games)"
-        : "";
-    parts.push("## DEEP DIVE " + (sheet.lastPvpWeek?.weekLabel ?? "last") + " PvP: " + gamesText + skippedNote);
+    parts.push("## DEEP DIVE " + (sheet.lastPvpWeek?.weekLabel ?? "last") + " PvP: " + gamesText);
   } else {
-    parts.push("## DEEP DIVE note plainly that there has not been a completed PvP game yet this season");
-  }
-  if (pvpHistory.length > 0) {
-    const histWeeks = Array.from(new Set(pvpHistory.map((g) => g.weekLabel))).join(", ");
-    parts.push("earlier PvP history (" + histWeeks + ") is available for brief context");
+    parts.push("## INTRO Moe opens with a short welcome explaining what " + epLabel + " is");
   }
   if (previewGames.length > 0 && !sheet.thisWeekPvp?.lookahead) {
     const prevText = previewGames
       .map((g) => g.away.coach + "'s " + g.away.team + " at " + g.home.coach + "'s " + g.home.team)
       .join(" and ");
-    parts.push("## PREVIEW " + (sheet.thisWeekPvp?.weekLabel ?? epLabel) + " PvP: " + prevText + " (unplayed)");
-  } else {
-    parts.push("there are no PvP games scheduled for " + epLabel + ", so skip the ## PREVIEW section");
+    parts.push(
+      "## PREVIEW " + (sheet.thisWeekPvp?.weekLabel ?? epLabel) + " PvP: " + prevText + " (unplayed)" +
+      (lastGames.length === 0 ? ", with extra time for the preview" : ""),
+    );
   }
-  if (selectedBits.length > 0) {
-    const bit = selectedBits[0];
-    parts.push("with ## BIT " + bit.id + " (" + bit.name + ") somewhere natural");
+  for (const bit of selectedBits) {
+    parts.push("## BIT " + bit.id + " (" + bit.name + ")");
+  }
+  if (lastGames.length === 0 && previewGames.length === 0 && sheet.episodeWeekIndex !== 22) {
+    if (selectedBits.length < 3) parts.push("Fill the remaining time before Vinny with a conversation about the standings and records");
+  } else if (lastGames.length === 0) {
+    if (sheet.episodeWeekIndex !== 22) parts.push("Mention CPU results in one sentence at most");
   }
   parts.push("## VINNY Vinny's segment");
   parts.push("## CLOSE Moe and Ice close");
-  return "Running order: " + parts.join(", ") + ".";
+  let text = "Running order: " + parts.join(", ") + ".";
+  if (lastGames.length === 0) text += " No deep dive.";
+  if (previewGames.length === 0) text += " Skip the ## PREVIEW section.";
+  if (selectedBits.length === 0) text += " No bits this episode.";
+  else if (selectedBits.length < requestedBitCount(sheet)) text += " Do only the listed bits.";
+  return text;
 }
 
 export function buildWriterPrompts(input: WriteInput): { system: string; user: string } {

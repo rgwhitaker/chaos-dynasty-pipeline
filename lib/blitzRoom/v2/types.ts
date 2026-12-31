@@ -155,6 +155,7 @@ export interface PreviewTeamSide {
 }
 
 export interface PvpPreviewGame {
+  bowlName?: string;
   gameKey: number;
   weekIndex: number;
   weekLabel: string;
@@ -201,6 +202,7 @@ export interface FactSheet {
     previewTreatsUnplayedAsUpcoming: true;
   };
   coaches: CoachSummary[];
+  weekFraming?: { framing: string | null; byes: string[] };
   conferenceStandings?: Array<{
     conference: string;
     teams: Array<{ name: string; coach: string | null; record: string }>;
@@ -208,7 +210,6 @@ export interface FactSheet {
   lastPvpWeek: {
     weekIndex: number;
     weekLabel: string;
-    skippedWeeks: Array<{ weekLabel: string; reason: "no_pvp" }>;
     games: PvpDeepDiveGame[];
   };
   pvpHistory: PvpDeepDiveGame[];

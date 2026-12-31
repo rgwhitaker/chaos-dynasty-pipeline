@@ -245,6 +245,7 @@ export interface DynastyScheduleRow {
   displayed_week?: string;
   date?: string;
   matchup?: string;
+  bowl_name?: string | null;
   result?: string;
   played: boolean;
   kind?: string;
@@ -335,6 +336,7 @@ export interface ReadOnlySources {
   listHostTakes(seasonYear: number): Promise<Array<Record<string, unknown>>>;
   getLatestDailyDrive(seasonYear: number, weekIndex: number): Promise<Record<string, unknown> | null>;
   listPeriodSnapshots(seasonYear: number, endpoint: string): Promise<Array<Record<string, unknown>>>;
+  loadPreviousDeliveredBits?(currentEpisodeKey: string): Promise<string[]>;
   loadCoaches(): Promise<CanonicalCoachRow[]>;
   loadStoredWeek5Packet(): Record<string, unknown> | null;
 }
@@ -603,6 +605,23 @@ export function createLiveReadOnlySources(options?: {
         });
       }
       return out;
+    },
+
+    async loadPreviousDeliveredBits(currentEpisodeKey: string): Promise<string[]> {
+      const rows = await selectAll("dynasty_blitz_episodes", (q) =>
+        q
+          .select("selectedBits:quality_gate_report->v2RunLog->selectedBits,transcript_text")
+          .eq("status", "delivered")
+          .eq("is_dry_run", false)
+          .neq("episode_key", currentEpisodeKey)
+          .order("delivered_at", { ascending: false })
+          .limit(1),
+      );
+      const bits = rows[0]?.selectedBits;
+      if (Array.isArray(bits)) return bits.filter((b): b is string => typeof b === "string");
+      /* Episodes delivered before bit logging only have a transcript. */
+      const transcript = rows[0]?.transcript_text;
+      return typeof transcript === "string" && /\btape room\b/i.test(transcript) ? ["tape_room"] : [];
     },
 
     loadStoredWeek5Packet(): Record<string, unknown> | null {

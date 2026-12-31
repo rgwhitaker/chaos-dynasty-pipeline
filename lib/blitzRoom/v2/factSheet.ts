@@ -1,5 +1,6 @@
 import { gunzipSync } from "node:zlib";
-import { formatGranularWeekLabel } from "@/lib/season/labels";
+import { formatGranularWeekLabel, formatInGameWeekLabel } from "@/lib/season/labels";
+import { detectByes, previousGameWeekIndex, specialWeekFraming } from "./specialWeek";
 import { computeSeasonRecord, gradePvpPick } from "../lines";
 import type { BlitzPickResult } from "../types";
 import { selectBitsForSheet } from "./bits";
@@ -33,6 +34,7 @@ export interface FactSheetInput {
   sources: ReadOnlySources;
   now: Date;
   sourceErrors?: SourceError[];
+  episodeKey?: string;
 }
 
 const SYNC_ACCOUNT_RE = /pc-sync-01/i;
@@ -141,7 +143,7 @@ function collectAllowedNumbers(sheet: Omit<FactSheet, "allowedNumbers" | "allowe
 
 export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> {
   const { mode, seasonYear, episodeWeekIndex, sources } = input;
-  const episodeWeekLabel = formatGranularWeekLabel(episodeWeekIndex);
+  const episodeWeekLabel = formatInGameWeekLabel(episodeWeekIndex);
   const unavailable: Array<{ section: string; reason: string }> = [];
   const sourceErrors = input.sourceErrors ?? [];
   const startInternalErrors = sources.sourceErrors?.length ?? 0;
@@ -256,15 +258,9 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
     .filter((p) => p.weekIndex < episodeWeekIndex && p.row.played)
     .sort((a, b) => b.weekIndex - a.weekIndex || a.row.key - b.row.key);
 
-  const lastPvpWeekIndex =
-    completedBeforeEpisode.length > 0 ? completedBeforeEpisode[0].weekIndex : episodeWeekIndex - 1;
+  const lastPvpWeekIndex = previousGameWeekIndex(episodeWeekIndex) ?? 0;
   const lastPvpWeekRows = completedBeforeEpisode.filter((p) => p.weekIndex === lastPvpWeekIndex);
   const earlierPvpRows = completedBeforeEpisode.filter((p) => p.weekIndex < lastPvpWeekIndex);
-
-  const skippedWeeks: Array<{ weekLabel: string; reason: "no_pvp" }> = [];
-  for (let w = lastPvpWeekIndex + 1; w < episodeWeekIndex; w += 1) {
-    skippedWeeks.push({ weekLabel: formatGranularWeekLabel(w), reason: "no_pvp" });
-  }
 
   const thisWeekRows = pvpRows.filter((p) => p.weekIndex === episodeWeekIndex);
   let lookahead = false;
@@ -346,7 +342,7 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
   }
 
   async function buildDeepDive(row: DynastyScheduleRow, weekIndex: number): Promise<PvpDeepDiveGame> {
-    const weekLabel = formatGranularWeekLabel(weekIndex);
+    const weekLabel = formatInGameWeekLabel(weekIndex);
     const awayCoach = resolveCoachName(row.away.user_id, row.away.team_key, row.away.user_name, coaches);
     const homeCoach = resolveCoachName(row.home.user_id, row.home.team_key, row.home.user_name, coaches);
     allowedNamesSet.add(row.away.team);
@@ -724,7 +720,7 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
   const previewGames: PvpPreviewGame[] = [];
   for (const p of previewRows) {
     const row = p.row;
-    const weekLabel = formatGranularWeekLabel(p.weekIndex);
+    const weekLabel = formatInGameWeekLabel(p.weekIndex);
     const [awaySide, homeSide] = await Promise.all([
       buildPreviewSide(row.away.team_key, row.away.team, Number(row.away.user_id ?? 0), row.away.user_name, "away", row.away.rank_at_game),
       buildPreviewSide(row.home.team_key, row.home.team, Number(row.home.user_id ?? 0), row.home.user_name, "home", row.home.rank_at_game),
@@ -759,6 +755,7 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
 
     previewGames.push({
       gameKey: row.key,
+      ...(typeof row.bowl_name === "string" && row.bowl_name.trim() ? { bowlName: row.bowl_name.trim() } : {}),
       weekIndex: p.weekIndex,
       weekLabel,
       away: awaySide,
@@ -779,7 +776,7 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
     .filter((g) => {
       if (!g.played || isPvpRow(g)) return false;
       const wIdx = normalizeScheduleWeekIndexLocal(g.displayed_week, g.week);
-      if (wIdx < episodeWeekIndex - 1 || wIdx > episodeWeekIndex) return false;
+      if (wIdx < lastPvpWeekIndex || wIdx > episodeWeekIndex) return false;
       return coachTeamKeys.has(g.home.team_key) || coachTeamKeys.has(g.away.team_key);
     })
     .slice(0, 12)
@@ -878,16 +875,19 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
     },
     coaches: coachSummaries,
     ...(conferenceStandings.length > 0 ? { conferenceStandings } : {}),
+    weekFraming: {
+      framing: specialWeekFraming(episodeWeekIndex),
+      byes: detectByes(episodeWeekIndex, coachSummaries, rawSchedule, (row) => normalizeScheduleWeekIndexLocal(row.displayed_week, row.week)),
+    },
     lastPvpWeek: {
       weekIndex: lastPvpWeekIndex,
-      weekLabel: formatGranularWeekLabel(lastPvpWeekIndex),
-      skippedWeeks,
+      weekLabel: formatInGameWeekLabel(lastPvpWeekIndex),
       games: lastPvpGames,
     },
     pvpHistory,
     thisWeekPvp: {
       weekIndex: previewRows[0]?.weekIndex ?? episodeWeekIndex,
-      weekLabel: formatGranularWeekLabel(previewRows[0]?.weekIndex ?? episodeWeekIndex),
+      weekLabel: formatInGameWeekLabel(previewRows[0]?.weekIndex ?? episodeWeekIndex),
       games: previewGames,
       lookahead,
     },
@@ -921,7 +921,11 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
 
   const resolver = createInitialNameResolver(rawRosters);
   Object.assign(draftSheet, replaceInitialPlayerNames(draftSheet, resolver));
-  draftSheet.bits = replaceInitialPlayerNames(selectBitsForSheet(draftSheet, mode), resolver);
+  const previousBits =
+    mode === "week" && input.episodeKey !== undefined && sources.loadPreviousDeliveredBits
+      ? await sources.loadPreviousDeliveredBits(input.episodeKey).catch(recordSourceError("loadPreviousDeliveredBits", []))
+      : [];
+  draftSheet.bits = replaceInitialPlayerNames(selectBitsForSheet(draftSheet, mode, previousBits), resolver);
   draftSheet.playerNames = Array.from(playerNamesSet).sort();
   draftSheet.allowedNames = replaceInitialPlayerNames(Array.from(allowedNamesSet).sort(), resolver);
   draftSheet.playerNames = replaceInitialPlayerNames(draftSheet.playerNames, resolver);
@@ -1014,10 +1018,9 @@ function compactStandouts(players: TeamTopPlayers | undefined, limit: number): A
 
 /** Render the live writer's compact, plain text fact sheet without any model calls. */
 export function renderCompactFactSheet(sheet: FactSheet): string {
-  const previousIndex = sheet.episodeWeekIndex - 1;
-  const previousLabel = previousIndex >= 0 ? formatGranularWeekLabel(previousIndex) : "unavailable";
-  const latestIsPrevious = sheet.lastPvpWeek.weekIndex === previousIndex;
-  const allHistory = [...sheet.pvpHistory].sort((a, b) => b.weekIndex - a.weekIndex);
+  const previousIndex = previousGameWeekIndex(sheet.episodeWeekIndex);
+  const previousLabel = previousIndex !== null ? formatInGameWeekLabel(previousIndex) : "unavailable";
+  const endOfSeason = sheet.episodeWeekIndex === 22;
   const ledger = compactObject(sheet.vinny.ledger);
 
   const teamNames = new Map<number, string>();
@@ -1039,17 +1042,13 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
   };
 
   const graded = sheet.vinny.gradedPicks.map(compactObject);
-  let recentGraded = graded.filter((p) => p.weekLabel === previousLabel);
-  if (recentGraded.length === 0 && sheet.lastPvpWeek.games.length > 0) {
-    recentGraded = graded.filter((p) => p.weekLabel === sheet.lastPvpWeek.weekLabel);
-  }
+  const recentGraded = graded.filter((p) => p.weekLabel === previousLabel);
 
-  const render = (limits: { history: number; players: number; conferences: "all" | "human" | "none"; teamStats: boolean }): string => {
-    const last: string[] = ["Last week's human games (" + previousLabel + ")"];
-    const detailed = sheet.lastPvpWeek.games;
-    if (!latestIsPrevious || detailed.length === 0) {
-      last.push("No PvP results.");
-      if (detailed.length > 0) last.push("Most recent human games (" + sheet.lastPvpWeek.weekLabel + ")");
+  const render = (limits: { players: number; conferences: "all" | "human" | "none"; teamStats: boolean }): string => {
+    const last: string[] = ["Last week's human games" + (previousIndex !== null ? " (" + previousLabel + ")" : "")];
+    const detailed = sheet.lastPvpWeek.games.filter((g) => g.weekIndex === previousIndex);
+    if (detailed.length === 0) {
+      last.push("No human games last week.");
     }
     for (const g of detailed) {
       last.push(
@@ -1076,26 +1075,16 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
       }
     }
 
-    const earlier = ["Earlier human games this season"];
-    const history = limits.history > 0 ? allHistory.slice(0, limits.history) : [];
-    for (const g of history) {
-      earlier.push(
-        g.weekLabel + ": " + compactPlayer(g.awayTeam, g.awayCoach) + " " + g.awayScore + ", at " +
-        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore + (g.overtime ? ", in overtime." : ", final in regulation."),
-      );
-    }
-    if (history.length === 0) earlier.push(allHistory.length === 0 ? "None." : "Earlier results omitted for length.");
-    earlier.push("Only games marked in overtime went to overtime.");
-
-    const preview = ["This week's human matchups"];
+    const preview = ["This week's human matchups (" + formatInGameWeekLabel(sheet.thisWeekPvp.weekIndex) + ")"];
     for (const g of sheet.thisWeekPvp.games) {
       const meetings = g.h2hThisSeason.map((m) => m.weekLabel + ", " + m.summary).join("; ");
       preview.push(
         compactPlayer(g.away.team, g.away.coach) + " at " + compactPlayer(g.home.team, g.home.coach) +
+        (g.bowlName ? ", " + g.bowlName : "") +
         ". Records: " + g.away.team + " " + compactRecord(g.away.record) + ", " +
-        g.home.team + " " + compactRecord(g.home.record) + ". Head to head: " +
-        (meetings ? meetings + "." : "have not met this season."),
+        g.home.team + " " + compactRecord(g.home.record) + ".",
       );
+      preview.push("Head to head: " + (meetings ? meetings + "." : "have not met this season."));
     }
     if (sheet.thisWeekPvp.games.length === 0) preview.push("None this week.");
 
@@ -1125,7 +1114,6 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
       }
     }
 
-    let tape = "No PvP box score available.";
     const standoutScore = (top: TeamTopPlayers | undefined, name: string): number => {
       const passing = top?.passing.find((p) => (p.fullName || p.shortName) === name)?.passing?.yards ?? 0;
       const rushing = top?.rushing.find((p) => (p.fullName || p.shortName) === name)?.rushing?.yards ?? 0;
@@ -1182,30 +1170,35 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
       return candidates.sort((x, y) => y.score - x.score);
     };
 
-    for (const g of allHistory) {
-      const candidates = candidatesFor(g, ["away", "home"]);
-      if (candidates.length > 0) {
-        tape = g.weekLabel + ": " + candidates[0].team + ", " + candidates[0].text + ".";
-        break;
-      }
-    }
-    if (tape === "No PvP box score available." && allHistory.length > 0) {
-      const g = allHistory[0];
-      tape = g.weekLabel + ": " + compactPlayer(g.awayTeam, g.awayCoach) + " " + g.awayScore + ", at " +
-        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore +
-        (g.overtime ? ", in overtime." : ", final in regulation.");
-    }
-    if (allHistory.length === 0) {
-      for (const g of detailed) {
-        const sides: Array<"away" | "home"> =
-          g.awayScore < g.homeScore ? ["away"] : g.homeScore < g.awayScore ? ["home"] : [];
-        const candidates = candidatesFor(g, sides);
+    const tapeNotes: string[] = [];
+    for (const bit of sheet.bits.selected) {
+      if (bit.id !== "tape_room") continue;
+      const lines: string[] = [];
+      const ordered = [...detailed].sort((a, b) => Number(a === deepDive && detailed.length > 1) - Number(b === deepDive && detailed.length > 1));
+      const g = ordered.find((entry) => entry.teamBox && entry.quarters) ?? ordered[0];
+      if (!g) continue;
+      lines.push(
+        formatInGameWeekLabel(g.weekIndex) + ": " + compactPlayer(g.awayTeam, g.awayCoach) + " " + g.awayScore + ", at " +
+        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore + (g.overtime ? ", in overtime." : ", final in regulation."),
+      );
+      const sides: Array<"away" | "home"> =
+        g.awayScore < g.homeScore ? ["away", "home"] : g.homeScore < g.awayScore ? ["home", "away"] : ["away", "home"];
+      for (const side of sides) {
+        const candidates = candidatesFor(g, [side]);
         if (candidates.length > 0) {
-          tape = g.weekLabel + ": " + candidates[0].team + ", " + candidates[0].text + ".";
+          lines.push(candidates[0].team + ", " + candidates[0].text + ".");
           break;
         }
       }
+      if (g.teamBox) {
+        lines.push(
+          "Turnovers: " + g.awayTeam + " " + numberToSpoken(g.teamBox.away.turnovers) + ", " +
+          g.homeTeam + " " + numberToSpoken(g.teamBox.home.turnovers) + ".",
+        );
+      }
+      tapeNotes.push("## BIT " + bit.id, ...lines.slice(0, 3));
     }
+    const bits = "Bits\n" + (tapeNotes.length > 0 ? tapeNotes.join("\n") : "None this episode.");
 
     const vinny = ["Vinny's board"];
     const season = sheet.vinny.seasonRecord;
@@ -1278,12 +1271,24 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
       }
     }
 
+    const framing = [
+      ...(sheet.weekFraming?.framing ? [sheet.weekFraming.framing] : []),
+      ...(sheet.weekFraming?.byes ?? []),
+    ];
+    const seasonRecords = ["Season records"];
+    for (const c of sheet.coaches) {
+      seasonRecords.push(compactPlayer(c.team || teamNames.get(c.teamKey) || "Unknown team", c.preferredName) + ": " + compactRecord(c.record) + ".");
+    }
+    for (const rec of sheet.records.items) {
+      seasonRecords.push(rec.label + ": " + rec.holder + (rec.value ? ", " + rec.value : "") + ".");
+    }
+    const overtimeNote = "Only games marked in overtime went to overtime.";
     return [
-      last.join("\n"),
-      earlier.join("\n"),
-      preview.join("\n"),
-      standings.join("\n"),
-      "Tape Room\n" + tape,
+      ...(framing.length > 0 ? [framing.join("\n")] : []),
+      ...(endOfSeason
+        ? ["Final season standings" + standings.join("\n").slice("Standings".length), seasonRecords.join("\n")]
+        : [[...last, ...(detailed.length > 0 ? [overtimeNote] : [])].join("\n"), preview.join("\n"), standings.join("\n")]),
+      bits,
       vinny.join("\n"),
     ]
       .join("\n\n")
@@ -1292,7 +1297,6 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
   };
 
   const limits: Parameters<typeof render>[0] = {
-    history: Math.min(allHistory.length, 8),
     players: 3,
     conferences: "all",
     teamStats: true,
@@ -1301,9 +1305,7 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
   let text = render(limits);
   while (words(text) >= 1200) {
     if (limits.conferences === "all") limits.conferences = "human";
-    else if (limits.history > 3) limits.history -= 1;
     else if (limits.players > 1) limits.players -= 1;
-    else if (limits.history > 0) limits.history -= 1;
     else if (limits.conferences === "human") limits.conferences = "none";
     else if (limits.players > 0) limits.players = 0;
     else if (limits.teamStats) limits.teamStats = false;

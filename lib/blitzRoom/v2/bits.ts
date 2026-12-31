@@ -1,4 +1,4 @@
-import type { BitDefinition, BitPlan, BlitzV2Mode, FactSheet } from "./types";
+import type { BitDefinition, BitId, BitPlan, BlitzV2Mode, FactSheet } from "./types";
 
 function buildStatOrFictionItems(sheet: FactSheet): {
   ok: boolean;
@@ -296,7 +296,18 @@ export const BIT_REGISTRY: readonly BitDefinition[] = [
   },
 ];
 
-export function selectBitsForSheet(sheet: FactSheet, mode: BlitzV2Mode): BitPlan {
+// Only these bits are approved for the weekly live show.
+const LIVE_BIT_IDS: readonly BitId[] = ["tape_room"];
+
+export function requestedBitCount(sheet: FactSheet): number {
+  const lastHuman = (sheet.lastPvpWeek?.games.length ?? 0) > 0;
+  const thisHuman = (sheet.thisWeekPvp?.games.length ?? 0) > 0;
+  if (lastHuman && thisHuman) return 1;
+  if (lastHuman || thisHuman) return 2;
+  return 3;
+}
+
+export function selectBitsForSheet(sheet: FactSheet, mode: BlitzV2Mode, previousBits: readonly string[] = []): BitPlan {
   if (mode === "showcase") {
     const selected: BitPlan["selected"] = [];
     const skipped: BitPlan["skipped"] = [];
@@ -316,20 +327,22 @@ export function selectBitsForSheet(sheet: FactSheet, mode: BlitzV2Mode): BitPlan
     return { mode: "all", selected, skipped };
   }
 
+  const pool = LIVE_BIT_IDS.map((id) => BIT_REGISTRY.find((b) => b.id === id)).filter(
+    (b): b is BitDefinition => Boolean(b),
+  );
+  const offset = pool.length > 0 ? ((sheet.episodeWeekIndex % pool.length) + pool.length) % pool.length : 0;
+  const rotated = [...pool.slice(offset), ...pool.slice(0, offset)];
+  const count = requestedBitCount(sheet);
   const selected: BitPlan["selected"] = [];
   const skipped: BitPlan["skipped"] = [];
-  const tapeRoom = BIT_REGISTRY.find((b) => b.id === "tape_room");
-  if (tapeRoom) {
-    const check = tapeRoom.hasData(sheet);
-    if (check.ok) {
-      selected.push({
-        id: tapeRoom.id,
-        name: tapeRoom.name,
-        description: tapeRoom.description,
-        facts: tapeRoom.factsFor(sheet),
-      });
-    } else {
-      skipped.push({ id: tapeRoom.id, reason: check.reason ?? "Missing required data" });
+  for (const def of rotated) {
+    const check = def.hasData(sheet);
+    if (previousBits.includes(def.id)) {
+      skipped.push({ id: def.id, reason: "Used in the previous delivered episode" });
+    } else if (!check.ok) {
+      skipped.push({ id: def.id, reason: check.reason ?? "Missing required data" });
+    } else if (selected.length < count) {
+      selected.push({ id: def.id, name: def.name, description: def.description, facts: def.factsFor(sheet) });
     }
   }
   return { mode: "single", selected, skipped };
