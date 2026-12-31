@@ -13,3 +13,12 @@ export function loadShowrunnerBrief(mode: BlitzV2Mode, baseDir: string = MODULE_
   const filePath = resolveBriefPath(mode, baseDir);
   return readFileSync(filePath, "utf8").trim();
 }
+
+const STYLE_EXAMPLE_LEAD_IN =
+  "Here is a short example of how this show sounds. It uses fake teams, coaches and players, and it shows only one part of a show. Copy the feel: quick reactions, people cutting in, real arguments, ribbing, a stat dropped and then challenged, a side joke that comes back later. Never reuse its lines, jokes, phrases, nicknames or facts. Your show follows the structure above, not this example.";
+
+export function loadStyleExample(weekIndex: number): string {
+  const index = ((weekIndex % 3) + 3) % 3;
+  const filePath = join(MODULE_DIR, "examples", "example" + String(index + 1) + ".md");
+  return STYLE_EXAMPLE_LEAD_IN + "\n\n" + readFileSync(filePath, "utf8").trim();
+}

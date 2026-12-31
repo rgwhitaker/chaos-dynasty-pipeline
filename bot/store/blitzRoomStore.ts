@@ -70,6 +70,7 @@ export interface BlitzRoomStore {
     status: BlitzEpisodeStatus;
     errorMessage?: string | null;
     nextAttemptAt?: string | null;
+    attempts?: number;
   }): Promise<boolean>;
   requeueHeldEpisode(id: string): Promise<void>;
   rejectHeldEpisode(id: string): Promise<void>;
@@ -362,12 +363,14 @@ export class InMemoryBlitzRoomStore implements BlitzRoomStore {
     status: BlitzEpisodeStatus;
     errorMessage?: string | null;
     nextAttemptAt?: string | null;
+    attempts?: number;
   }): Promise<boolean> {
     const ep = this.episodes.get(input.id);
     if (!ep || ep.claimToken !== input.claimToken) return false;
     ep.status = input.status;
     ep.errorMessage = input.errorMessage ?? null;
     if (input.nextAttemptAt) ep.nextAttemptAt = input.nextAttemptAt;
+    if (input.attempts !== undefined) ep.attempts = input.attempts;
     ep.claimToken = null;
     ep.leaseUntil = null;
     if (input.status === "delivered" && !ep.deliveredAt) {
@@ -764,7 +767,27 @@ class SupabaseBlitzRoomStore implements BlitzRoomStore {
     status: BlitzEpisodeStatus;
     errorMessage?: string | null;
     nextAttemptAt?: string | null;
+    attempts?: number;
   }): Promise<boolean> {
+    if (input.attempts !== undefined) {
+      const { data, error } = await this.client
+        .from("dynasty_blitz_episodes")
+        .update({
+          status: input.status,
+          error_message: input.errorMessage ?? null,
+          attempts: input.attempts,
+          ...(input.nextAttemptAt ? { next_attempt_at: input.nextAttemptAt } : {}),
+          claim_token: null,
+          lease_until: null,
+          ...(input.status === "delivered" ? { delivered_at: new Date().toISOString() } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", input.id)
+        .eq("claim_token", input.claimToken)
+        .select("id");
+      if (error) throw new Error("finishEpisode failed: " + error.message);
+      return Array.isArray(data) && data.length > 0;
+    }
     const { data, error } = await this.client.rpc("finish_blitz_episode", {
       p_id: input.id,
       p_claim_token: input.claimToken,

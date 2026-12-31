@@ -507,7 +507,7 @@ export async function processSingleClaimedEpisode(
   const useV2 = process.env.BLITZ_SCRIPT_ENGINE?.trim() === "v2";
 
   /* Pre-script Data-Readiness Gate (DBM-38 Section 5.5): hold BEFORE any LLM call when required inputs are missing. */
-  if (packet.readiness?.status === "hold") {
+  if (!useV2 && packet.readiness?.status === "hold") {
     const readinessReport: QualityGateReport = {
       passed: false,
       attempts: [],
@@ -552,14 +552,13 @@ export async function processSingleClaimedEpisode(
             report: {
               passed: false,
               attempts: [],
-              holdReason: "quality_gate",
               engine: "v2",
               v2RunLog: {
                 ...previousLog,
                 engine: "v2",
                 episodeKey: episode.episodeKey,
                 finishedAt: new Date().toISOString(),
-                held: true,
+                held: false,
                 holdReasonCodes: ["v2_exception"],
                 error: message,
               },
@@ -577,8 +576,10 @@ export async function processSingleClaimedEpisode(
         callCritic: deps.callCritic !== undefined ? deps.callCritic : hasXaiKey ? callGrokContinuityCritic : null,
       });
 
-  const requireApproval = !episode.isDryRun && isBlitzScriptApprovalRequired();
-  const finalReport: QualityGateReport = !gateResult.passed || !gateResult.script
+  const requireApproval = !useV2 && !episode.isDryRun && isBlitzScriptApprovalRequired();
+  const finalReport: QualityGateReport = useV2
+    ? gateResult.report
+    : !gateResult.passed || !gateResult.script
     ? { ...gateResult.report, holdReason: "quality_gate" }
     : requireApproval
       ? { ...gateResult.report, holdReason: "script_approval" }
@@ -595,6 +596,29 @@ export async function processSingleClaimedEpisode(
     showNotes: gateResult.script ? gateResult.script.showNotes.join("\n") : null,
     transcriptText,
   });
+
+  if (useV2 && (!gateResult.passed || !gateResult.script)) {
+    await store.finishEpisode({
+      id: episode.id,
+      claimToken,
+      status: "failed",
+      attempts: 3,
+      errorMessage: finalReport.attempts[0]?.failures[0]?.detail ?? "Blitz Room v2 script generation failed.",
+    });
+    if (client && !episode.isDryRun) {
+      const notifyHold = deps.notifyHold ?? sendV2SpoilerFreeHoldNotice;
+      try {
+        await notifyHold(
+          client,
+          { ...episode, title: null, summary: null, showNotes: null, scriptJson: null, transcriptText: null },
+          finalReport,
+        );
+      } catch (error) {
+        logError("Failed to send Chaos Blitz Room v2 failure notice", error);
+      }
+    }
+    return { status: "failed", report: finalReport };
+  }
 
   if (!gateResult.passed || !gateResult.script) {
     await store.finishEpisode({

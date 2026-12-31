@@ -135,17 +135,7 @@ export const RHYTHM_EXAMPLE = [
   "ICE: Because I'm not blaming the defense for a pick in the end zone.",
 ].join("\n");
 
-const SCREENPLAY_FORMAT = [
-  "Output format: plain screenplay text, not JSON. One spoken line per turn, starting with the speaker label:",
-  "MOE: line",
-  "ICE: line",
-  "VINNY: line",
-  "DEV: line",
-  "Put section markers on their own line: ## INTRO, ## DEEP DIVE, ## PREVIEW, ## BIT tape_room, ## VINNY, ## CLOSE.",
-  "Every line inside Vinny's segment must sit under ## VINNY so the transition sting plays.",
-  "You may put TITLE: followed by a short episode title on the first line.",
-  "Do not write the AI disclosure; code appends it. Do not wrap the output in code fences.",
-].join("\n");
+export const SCREENPLAY_FORMAT = "Output format: plain screenplay text. First line is TITLE: followed by a short episode title. Then one spoken line per turn, starting with the speaker label (MOE:, ICE:, VINNY:, DEV:). Put these section markers on their own lines: ## INTRO, ## DEEP DIVE, ## PREVIEW (only if there are games this week), ## BIT tape_room, ## VINNY, ## CLOSE. All of Vinny's corner goes under ## VINNY. Do not write an AI disclosure and do not use code fences.";
 
 const CONVERSATION_RULES = [
   "Write a real conversation between four friends on the radio. Hosts react to each other, answer each other's questions, interrupt, disagree, tease, and call back to earlier points.",
