@@ -17,6 +17,7 @@ export interface V2ChatCompletionRequest {
   timeoutMs: number;
   responseFormatJson?: boolean;
   maxTokens?: number;
+  noRetry?: boolean;
 }
 
 export interface V2ChatCompletionResponse {
@@ -194,7 +195,7 @@ export function createV2XaiModelClient(options?: {
 
           const rawText = await res.text();
           if (!res.ok) {
-            if (attempt === 0 && includeReasoning && req.reasoningEffort !== "none" && isReasoningParamRejected(res.status, rawText)) {
+            if (attempt === 0 && !req.noRetry && includeReasoning && req.reasoningEffort !== "none" && isReasoningParamRejected(res.status, rawText)) {
               includeReasoning = false;
               reasoningRetriedWithout = true;
               continue;

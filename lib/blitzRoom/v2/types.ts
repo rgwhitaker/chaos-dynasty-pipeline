@@ -201,6 +201,10 @@ export interface FactSheet {
     previewTreatsUnplayedAsUpcoming: true;
   };
   coaches: CoachSummary[];
+  conferenceStandings?: Array<{
+    conference: string;
+    teams: Array<{ name: string; coach: string | null; record: string }>;
+  }>;
   lastPvpWeek: {
     weekIndex: number;
     weekLabel: string;

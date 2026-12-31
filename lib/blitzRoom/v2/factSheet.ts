@@ -3,6 +3,7 @@ import { formatGranularWeekLabel } from "@/lib/season/labels";
 import { computeSeasonRecord, gradePvpPick } from "../lines";
 import type { BlitzPickResult } from "../types";
 import { selectBitsForSheet } from "./bits";
+import { numberToSpoken } from "./talkingPoints";
 import { createInitialNameResolver, replaceInitialPlayerNames } from "./playerNameMap";
 import { extractTopPerformersSummary, normalizeGameBoxScore } from "./boxScore";
 import type {
@@ -22,6 +23,7 @@ import type {
   PvpDeepDiveGame,
   PvpPreviewGame,
   RecentGameSummary,
+  TeamTopPlayers,
 } from "./types";
 
 export interface FactSheetInput {
@@ -450,6 +452,65 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
   }
 
   const lastPvpGames = await Promise.all(lastPvpWeekRows.map((p) => buildDeepDive(p.row, p.weekIndex)));
+  for (const g of lastPvpGames) {
+    if (!g.topPlayers) continue;
+    for (const side of ["away", "home"] as const) {
+      for (const lines of Object.values(g.topPlayers[side])) {
+        for (const player of lines) {
+          if (player.position && /[A-Za-z]/.test(player.position)) continue;
+          const roster = rawRosters.find((r) => {
+            if (Number(r.team_key) !== player.teamKey || !r.position || !/[A-Za-z]/.test(String(r.position))) return false;
+            const full = [r.first_name, r.last_name].filter(Boolean).join(" ").trim();
+            return (player.key !== 0 && Number(r.key ?? r.player_key) === player.key) ||
+              r.name === player.fullName || (full !== "" && full === player.fullName);
+          });
+          if (roster?.position) player.position = String(roster.position);
+        }
+      }
+    }
+  }
+
+  const conferenceGroups = new Map<string, Array<NonNullable<FactSheet["conferenceStandings"]>[number]["teams"][number] & { sort: number[] }>>();
+  for (const st of rawStandings) {
+    const conference = typeof st.conference === "string" ? st.conference.trim() : "";
+    const name = typeof st.name === "string" ? st.name.trim() : "";
+    if (!conference || !name) continue;
+    const wins = Number(st.wins ?? st.overall_wins ?? NaN);
+    const losses = Number(st.losses ?? st.overall_losses ?? NaN);
+    if (!Number.isFinite(wins) || !Number.isFinite(losses)) continue;
+    const confParts = typeof st.conference_record === "string" ? st.conference_record.split("-").map(Number) : [];
+    const cw = confParts.length >= 2 && Number.isFinite(confParts[0]) ? confParts[0] : 0;
+    const cl = confParts.length >= 2 && Number.isFinite(confParts[1]) ? confParts[1] : 0;
+    const key = Number(st.team_key ?? st.teamKey ?? st.key);
+    const coach = coachSummaries.find((c) => c.teamKey === key);
+    const group = conferenceGroups.get(conference) ?? [];
+    group.push({
+      name,
+      coach: coach?.preferredName ?? null,
+      record: wins + "-" + losses,
+      sort: [
+        cw + cl > 0 ? cw / (cw + cl) : 0,
+        wins + losses > 0 ? wins / (wins + losses) : 0,
+        wins,
+      ],
+    });
+    conferenceGroups.set(conference, group);
+  }
+  const conferenceStandings: NonNullable<FactSheet["conferenceStandings"]> = [];
+  for (const [conference, group] of conferenceGroups) {
+    group.sort((a, b) => b.sort[0] - a.sort[0] || b.sort[1] - a.sort[1] || b.sort[2] - a.sort[2] || a.name.localeCompare(b.name));
+    const human = group.some((t) => t.coach);
+    const selected = group.filter((t, i) => i < (human ? 2 : 1) || Boolean(t.coach));
+    conferenceStandings.push({
+      conference,
+      teams: selected.map(({ name, coach, record }) => ({ name, coach, record })),
+    });
+  }
+  conferenceStandings.sort((a, b) => {
+    const ah = a.teams.some((t) => t.coach) ? 0 : 1;
+    const bh = b.teams.some((t) => t.coach) ? 0 : 1;
+    return ah - bh || a.conference.localeCompare(b.conference);
+  });
   const pvpHistory = await Promise.all(earlierPvpRows.map((p) => buildDeepDive(p.row, p.weekIndex)));
 
   async function buildPreviewSide(
@@ -816,6 +877,7 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
       previewTreatsUnplayedAsUpcoming: true,
     },
     coaches: coachSummaries,
+    ...(conferenceStandings.length > 0 ? { conferenceStandings } : {}),
     lastPvpWeek: {
       weekIndex: lastPvpWeekIndex,
       weekLabel: formatGranularWeekLabel(lastPvpWeekIndex),
@@ -869,4 +931,338 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
     sourceErrors.push(entry);
   }
   return draftSheet;
+}
+
+
+type CompactObject = Record<string, unknown>;
+
+function compactObject(value: unknown): CompactObject {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as CompactObject) : {};
+}
+
+function compactRecord(record: string | null | undefined): string {
+  if (!record) return "record unavailable";
+  const parts = record.split("-");
+  if (parts.length < 2) return record;
+  const [wins, losses, ties] = parts.map(Number);
+  return numberToSpoken(wins) + " and " + numberToSpoken(losses) +
+    (ties ? " and " + numberToSpoken(ties) : "");
+}
+
+function compactQuantity(value: number, singular: string, plural = singular + "s"): string {
+  return numberToSpoken(value) + " " + (Math.abs(value) === 1 ? singular : plural);
+}
+
+function compactPlayer(team: string, coach: string | null | undefined): string {
+  return coach ? team + " (" + coach + ")" : team;
+}
+
+function compactSpread(value: number): string {
+  if (value === 0) return "even";
+  return (value < 0 ? "minus " : "plus ") + numberToSpoken(Math.abs(value));
+}
+
+function compactStandouts(players: TeamTopPlayers | undefined, limit: number): Array<{ name: string; position: string; line: string; text: string }> {
+  if (!players || limit <= 0) return [];
+  const out: Array<{ name: string; position: string; line: string; text: string }> = [];
+  const seen = new Set<string>();
+  const categories = ["passing", "rushing", "receiving", "defense", "kicking"] as const;
+  const fallback = {
+    passing: "QB",
+    rushing: "HB",
+    receiving: "WR",
+    defense: "defense",
+    kicking: "K",
+  };
+  for (const category of categories) {
+    for (const p of players[category] ?? []) {
+      if (out.length >= limit) return out;
+      const id = String(p.key || p.fullName);
+      if (seen.has(id)) continue;
+      let line = "";
+      if (category === "passing" && p.passing) {
+        const s = p.passing;
+        line = numberToSpoken(s.comp) + " of " + numberToSpoken(s.att) + " passing for " + compactQuantity(s.yards, "yard") +
+          ", " + compactQuantity(s.td, "touchdown") + ", " + compactQuantity(s.int, "interception");
+      } else if (category === "rushing" && p.rushing) {
+        const s = p.rushing;
+        line = compactQuantity(s.att, "carry", "carries") + " for " + compactQuantity(s.yards, "yard") +
+          " and " + compactQuantity(s.td, "touchdown");
+      } else if (category === "receiving" && p.receiving) {
+        const s = p.receiving;
+        line = compactQuantity(s.rec, "reception") + " for " + compactQuantity(s.yards, "yard") +
+          " and " + compactQuantity(s.td, "touchdown");
+      } else if (category === "defense" && p.defense) {
+        const s = p.defense;
+        line = compactQuantity(s.tackles, "tackle");
+        if (s.sacks) line += ", " + compactQuantity(s.sacks, "sack");
+        if (s.int) line += ", " + compactQuantity(s.int, "interception");
+      } else if (category === "kicking" && p.kicking) {
+        line = numberToSpoken(p.kicking.fgm) + " of " + numberToSpoken(p.kicking.fga) + " field goals";
+      }
+      if (!line) continue;
+      seen.add(id);
+      const position = p.position && /[A-Za-z]/.test(p.position) ? p.position : fallback[category];
+      const name = p.fullName || p.shortName;
+      out.push({ name, position, line, text: name + ", " + position + ", " + line });
+      break;
+    }
+  }
+  return out;
+}
+
+/** Render the live writer's compact, plain text fact sheet without any model calls. */
+export function renderCompactFactSheet(sheet: FactSheet): string {
+  const previousIndex = sheet.episodeWeekIndex - 1;
+  const previousLabel = previousIndex >= 0 ? formatGranularWeekLabel(previousIndex) : "unavailable";
+  const latestIsPrevious = sheet.lastPvpWeek.weekIndex === previousIndex;
+  const allHistory = [...sheet.pvpHistory].sort((a, b) => b.weekIndex - a.weekIndex);
+  const ledger = compactObject(sheet.vinny.ledger);
+
+  const teamNames = new Map<number, string>();
+  for (const c of sheet.coaches) if (c.team) teamNames.set(c.teamKey, c.team);
+  for (const g of [...sheet.pvpHistory, ...sheet.lastPvpWeek.games]) {
+    if (!teamNames.has(g.awayTeamKey)) teamNames.set(g.awayTeamKey, g.awayTeam);
+    if (!teamNames.has(g.homeTeamKey)) teamNames.set(g.homeTeamKey, g.homeTeam);
+  }
+  for (const g of sheet.thisWeekPvp.games) {
+    if (!teamNames.has(g.away.teamKey)) teamNames.set(g.away.teamKey, g.away.team);
+    if (!teamNames.has(g.home.teamKey)) teamNames.set(g.home.teamKey, g.home.team);
+  }
+
+  const recordFor = (teamKey: number, coach: string): string => {
+    const c =
+      sheet.coaches.find((entry) => entry.teamKey === teamKey) ??
+      sheet.coaches.find((entry) => entry.preferredName === coach);
+    return compactRecord(c?.record);
+  };
+
+  const graded = sheet.vinny.gradedPicks.map(compactObject);
+  let recentGraded = graded.filter((p) => p.weekLabel === previousLabel);
+  if (recentGraded.length === 0 && sheet.lastPvpWeek.games.length > 0) {
+    recentGraded = graded.filter((p) => p.weekLabel === sheet.lastPvpWeek.weekLabel);
+  }
+
+  const render = (limits: { history: number; players: number; conferences: "all" | "human" | "none"; teamStats: boolean }): string => {
+    const last: string[] = ["Last week's human games (" + previousLabel + ")"];
+    const detailed = sheet.lastPvpWeek.games;
+    if (!latestIsPrevious || detailed.length === 0) {
+      last.push("No PvP results.");
+      if (detailed.length > 0) last.push("Most recent human games (" + sheet.lastPvpWeek.weekLabel + ")");
+    }
+    for (const g of detailed) {
+      last.push(
+        compactPlayer(g.awayTeam, g.awayCoach) + " " + g.awayScore + ", at " +
+        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore + (g.overtime ? ", overtime" : "") +
+        ". Records after: " + g.awayTeam + " " + recordFor(g.awayTeamKey, g.awayCoach) + ", " +
+        g.homeTeam + " " + recordFor(g.homeTeamKey, g.homeCoach) + ".",
+      );
+      if (g.teamBox && limits.teamStats) {
+        const stats = (team: string, b: NonNullable<PvpDeepDiveGame["teamBox"]>["away"]) =>
+          team + " had " + compactQuantity(b.totalYards, "total yard", "total yards") + ", " +
+          numberToSpoken(b.passYards) + " passing, " + numberToSpoken(b.rushYards) + " rushing, and " +
+          compactQuantity(b.turnovers, "turnover");
+        last.push("Team stats: " + stats(g.awayTeam, g.teamBox.away) + "; " + stats(g.homeTeam, g.teamBox.home) + ".");
+      } else if (!g.teamBox) {
+        last.push("Team stats: box score unavailable.");
+      }
+      for (const side of ["away", "home"] as const) {
+        const team = side === "away" ? g.awayTeam : g.homeTeam;
+        const standouts = compactStandouts(g.topPlayers?.[side], limits.players);
+        if (standouts.length > 0) {
+          last.push(team + " standouts: " + standouts.map((s) => s.text).join("; ") + ".");
+        }
+      }
+    }
+
+    const earlier = ["Earlier human games this season"];
+    const history = limits.history > 0 ? allHistory.slice(0, limits.history) : [];
+    for (const g of history) {
+      earlier.push(
+        g.weekLabel + ": " + compactPlayer(g.awayTeam, g.awayCoach) + " " + g.awayScore + ", at " +
+        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore + (g.overtime ? ", overtime." : "."),
+      );
+    }
+    if (history.length === 0) earlier.push(allHistory.length === 0 ? "None." : "Earlier results omitted for length.");
+
+    const preview = ["This week's human matchups"];
+    for (const g of sheet.thisWeekPvp.games) {
+      const meetings = g.h2hThisSeason.map((m) => m.weekLabel + ", " + m.summary).join("; ");
+      preview.push(
+        compactPlayer(g.away.team, g.away.coach) + " at " + compactPlayer(g.home.team, g.home.coach) +
+        ". Records: " + g.away.team + " " + compactRecord(g.away.record) + ", " +
+        g.home.team + " " + compactRecord(g.home.record) + ". Head to head: " +
+        (meetings ? meetings + "." : "have not met this season."),
+      );
+    }
+    if (sheet.thisWeekPvp.games.length === 0) preview.push("None this week.");
+
+    const standings = ["Standings"];
+    if (sheet.conferenceStandings && sheet.conferenceStandings.length > 0) {
+      if (limits.conferences !== "none") {
+        for (const conf of sheet.conferenceStandings) {
+          const hasHuman = conf.teams.some((t) => t.coach);
+          if (limits.conferences === "human" && !hasHuman) continue;
+          standings.push(
+            conf.conference + ": " +
+            conf.teams.map((t) => compactPlayer(t.name, t.coach) + " " + compactRecord(t.record)).join(", ") + ".",
+          );
+        }
+      }
+    }
+    if (standings.length === 1) {
+      const coaches = sheet.coaches.slice(0, limits.conferences === "none" ? 0 : sheet.coaches.length);
+      if (coaches.length > 0) {
+        standings.push(
+          coaches
+            .map((c) => compactPlayer(teamNames.get(c.teamKey) ?? "Unknown team", c.preferredName) + " " + compactRecord(c.record))
+            .join(", ") + ".",
+        );
+      } else {
+        standings.push("None listed.");
+      }
+    }
+
+    let tape = "No PvP box score available.";
+    const tapeGame = detailed.find((g) => g.teamBox || g.topPlayers) ?? allHistory.find((g) => g.teamBox || g.topPlayers);
+    if (tapeGame) {
+      const box = tapeGame.teamBox;
+      if (box && Math.abs(box.away.turnovers - box.home.turnovers) >= 2) {
+        const awayWorse = box.away.turnovers > box.home.turnovers;
+        const worse = awayWorse ? tapeGame.awayTeam : tapeGame.homeTeam;
+        const better = awayWorse ? tapeGame.homeTeam : tapeGame.awayTeam;
+        const worseCount = awayWorse ? box.away.turnovers : box.home.turnovers;
+        const betterCount = awayWorse ? box.home.turnovers : box.away.turnovers;
+        tape = tapeGame.weekLabel + ": " + worse + " committed " + compactQuantity(worseCount, "turnover") +
+          " against " + better + ", which committed " + numberToSpoken(betterCount) + ".";
+      } else {
+        const candidates: Array<{ team: string; score: number; text: string }> = [];
+        for (const side of ["away", "home"] as const) {
+          const team = side === "away" ? tapeGame.awayTeam : tapeGame.homeTeam;
+          const top = tapeGame.topPlayers?.[side];
+          for (const s of compactStandouts(top, 3)) {
+            const all = [...(top?.passing ?? []), ...(top?.rushing ?? []), ...(top?.receiving ?? [])];
+            const p = all.find((entry) => (entry.fullName || entry.shortName) === s.name);
+            const offense = [
+              top?.passing.find((entry) => entry.fullName === p?.fullName)?.passing?.yards ?? 0,
+              top?.rushing.find((entry) => entry.fullName === p?.fullName)?.rushing?.yards ?? 0,
+              top?.receiving.find((entry) => entry.fullName === p?.fullName)?.receiving?.yards ?? 0,
+            ];
+            candidates.push({ team, score: Math.max(...offense), text: s.text });
+          }
+        }
+        candidates.sort((a, b) => b.score - a.score);
+        if (candidates.length > 0) {
+          tape = tapeGame.weekLabel + ": " + candidates[0].team + ", " + candidates[0].text + ".";
+        } else if (box) {
+          tape = tapeGame.weekLabel + ": " + tapeGame.awayTeam + " gained " + compactQuantity(box.away.totalYards, "yard") +
+            " and " + tapeGame.homeTeam + " gained " + compactQuantity(box.home.totalYards, "yard") + ".";
+        }
+      }
+    }
+
+    const vinny = ["Vinny's board"];
+    const season = sheet.vinny.seasonRecord;
+    if (season) {
+      vinny.push(
+        "Season record: " + compactRecord(season.ats) + " against the spread; " +
+        compactRecord(season.ou) + " on over and under.",
+      );
+    }
+    for (const p of recentGraded) {
+      const home = String(p.homeTeam ?? "");
+      const away = String(p.awayTeam ?? "");
+      const pickedHome = p.pickedSide === "home";
+      const picked = pickedHome ? home : away;
+      const spread = Number(p.spreadHome ?? 0) * (pickedHome ? 1 : -1);
+      let line = String(p.weekLabel ?? "") + ", " + away + " at " + home + ": Vinny picked " + picked + " " +
+        compactSpread(spread) + ", spread result " + String(p.atsResult ?? "pending");
+      if (p.pickedOu && typeof p.overUnder === "number") {
+        line += "; " + String(p.pickedOu) + " " + numberToSpoken(p.overUnder) + ", result " + String(p.ouResult ?? "pending");
+      }
+      vinny.push(line + ".");
+    }
+    if (recentGraded.length === 0) {
+      const ledgerGraded = Array.isArray(ledger.gradedPicks) ? ledger.gradedPicks.map(compactObject) : [];
+      for (const p of ledgerGraded.slice(0, 4)) {
+        const matchup = String(p.matchup ?? "");
+        const teams = matchup.split(" vs ");
+        const picked = p.pickedSide === "away" ? teams[0] : teams[1];
+        let line = matchup + ": Vinny picked " + (picked || String(p.pickedSide ?? "")) +
+          ", spread result " + String(p.atsResult ?? "pending");
+        if (p.pickedOu) line += "; " + String(p.pickedOu) + ", result " + String(p.ouResult ?? "pending");
+        vinny.push(line + ".");
+      }
+      if (ledgerGraded.length === 0) vinny.push("No graded picks from last week.");
+    }
+
+    const renderLedgerLine = (p: CompactObject): string => {
+      const pickedHome = p.pickedSide === "home";
+      const picked = String(p.pickedTeamName ?? (pickedHome ? p.homeTeamName : p.awayTeamName) ?? "");
+      const spreadHome = Number(p.spreadHome ?? 0);
+      let line = String(p.awayTeamName ?? "") + " at " + String(p.homeTeamName ?? "") + ": Vinny picked " + picked + " " +
+        compactSpread(pickedHome ? spreadHome : -spreadHome);
+      if (p.pickedOu && typeof p.overUnder === "number") {
+        line += " and the " + String(p.pickedOu) + " " + numberToSpoken(p.overUnder);
+      }
+      return line + ".";
+    };
+    const upcoming = sheet.vinny.upcomingLines.map(compactObject);
+    for (const u of upcoming) {
+      const line = compactObject(u.line);
+      const pickedHome = line.pickedSide === "home";
+      const picked = String(line.pickedTeam ?? "");
+      let text = String(u.matchup ?? "") + ": Vinny picked " + (picked || String(line.pickedSide ?? ""));
+      if (typeof line.spreadHome === "number") {
+        text += " " + compactSpread(pickedHome ? line.spreadHome : -line.spreadHome);
+      }
+      if (line.pickedOu && typeof line.overUnder === "number") {
+        text += " and the " + String(line.pickedOu) + " " + numberToSpoken(line.overUnder);
+      }
+      vinny.push(text + ".");
+    }
+    if (upcoming.length === 0) {
+      const ledgerUpcoming = Array.isArray(ledger.upcomingPvp) ? ledger.upcomingPvp.map(compactObject) : [];
+      for (const p of ledgerUpcoming) vinny.push(renderLedgerLine(p));
+      if (ledgerUpcoming.length === 0 && ledger.cpuSpotlight) {
+        const spot = compactObject(ledger.cpuSpotlight);
+        vinny.push("CPU spotlight: " + renderLedgerLine(compactObject(spot.line)));
+      } else if (ledgerUpcoming.length === 0) {
+        vinny.push("No picks for this week.");
+      }
+    }
+
+    return [
+      last.join("\n"),
+      earlier.join("\n"),
+      preview.join("\n"),
+      standings.join("\n"),
+      "Tape Room\n" + tape,
+      vinny.join("\n"),
+    ]
+      .join("\n\n")
+      .replace(/[-\u2010-\u2015\u2212]+/g, " ")
+      .replace(/[ \t]{2,}/g, " ");
+  };
+
+  const limits: Parameters<typeof render>[0] = {
+    history: Math.min(allHistory.length, 8),
+    players: 3,
+    conferences: "all",
+    teamStats: true,
+  };
+  const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+  let text = render(limits);
+  while (words(text) >= 1200) {
+    if (limits.conferences === "all") limits.conferences = "human";
+    else if (limits.history > 3) limits.history -= 1;
+    else if (limits.players > 1) limits.players -= 1;
+    else if (limits.history > 0) limits.history -= 1;
+    else if (limits.conferences === "human") limits.conferences = "none";
+    else if (limits.players > 0) limits.players = 0;
+    else if (limits.teamStats) limits.teamStats = false;
+    else break;
+    text = render(limits);
+  }
+  return text;
 }

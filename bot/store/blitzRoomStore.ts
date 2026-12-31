@@ -40,6 +40,7 @@ export interface UpdateEpisodeFieldsInput {
   status?: BlitzEpisodeStatus;
   qualityGateReport?: QualityGateReport | null;
   scriptAttempts?: number;
+  attempts?: number;
   packetJson?: BlitzEpisodePacket | null;
   scriptJson?: BlitzScript | null;
   transcriptText?: string | null;
@@ -738,6 +739,7 @@ class SupabaseBlitzRoomStore implements BlitzRoomStore {
     if (fields.status !== undefined) payload.status = fields.status;
     if (fields.qualityGateReport !== undefined) payload.quality_gate_report = fields.qualityGateReport;
     if (fields.scriptAttempts !== undefined) payload.script_attempts = fields.scriptAttempts;
+    if (fields.attempts !== undefined) payload.attempts = fields.attempts;
     if (fields.packetJson !== undefined) payload.packet_json = fields.packetJson;
     if (fields.scriptJson !== undefined) payload.script_json = fields.scriptJson;
     if (fields.transcriptText !== undefined) payload.transcript_text = fields.transcriptText;

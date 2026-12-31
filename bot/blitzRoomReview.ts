@@ -149,6 +149,13 @@ export function buildV2SpoilerFreeHoldNotice(
       " did not publish: required inputs were missing before script generation. Script not shown to avoid spoilers. Set BLITZ_SCRIPT_ENGINE=v1 and re enqueue to publish the old format."
     );
   }
+  if (report.engine === "v2" && !report.passed && !report.holdReason) {
+    return (
+      "Chaos Blitz Room " +
+      episode.weekLabel +
+      " did not publish: script generation failed. No retry was made. Script not shown to avoid spoilers."
+    );
+  }
   const v2Log = report.v2RunLog as { factCheck?: { hardIssuesCount?: number; unverifiedClaimsCount?: number } } | undefined;
   const count = Number(v2Log?.factCheck?.hardIssuesCount ?? v2Log?.factCheck?.unverifiedClaimsCount ?? 0);
   return (
