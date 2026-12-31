@@ -533,9 +533,39 @@ export async function processSingleClaimedEpisode(
 
   const hasXaiKey = Boolean(process.env.XAI_API_KEY?.trim());
   const gateResult = useV2
-    ? await (async () => {
-        const { runLiveV2Script } = await import("@/lib/blitzRoom/v2/live");
-        return runLiveV2Script(packet, episode);
+    ? await (async (): Promise<{ passed: boolean; script: BlitzScript | null; report: QualityGateReport }> => {
+        try {
+          const { runLiveV2Script } = await import("@/lib/blitzRoom/v2/live");
+          return await runLiveV2Script(packet, episode);
+        } catch (error) {
+          logError("Chaos Blitz Room v2 script generation failed for " + episode.episodeKey, error);
+          const message = error instanceof Error ? error.message : String(error);
+          const attached =
+            error && typeof error === "object" && "v2RunLog" in error
+              ? (error as { v2RunLog?: unknown }).v2RunLog
+              : undefined;
+          const previousLog =
+            attached && typeof attached === "object" ? (attached as Record<string, unknown>) : {};
+          return {
+            passed: false,
+            script: null,
+            report: {
+              passed: false,
+              attempts: [],
+              holdReason: "quality_gate",
+              engine: "v2",
+              v2RunLog: {
+                ...previousLog,
+                engine: "v2",
+                episodeKey: episode.episodeKey,
+                finishedAt: new Date().toISOString(),
+                held: true,
+                holdReasonCodes: ["v2_exception"],
+                error: message,
+              },
+            },
+          };
+        }
       })()
     : await runScriptWithQualityGate({
         packet,

@@ -305,7 +305,18 @@ export interface CanonicalCoachRow {
   discordUserId: string | null;
 }
 
+export interface SourceError {
+  source: string;
+  error: string;
+}
+
+export function sourceErrorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
 export interface ReadOnlySources {
+  readonly sourceErrors?: SourceError[];
   readonly blockedCalls: BlockedCallEntry[];
   listSchedule(seasonYear: number): Promise<DynastyScheduleRow[]>;
   getGame(gameKey: number): Promise<DynastyGameResponse | null>;
@@ -344,6 +355,10 @@ export function createLiveReadOnlySources(options?: {
   blockedCalls?: BlockedCallEntry[];
 }): ReadOnlySources {
   const blockedCalls = options?.blockedCalls ?? [];
+  const sourceErrors: SourceError[] = [];
+  const recordSourceError = (source: string, error: unknown) => {
+    sourceErrors.push({ source, error: sourceErrorText(error) });
+  };
   const apiKey = (options?.dynastyApiKey ?? process.env.DYNASTY_API_KEY ?? "").trim();
   const apiBase = (
     options?.dynastyApiBaseUrl ??
@@ -400,6 +415,7 @@ export function createLiveReadOnlySources(options?: {
     const query = build ? build(base) : base.select("*");
     const result = (await query) as { data?: Array<Record<string, unknown>> | null; error?: { message: string } | null };
     if (result.error) {
+      recordSourceError("supabase:" + table, result.error.message);
       return [];
     }
     return Array.isArray(result.data) ? result.data : [];
@@ -407,6 +423,7 @@ export function createLiveReadOnlySources(options?: {
 
   return {
     blockedCalls,
+    sourceErrors,
 
     async listSchedule(seasonYear: number): Promise<DynastyScheduleRow[]> {
       const rows = await dynastyGet<DynastyScheduleRow[]>("/schedule?season=" + encodeURIComponent(String(seasonYear)));
@@ -417,7 +434,8 @@ export function createLiveReadOnlySources(options?: {
       try {
         const game = await dynastyGet<DynastyGameResponse>("/games/" + encodeURIComponent(String(gameKey)));
         return game && typeof game === "object" ? game : null;
-      } catch {
+      } catch (error) {
+        recordSourceError("getGame:" + gameKey, error);
         return null;
       }
     },
@@ -428,7 +446,8 @@ export function createLiveReadOnlySources(options?: {
           "/teams/" + encodeURIComponent(String(teamKey)) + "/schedule?season=" + encodeURIComponent(String(seasonYear)),
         );
         return Array.isArray(rows) ? rows : [];
-      } catch {
+      } catch (error) {
+        recordSourceError("getTeamSchedule:" + teamKey, error);
         return [];
       }
     },
@@ -437,7 +456,8 @@ export function createLiveReadOnlySources(options?: {
       try {
         const rows = await dynastyGet<DynastyRosterPlayer[]>("/rosters?season=" + encodeURIComponent(String(seasonYear)));
         return Array.isArray(rows) ? rows : [];
-      } catch {
+      } catch (error) {
+        recordSourceError("listRosters", error);
         return [];
       }
     },
@@ -448,7 +468,8 @@ export function createLiveReadOnlySources(options?: {
           "/standings?season=" + encodeURIComponent(String(seasonYear)),
         );
         return Array.isArray(rows) ? rows : [];
-      } catch {
+      } catch (error) {
+        recordSourceError("listStandings", error);
         return [];
       }
     },
@@ -541,6 +562,13 @@ export function createLiveReadOnlySources(options?: {
         db.from("coach_tenures").select("*"),
         db.from("dynasty_member_links").select("*"),
       ]);
+      for (const [table, result] of [
+        ["coaches", coachesRes],
+        ["coach_tenures", tenuresRes],
+        ["dynasty_member_links", linksRes],
+      ] as const) {
+        if (result.error) recordSourceError("supabase:" + table, result.error.message);
+      }
       const coaches = Array.isArray(coachesRes.data) ? (coachesRes.data as Array<Record<string, unknown>>) : [];
       const tenures = Array.isArray(tenuresRes.data) ? (tenuresRes.data as Array<Record<string, unknown>>) : [];
       const links = Array.isArray(linksRes.data) ? (linksRes.data as Array<Record<string, unknown>>) : [];

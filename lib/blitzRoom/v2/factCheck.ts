@@ -30,6 +30,7 @@ export function buildFactCheckPrompts(
 ): { system: string; user: string } {
   const system = [
     "You are the strict fact checker for The Chaos Blitz Room.",
+    "The entries marked title and summary are the episode title and summary. Check them with the same rules as the spoken turns and include their claims.",
     "Check every number, stat, player name, coach name, team name, score, record, ranking, betting line, and week label in the script against the fact sheet JSON.",
     "List EVERY factual claim in the claims array, including numbers spoken as words (forty five means 45, two eighty four means 284). A script that mentions scores, stats, records, or names must never return an empty claims array.",
     "The hosts are allowed names: " + HOST_NAMES.join(", ") + ". Coaches are allowed names: " + COACH_NAMES.join(", ") + ". Team names and the possessive form Coach's Team (for example Derek's Georgia, Kevin's Ohio State) are allowed. Do not flag those names merely for being missing from the fact sheet. Every player name must still match the roster or the box score.",
@@ -53,9 +54,15 @@ export function buildFactCheckPrompts(
     text: t.text,
   }));
 
+  const checkedTurns = [
+    ...indexedTurns,
+    { turnIndex: script.turns.length, speaker: "episode", segment: "title", topic: "title", text: script.title ?? "" },
+    { turnIndex: script.turns.length + 1, speaker: "episode", segment: "summary", topic: "summary", text: script.summary ?? "" },
+  ];
+
   const user = [
     "Script turns:",
-    JSON.stringify(indexedTurns, null, 2),
+    JSON.stringify(checkedTurns, null, 2),
     "",
     "Fact sheet JSON:",
     JSON.stringify(sheet),
@@ -179,8 +186,26 @@ export async function runFactCheck(
     };
   }
 
-  const parsed = parseFactCheckOutput(response.content, input.script.turns.length);
-  const det = extractDeterministicClaims(input.script, input.topics, input.sheet);
+  const turnCount = input.script.turns.length;
+  const parsed = parseFactCheckOutput(response.content, turnCount + 2);
+  const det = extractDeterministicClaims(
+    {
+      ...input.script,
+      turns: [
+        ...input.script.turns,
+        { speaker: "moe", text: input.script.title ?? "" },
+        { speaker: "moe", text: input.script.summary ?? "" },
+      ],
+    },
+    [
+      ...input.script.turns.map((_, idx) => input.topics[idx] ?? "other"),
+      "other",
+      "other",
+    ],
+    input.sheet,
+  );
+  // Titles are often written in title case. The model fact checker reviews title names.
+  det.issues = det.issues.filter((i) => !(i.turnIndex === turnCount && i.kind === "unverified_name"));
   const whitelist = buildNameWhitelist(input.sheet);
   const issues = parsed.issues.filter(
     (i) => !(i.kind === "unverified_name" && whitelist.isWhitelisted(String(i.quote))),
@@ -205,5 +230,6 @@ export async function runFactCheck(
     claims,
     call: response.call,
     parseError: parsed.parseError,
+    modelClaimsCount: parsed.claims.length,
   };
 }

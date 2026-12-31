@@ -302,6 +302,7 @@ export interface FactCheckResult {
   claims: FactCheckClaim[];
   call: ModelCallLog;
   parseError?: string;
+  modelClaimsCount?: number;
 }
 
 export interface BlockedCallEntry {

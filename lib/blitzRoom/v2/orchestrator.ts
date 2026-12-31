@@ -86,6 +86,7 @@ export async function runOfflineEpisode(
   const stageDurationsMs: Record<string, number> = {};
   const modelCalls: ModelCallLog[] = [];
   const notes: string[] = [];
+  const sourceErrors: import("./readOnlySources").SourceError[] = [];
   const costCapUsd = input.costCapUsd ?? readCostCapUsd();
   const costGuard = new EpisodeCostGuard(costCapUsd);
   const projectedCosts: RunLog["projectedCosts"] = [];
@@ -136,7 +137,11 @@ export async function runOfflineEpisode(
       episodeWeekIndex: input.episodeWeekIndex,
       sources: input.sources,
       now: input.now ?? new Date(),
+      sourceErrors,
     });
+    for (const entry of sourceErrors) {
+      notes.push("Source " + entry.source + " failed: " + entry.error);
+    }
   }
   stageDurationsMs.factSheet = Date.now() - tFactStart;
 
