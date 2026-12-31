@@ -11,7 +11,9 @@ import type {
   DynastyRosterPlayer,
   DynastyScheduleRow,
   ReadOnlySources,
+  SourceError,
 } from "./readOnlySources";
+import { sourceErrorText } from "./readOnlySources";
 import type {
   BlitzV2Mode,
   CoachSummary,
@@ -28,6 +30,7 @@ export interface FactSheetInput {
   episodeWeekIndex: number;
   sources: ReadOnlySources;
   now: Date;
+  sourceErrors?: SourceError[];
 }
 
 const SYNC_ACCOUNT_RE = /pc-sync-01/i;
@@ -138,6 +141,12 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
   const { mode, seasonYear, episodeWeekIndex, sources } = input;
   const episodeWeekLabel = formatGranularWeekLabel(episodeWeekIndex);
   const unavailable: Array<{ section: string; reason: string }> = [];
+  const sourceErrors = input.sourceErrors ?? [];
+  const startInternalErrors = sources.sourceErrors?.length ?? 0;
+  const recordSourceError = <T,>(source: string, fallback: T) => (error: unknown): T => {
+    sourceErrors.push({ source, error: sourceErrorText(error) });
+    return fallback;
+  };
   const playerNamesSet = new Set<string>();
   const allowedNamesSet = new Set<string>();
 
@@ -158,21 +167,21 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
     rawDailyDrive,
     rawCoaches,
   ] = await Promise.all([
-    sources.listSchedule(seasonYear).catch(() => []),
-    sources.listRosters(seasonYear).catch(() => []),
-    sources.listStandings(seasonYear).catch(() => []),
-    sources.listTeamSeasonAnalytics(seasonYear).catch(() => []),
-    sources.listPlayerSeasonAnalytics(seasonYear).catch(() => []),
-    sources.listEloRatings().catch(() => []),
-    sources.listEloHistory(seasonYear).catch(() => []),
-    sources.listLeagueRecords().catch(() => []),
-    sources.listLeagueRecordEvents(seasonYear).catch(() => []),
-    sources.listSeasonPvpPicks(seasonYear).catch(() => []),
-    sources.listEpisodeMemory(seasonYear).catch(() => []),
-    sources.listNarratives(seasonYear).catch(() => []),
-    sources.listHostTakes(seasonYear).catch(() => []),
-    sources.getLatestDailyDrive(seasonYear, episodeWeekIndex).catch(() => null),
-    sources.loadCoaches().catch(() => []),
+    sources.listSchedule(seasonYear).catch(recordSourceError("listSchedule", [])),
+    sources.listRosters(seasonYear).catch(recordSourceError("listRosters", [])),
+    sources.listStandings(seasonYear).catch(recordSourceError("listStandings", [])),
+    sources.listTeamSeasonAnalytics(seasonYear).catch(recordSourceError("listTeamSeasonAnalytics", [])),
+    sources.listPlayerSeasonAnalytics(seasonYear).catch(recordSourceError("listPlayerSeasonAnalytics", [])),
+    sources.listEloRatings().catch(recordSourceError("listEloRatings", [])),
+    sources.listEloHistory(seasonYear).catch(recordSourceError("listEloHistory", [])),
+    sources.listLeagueRecords().catch(recordSourceError("listLeagueRecords", [])),
+    sources.listLeagueRecordEvents(seasonYear).catch(recordSourceError("listLeagueRecordEvents", [])),
+    sources.listSeasonPvpPicks(seasonYear).catch(recordSourceError("listSeasonPvpPicks", [])),
+    sources.listEpisodeMemory(seasonYear).catch(recordSourceError("listEpisodeMemory", [])),
+    sources.listNarratives(seasonYear).catch(recordSourceError("listNarratives", [])),
+    sources.listHostTakes(seasonYear).catch(recordSourceError("listHostTakes", [])),
+    sources.getLatestDailyDrive(seasonYear, episodeWeekIndex).catch(recordSourceError("getLatestDailyDrive", null)),
+    sources.loadCoaches().catch(recordSourceError("loadCoaches", [])),
   ]);
 
   const coaches = rawCoaches.filter(
@@ -329,7 +338,7 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
   let snapshotPlayerStatsCache: Array<Record<string, unknown>> | null = null;
   async function hasSnapshotPlayerStatsFallback(): Promise<boolean> {
     if (snapshotPlayerStatsCache === null) {
-      snapshotPlayerStatsCache = await sources.listPeriodSnapshots(seasonYear, "player-stats").catch(() => []);
+      snapshotPlayerStatsCache = await sources.listPeriodSnapshots(seasonYear, "player-stats").catch(recordSourceError("listPeriodSnapshots", []));
     }
     return snapshotPlayerStatsCache.length >= 2 && Boolean(tryDecompressSnapshot(snapshotPlayerStatsCache[0]));
   }
@@ -856,5 +865,8 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
   draftSheet.playerNames = replaceInitialPlayerNames(draftSheet.playerNames, resolver);
   draftSheet.allowedNumbers = collectAllowedNumbers(draftSheet);
 
+  for (const entry of sources.sourceErrors?.slice(startInternalErrors) ?? []) {
+    sourceErrors.push(entry);
+  }
   return draftSheet;
 }

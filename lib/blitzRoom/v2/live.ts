@@ -23,7 +23,7 @@ import {
   applyTargetedFixes,
   removeOffendingSentences,
 } from "./patcher";
-import { createLiveReadOnlySources, type ReadOnlySources } from "./readOnlySources";
+import { createLiveReadOnlySources, sourceErrorText, type DynastyScheduleRow, type ReadOnlySources, type SourceError } from "./readOnlySources";
 import { toScreenplay } from "./screenplay";
 import {
   bitsPlanForWriter,
@@ -35,6 +35,7 @@ import {
 import type {
   BlitzV2Topic,
   FactCheckIssue,
+  FactCheckResult,
   FactCheckPassLog,
   FactCheckReport,
   ModelCallLog,
@@ -82,6 +83,29 @@ function logModelCall(call: ModelCallLog, log: (msg: string) => void): void {
   );
 }
 
+function factCheckFailures(fc: FactCheckResult): QualityGateFailure[] {
+  const failures: QualityGateFailure[] = [];
+  if (fc.verdict !== "pass") {
+    failures.push({
+      stage: "stage_b",
+      code: "fact_check_verdict",
+      detail: "Fact check returned verdict " + fc.verdict,
+    });
+  }
+  if (!fc.modelClaimsCount) {
+    failures.push({
+      stage: "stage_b",
+      code: "fact_check_no_claims",
+      detail: "Fact check model returned no claims",
+    });
+  }
+  return failures;
+}
+
+interface LiveDiagnostics {
+  snapshot?: () => Record<string, unknown>;
+}
+
 /**
  * Live adapter for Blitz Room v2.
  * Read only: builds the v2 fact sheet from live Dynasty API and Supabase reads without calling
@@ -91,6 +115,24 @@ export async function runLiveV2Script(
   packet: BlitzEpisodePacket,
   episode: Pick<BlitzEpisodeRow, "seasonYear" | "weekIndex" | "weekLabel" | "episodeKey">,
   deps: LiveV2ScriptDeps = {},
+): Promise<LiveV2ScriptResult> {
+  const diagnostics: LiveDiagnostics = {};
+  try {
+    return await runLiveV2ScriptInner(packet, episode, deps, diagnostics);
+  } catch (error) {
+    const wrapped = error instanceof Error ? error : new Error(String(error));
+    const detail = diagnostics.snapshot ? diagnostics.snapshot() : {};
+    const combined = Object.assign(new Error(wrapped.message), { v2RunLog: detail });
+    combined.stack = wrapped.stack;
+    throw combined;
+  }
+}
+
+async function runLiveV2ScriptInner(
+  packet: BlitzEpisodePacket,
+  episode: Pick<BlitzEpisodeRow, "seasonYear" | "weekIndex" | "weekLabel" | "episodeKey">,
+  deps: LiveV2ScriptDeps,
+  diagnostics: LiveDiagnostics,
 ): Promise<LiveV2ScriptResult> {
   const startedAt = new Date().toISOString();
   const log = deps.log ?? ((m: string) => console.log(m));
@@ -113,6 +155,76 @@ export async function runLiveV2Script(
     ...baseSources,
     loadStoredWeek5Packet: () => ({ vinny: packet.vinny } as Record<string, unknown>),
   };
+  const sourceErrors: SourceError[] = [];
+  const internalStart = baseSources.sourceErrors?.length ?? 0;
+  let factSheetFinished = false;
+  diagnostics.snapshot = () => ({
+    startedAt,
+    sourceErrors: factSheetFinished
+      ? [...sourceErrors]
+      : [...sourceErrors, ...(baseSources.sourceErrors?.slice(internalStart) ?? [])],
+    modelCalls,
+    totalModelCostUsd: costGuard.totalSpentUsd,
+    costCapUsd,
+    notes,
+  });
+
+  let schedule: DynastyScheduleRow[] | null = null;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const rows = await sources.listSchedule(episode.seasonYear);
+      if (Array.isArray(rows) && rows.length > 0) {
+        schedule = rows;
+        break;
+      }
+      sourceErrors.push({ source: "listSchedule", error: "Schedule attempt " + attempt + " returned no games" });
+    } catch (error) {
+      sourceErrors.push({
+        source: "listSchedule",
+        error: "Schedule attempt " + attempt + " failed: " + sourceErrorText(error),
+      });
+    }
+    warn("[Blitz v2] " + sourceErrors[sourceErrors.length - 1].error);
+  }
+
+  if (!schedule) {
+    const detail = "Schedule unavailable after 2 attempts";
+    return {
+      passed: false,
+      script: null,
+      report: {
+        passed: false,
+        attempts: [
+          {
+            attempt: 0,
+            script: null,
+            stageAPassed: false,
+            stageBPassed: null,
+            failures: [{ stage: "stage_a", code: "schedule_unavailable", detail }],
+          },
+        ],
+        holdReason: "quality_gate",
+        engine: "v2",
+        v2RunLog: {
+          engine: "v2",
+          startedAt,
+          finishedAt: new Date().toISOString(),
+          episodeKey: episode.episodeKey,
+          episodeWeekLabel: episode.weekLabel,
+          attempts: 0,
+          totalModelCostUsd: costGuard.totalSpentUsd,
+          costCapUsd,
+          held: true,
+          holdReasonCodes: ["schedule_unavailable"],
+          sourceErrors,
+          modelCalls,
+          notes: [detail],
+        },
+      },
+    };
+  }
+  const verifiedSchedule = schedule;
+  sources.listSchedule = async () => verifiedSchedule;
 
   const factSheet = await buildFactSheet({
     mode: "week",
@@ -120,7 +232,14 @@ export async function runLiveV2Script(
     episodeWeekIndex: episode.weekIndex,
     sources,
     now: deps.now ?? new Date(),
+    sourceErrors,
   });
+  factSheetFinished = true;
+  for (const entry of sourceErrors) {
+    if (entry.source !== "listSchedule") {
+      warn("[Blitz v2] Source " + entry.source + " failed: " + entry.error);
+    }
+  }
 
   const brief = loadShowrunnerBrief("week");
   const talking: TalkingPointsResult = await buildTalkingPoints(factSheet, client, modelCfg.factCheckModel);
@@ -208,6 +327,7 @@ export async function runLiveV2Script(
 
     let currentScript = writeRes.script;
     let currentTopics = writeRes.topics;
+    let latestFailures: QualityGateFailure[] = [];
     let checked = runKeptChecks(currentScript, "week");
     currentScript = checked.script;
 
@@ -299,6 +419,7 @@ export async function runLiveV2Script(
         unverifiedClaimsCount: fc.claims.filter((c) => !c.verified).length,
       };
       passes.push(passLog);
+      latestFailures = factCheckFailures(fc);
       return { fc, passLog, hardIssues };
     };
 
@@ -324,10 +445,21 @@ export async function runLiveV2Script(
       continue;
     }
 
-    if (fc1.hardIssues.length === 0) {
+    if (fc1.hardIssues.length === 0 && factCheckFailures(fc1.fc).length === 0) {
       holdReasonCodes.clear();
       attemptRecords.push({ attempt: attempts, script: null, stageAPassed: true, stageBPassed: true, failures: [] });
       break;
+    }
+
+    const initialFailures = factCheckFailures(fc1.fc);
+    if (fc1.hardIssues.length === 0 || initialFailures.some((f) => f.code === "fact_check_no_claims")) {
+      for (const f of initialFailures) {
+        holdReasonCodes.add(f.code);
+        attemptFailures.push(f);
+        notes.push("Writer attempt " + attempts + ": " + f.detail);
+      }
+      attemptRecords.push({ attempt: attempts, script: null, stageAPassed: true, stageBPassed: false, failures: attemptFailures });
+      continue;
     }
 
     const patched = applyTargetedFixes(currentScript, fc1.hardIssues);
@@ -388,7 +520,7 @@ export async function runLiveV2Script(
     finalClaims = fc2.fc.claims;
     finalIssues = fc2.fc.issues;
 
-    if (!fc2.fc.parseError && fc2.hardIssues.length === 0) {
+    if (!fc2.fc.parseError && fc2.hardIssues.length === 0 && factCheckFailures(fc2.fc).length === 0) {
       const postCheck = runKeptChecks(currentScript, "week");
       if (postCheck.hardIssues.length === 0) {
         currentScript = postCheck.script;
@@ -416,7 +548,7 @@ export async function runLiveV2Script(
       finalTopics = currentTopics;
       finalClaims = fc3.fc.claims;
       finalIssues = fc3.fc.issues;
-      if (!fc3.fc.parseError && fc3.hardIssues.length === 0) {
+      if (!fc3.fc.parseError && fc3.hardIssues.length === 0 && factCheckFailures(fc3.fc).length === 0) {
         const postCheck = runKeptChecks(currentScript, "week");
         if (postCheck.hardIssues.length === 0) {
           currentScript = postCheck.script;
@@ -428,6 +560,12 @@ export async function runLiveV2Script(
       }
     }
 
+    const latestCheck = passes[passes.length - 1];
+    for (const f of latestFailures) {
+      holdReasonCodes.add(f.code);
+      attemptFailures.push(f);
+      notes.push("Writer attempt " + attempts + " " + (latestCheck?.stage ?? "fact_check") + ": " + f.detail);
+    }
     for (const hi of finalIssues.filter((i) => i.severity === "hard")) {
       holdReasonCodes.add("fact_check:" + hi.kind);
       attemptFailures.push({ stage: "stage_b", code: hi.kind, detail: hi.problem });
@@ -486,6 +624,10 @@ export async function runLiveV2Script(
         unverifiedClaimsCount: checkedNumbers.result.claims.filter((c) => !c.verified).length,
       });
       if (checkedNumbers.result.parseError) holdReasonCodes.add("fact_check_malformed");
+      for (const f of factCheckFailures(checkedNumbers.result)) {
+        holdReasonCodes.add(f.code);
+        notes.push("Number limit fact check: " + f.detail);
+      }
       for (const hi of finalIssues.filter((i) => i.severity === "hard")) holdReasonCodes.add("fact_check:" + hi.kind);
       for (const h of runKeptChecks(finalScript, "week").hardIssues) holdReasonCodes.add("kept_check:" + h.code);
     }
@@ -539,6 +681,7 @@ export async function runLiveV2Script(
     },
     held,
     holdReasonCodes: Array.from(holdReasonCodes),
+    sourceErrors,
     modelCalls,
     notes,
   };
