@@ -38,7 +38,22 @@ export function applyTargetedFixes(
   const applied: AppliedFix[] = [];
   const remaining: FactCheckIssue[] = [];
 
+  let title = script.title;
+  let summary = script.summary;
   for (const issue of issues) {
+    const field = issue.turnIndex === turns.length ? "title" : issue.turnIndex === turns.length + 1 ? "summary" : null;
+    if (field) {
+      const value = field === "title" ? title : summary;
+      if (issue.suggestedFix && issue.quote && typeof value === "string" && countOccurrences(value, issue.quote) === 1) {
+        const replacement = value.replace(issue.quote, () => issue.suggestedFix as string);
+        if (field === "title") title = replacement;
+        else summary = replacement;
+        applied.push({ turnIndex: issue.turnIndex, quote: issue.quote, replacement: issue.suggestedFix });
+      } else {
+        remaining.push(issue);
+      }
+      continue;
+    }
     if (!issue.suggestedFix || !issue.quote || issue.turnIndex < 0 || issue.turnIndex >= turns.length) {
       remaining.push(issue);
       continue;
@@ -57,7 +72,7 @@ export function applyTargetedFixes(
   }
 
   return {
-    script: { ...script, turns },
+    script: { ...script, title, summary, turns },
     applied,
     remaining,
   };

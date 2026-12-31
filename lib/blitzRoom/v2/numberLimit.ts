@@ -175,10 +175,14 @@ export async function recheckNumberLimitedTurns(
     },
     client,
   );
+  const mapIndex = (idx: number): number =>
+    idx >= result.changedIndexes.length
+      ? result.script.turns.length + (idx - result.changedIndexes.length)
+      : result.changedIndexes[idx] ?? idx;
   const mapped: FactCheckResult = {
     ...fc,
-    issues: fc.issues.map((i) => ({ ...i, turnIndex: result.changedIndexes[i.turnIndex] ?? i.turnIndex })),
-    claims: fc.claims.map((c) => ({ ...c, turnIndex: result.changedIndexes[c.turnIndex] ?? c.turnIndex })),
+    issues: fc.issues.map((i) => ({ ...i, turnIndex: mapIndex(i.turnIndex) })),
+    claims: fc.claims.map((c) => ({ ...c, turnIndex: mapIndex(c.turnIndex) })),
   };
   const keep = <T extends { turnIndex: number }>(items: T[]): T[] =>
     items
