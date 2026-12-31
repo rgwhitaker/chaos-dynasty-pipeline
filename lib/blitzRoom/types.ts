@@ -280,6 +280,8 @@ export interface QualityGateReport {
   holdReason?: BlitzHoldReason;
   approvedBy?: string;
   approvedAt?: string;
+  engine?: "v1" | "v2";
+  v2RunLog?: Record<string, unknown>;
 }
 
 export interface BlitzEpisodeRow {

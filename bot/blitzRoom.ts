@@ -13,7 +13,7 @@ import { getBlitzRoomStore, type BlitzRoomStore } from "@/bot/store/blitzRoomSto
 import { parseAnnouncementPeriodKey } from "@/bot/weekAdvanceCardData";
 import { normalizeScheduleWeekIndex } from "@/bot/weekAdvanceCardData";
 import { postBlitzEpisodeToLobby } from "@/bot/blitzRoomDelivery";
-import { sendCommissionerHoldNotice } from "@/bot/blitzRoomReview";
+import { sendCommissionerHoldNotice, sendV2SpoilerFreeHoldNotice } from "@/bot/blitzRoomReview";
 import { stitchBlitzAudio, type StitchBlitzAudioResult } from "@/lib/blitzRoom/audio";
 import { runScriptWithQualityGate, type CriticCallFn } from "@/lib/blitzRoom/continuityCritic";
 import { buildFallbackBlitzScript } from "@/lib/blitzRoom/fallbackScript";
@@ -504,12 +504,15 @@ export async function processSingleClaimedEpisode(
     .then(({ applyDailyDriveOutlineForEpisode }) => applyDailyDriveOutlineForEpisode(episode, packet))
     .catch(() => packet);
 
+  const useV2 = process.env.BLITZ_SCRIPT_ENGINE?.trim() === "v2";
+
   /* Pre-script Data-Readiness Gate (DBM-38 Section 5.5): hold BEFORE any LLM call when required inputs are missing. */
   if (packet.readiness?.status === "hold") {
     const readinessReport: QualityGateReport = {
       passed: false,
       attempts: [],
       holdReason: "data_readiness",
+      ...(useV2 ? { engine: "v2" as const } : {}),
     };
     await store.updateEpisodeFields(episode.id, {
       packetJson: packet,
@@ -522,22 +525,27 @@ export async function processSingleClaimedEpisode(
       errorMessage: "Held by Data-Readiness Gate: " + packet.readiness.missing.map((m) => m.input).join(", "),
     });
     if (client && !episode.isDryRun) {
-      const notifyHold = deps.notifyHold ?? sendCommissionerHoldNotice;
-      await notifyHold(client, { ...episode, packetJson: packet }, readinessReport);
+      const notifyHold = deps.notifyHold ?? (useV2 ? sendV2SpoilerFreeHoldNotice : sendCommissionerHoldNotice);
+      await notifyHold(client, useV2 ? { ...episode, title: null, summary: null, showNotes: null, scriptJson: null, transcriptText: null } : { ...episode, packetJson: packet }, readinessReport);
     }
     return { status: "needs_commissioner_review", report: readinessReport };
   }
 
   const hasXaiKey = Boolean(process.env.XAI_API_KEY?.trim());
-  const gateResult = await runScriptWithQualityGate({
-    packet,
-    generateScript: async (_attempt, priorFailures, previousScript) => {
-      if (deps.generateScript) return deps.generateScript(packet, priorFailures, previousScript);
-      if (!hasXaiKey) return buildFallbackBlitzScript(packet);
-      return generateBlitzEpisodeScript(packet, priorFailures, previousScript);
-    },
-    callCritic: deps.callCritic !== undefined ? deps.callCritic : hasXaiKey ? callGrokContinuityCritic : null,
-  });
+  const gateResult = useV2
+    ? await (async () => {
+        const { runLiveV2Script } = await import("@/lib/blitzRoom/v2/live");
+        return runLiveV2Script(packet, episode);
+      })()
+    : await runScriptWithQualityGate({
+        packet,
+        generateScript: async (_attempt, priorFailures, previousScript) => {
+          if (deps.generateScript) return deps.generateScript(packet, priorFailures, previousScript);
+          if (!hasXaiKey) return buildFallbackBlitzScript(packet);
+          return generateBlitzEpisodeScript(packet, priorFailures, previousScript);
+        },
+        callCritic: deps.callCritic !== undefined ? deps.callCritic : hasXaiKey ? callGrokContinuityCritic : null,
+      });
 
   const requireApproval = !episode.isDryRun && isBlitzScriptApprovalRequired();
   const finalReport: QualityGateReport = !gateResult.passed || !gateResult.script
@@ -566,8 +574,14 @@ export async function processSingleClaimedEpisode(
       errorMessage: "Failed pre-publish quality gate after " + finalReport.attempts.length + " attempts.",
     });
     if (client && !episode.isDryRun) {
-      const notifyHold = deps.notifyHold ?? sendCommissionerHoldNotice;
-      await notifyHold(client, { ...episode, packetJson: packet, scriptJson: gateResult.script, transcriptText }, finalReport);
+      const notifyHold = deps.notifyHold ?? (useV2 ? sendV2SpoilerFreeHoldNotice : sendCommissionerHoldNotice);
+      await notifyHold(
+        client,
+        useV2
+          ? { ...episode, title: null, summary: null, showNotes: null, scriptJson: null, transcriptText: null }
+          : { ...episode, packetJson: packet, scriptJson: gateResult.script, transcriptText },
+        finalReport,
+      );
     }
     return { status: "needs_commissioner_review", report: finalReport };
   }
@@ -598,7 +612,7 @@ export async function processSingleClaimedEpisode(
     return { status: "needs_commissioner_review", report: finalReport };
   }
 
-  return renderAndDeliverApprovedEpisode(client, episode, claimToken, packet, gateResult.script, deps);
+  return renderAndDeliverApprovedEpisode(client, { ...episode, qualityGateReport: finalReport }, claimToken, packet, gateResult.script, deps);
 }
 
 export async function renderAndDeliverApprovedEpisode(
@@ -617,9 +631,10 @@ export async function renderAndDeliverApprovedEpisode(
   let audioResult: StitchBlitzAudioResult | null = null;
   let ttsError: string | null = null;
   try {
+    const v2StitchBounds = episode.qualityGateReport?.engine === "v2" ? { minDurationSec: 60, maxDurationSec: 600 } : undefined;
     audioResult = deps.synthesizeAudio
       ? await deps.synthesizeAudio(script, tts)
-      : await synthesizeAndStitchEpisode(script, tts);
+      : await synthesizeAndStitchEpisode(script, tts, v2StitchBounds);
   } catch (error) {
     ttsError = error instanceof Error ? error.message : String(error);
     logError("Chaos Blitz Room TTS/audio synthesis failed for " + episode.episodeKey, error);

@@ -134,3 +134,66 @@ export async function sendCommissionerHoldNotice(
     return false;
   }
 }
+
+/**
+ * Content free hold notice for v2 episodes: never includes title, summary, transcript, or quotes.
+ */
+export function buildV2SpoilerFreeHoldNotice(
+  episode: Pick<BlitzEpisodeRow, "weekLabel">,
+  report: QualityGateReport,
+): string {
+  if (report.holdReason === "data_readiness") {
+    return (
+      "Chaos Blitz Room " +
+      episode.weekLabel +
+      " did not publish: required inputs were missing before script generation. Script not shown to avoid spoilers. Set BLITZ_SCRIPT_ENGINE=v1 and re enqueue to publish the old format."
+    );
+  }
+  const v2Log = report.v2RunLog as { factCheck?: { hardIssuesCount?: number; unverifiedClaimsCount?: number } } | undefined;
+  const count = Number(v2Log?.factCheck?.hardIssuesCount ?? v2Log?.factCheck?.unverifiedClaimsCount ?? 0);
+  return (
+    "Chaos Blitz Room " +
+    episode.weekLabel +
+    " did not publish: " +
+    count +
+    " unverified facts after retries. Script not shown to avoid spoilers. Set BLITZ_SCRIPT_ENGINE=v1 and re enqueue to publish the old format."
+  );
+}
+
+export async function sendV2SpoilerFreeHoldNotice(
+  client: Client,
+  episode: BlitzEpisodeRow,
+  report: QualityGateReport,
+): Promise<boolean> {
+  const guildId = getGuildId();
+  const roleId = getLeagueConfig().commissionerRoleId;
+  if (!guildId || !roleId) return false;
+
+  try {
+    const guild = await client.guilds.fetch(guildId);
+    await guild.members.fetch();
+    const role = await guild.roles.fetch(roleId);
+    if (!role) return false;
+
+    const commissioners = role.members.filter((m) => !m.user.bot);
+    if (!commissioners.size) return false;
+
+    const content = buildV2SpoilerFreeHoldNotice(episode, report);
+    let sentAny = false;
+    for (const member of commissioners.values()) {
+      try {
+        await member.send({
+          content,
+          allowedMentions: { parse: [] },
+        });
+        sentAny = true;
+      } catch (error) {
+        logError("Failed to DM commissioner " + member.id + " for Blitz Room v2 hold", error);
+      }
+    }
+    return sentAny;
+  } catch (error) {
+    logError("Failed to send Chaos Blitz Room v2 hold notice", error);
+    return false;
+  }
+}
