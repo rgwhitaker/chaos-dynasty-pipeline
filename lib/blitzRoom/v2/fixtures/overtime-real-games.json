@@ -1,0 +1,162 @@
+[
+  {
+    "game": {
+      "key": 831914052,
+      "season": 2026,
+      "week": 6,
+      "displayed_week": "Week 5",
+      "date": "Sat, Oct 3",
+      "result": "CLEM 21, MIA 14",
+      "played": true,
+      "kind": "user_vs_user",
+      "has_box_score": true,
+      "home": {
+        "team": "Miami",
+        "team_key": 832438337,
+        "score": 14,
+        "user_id": 2000474752,
+        "rank_at_game": 4
+      },
+      "away": {
+        "team": "Clemson",
+        "team_key": 832438293,
+        "score": 21,
+        "user_id": 1005453896963,
+        "rank_at_game": 16
+      },
+      "box_score": {
+        "Success": true,
+        "Players": [],
+        "Home": {
+          "Name": "Miami",
+          "Abbrev": "MIA",
+          "Score": 14,
+          "Quarters": [
+            0,
+            7,
+            0,
+            7,
+            0
+          ]
+        },
+        "Away": {
+          "Name": "Clemson",
+          "Abbrev": "CLEM",
+          "Score": 21,
+          "Quarters": [
+            0,
+            7,
+            7,
+            7,
+            0
+          ]
+        }
+      }
+    },
+    "schedule": {
+      "key": 831914052,
+      "season": 2026,
+      "week": 6,
+      "displayed_week": "Week 5",
+      "date": "Sat, Oct 3",
+      "result": "CLEM 21, MIA 14",
+      "played": true,
+      "kind": "user_vs_user",
+      "has_box_score": true,
+      "home": {
+        "team": "Miami",
+        "team_key": 832438337,
+        "score": 14,
+        "user_id": 2000474752,
+        "rank_at_game": 4
+      },
+      "away": {
+        "team": "Clemson",
+        "team_key": 832438293,
+        "score": 21,
+        "user_id": 1005453896963,
+        "rank_at_game": 16
+      }
+    }
+  },
+  {
+    "game": {
+      "key": 831914596,
+      "season": 2026,
+      "week": 4,
+      "displayed_week": "Week 3",
+      "date": "Sat, Sep 19",
+      "result": "TEX 45, OSU 42 OT",
+      "played": true,
+      "kind": "user_vs_user",
+      "has_box_score": true,
+      "home": {
+        "team": "Ohio State",
+        "team_key": 832438359,
+        "score": 42,
+        "user_id": 246579300,
+        "rank_at_game": 2
+      },
+      "away": {
+        "team": "Texas",
+        "team_key": 832438384,
+        "score": 45,
+        "user_id": 181907280,
+        "rank_at_game": 17
+      },
+      "box_score": {
+        "Success": true,
+        "Players": [],
+        "Home": {
+          "Name": "Ohio State",
+          "Abbrev": "OSU",
+          "Score": 42,
+          "Quarters": [
+            7,
+            7,
+            7,
+            21,
+            0
+          ]
+        },
+        "Away": {
+          "Name": "Texas",
+          "Abbrev": "TEX",
+          "Score": 45,
+          "Quarters": [
+            14,
+            14,
+            0,
+            14,
+            3
+          ]
+        }
+      }
+    },
+    "schedule": {
+      "key": 831914596,
+      "season": 2026,
+      "week": 4,
+      "displayed_week": "Week 3",
+      "date": "Sat, Sep 19",
+      "result": "TEX 45, OSU 42 OT",
+      "played": true,
+      "kind": "user_vs_user",
+      "has_box_score": true,
+      "home": {
+        "team": "Ohio State",
+        "team_key": 832438359,
+        "score": 42,
+        "user_id": 246579300,
+        "rank_at_game": 2
+      },
+      "away": {
+        "team": "Texas",
+        "team_key": 832438384,
+        "score": 45,
+        "user_id": 181907280,
+        "rank_at_game": 17
+      }
+    }
+  }
+]

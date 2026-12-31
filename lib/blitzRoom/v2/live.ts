@@ -2,6 +2,7 @@ import { formatGranularWeekLabel } from "@/lib/season/labels";
 import type { BlitzEpisodePacket, BlitzEpisodeRow, BlitzScript, BlitzScriptTurn, QualityGateReport } from "../types";
 import { loadShowrunnerBrief, loadStyleExample } from "./brief";
 import { finalizeWithDisclosure, sanitizeScriptDashesStrict } from "./checks";
+import { fixScriptFacts, type FactFixResult } from "./factFix";
 import { buildFactSheet, renderCompactFactSheet } from "./factSheet";
 import {
   createV2XaiModelClient,
@@ -60,6 +61,50 @@ function logModelCall(call: ModelCallLog, log: (msg: string) => void): void {
       call.costUsd.toFixed(6) +
       " ok=" +
       String(call.ok),
+  );
+}
+
+function recordsToSpoken(text: string, sheet: FactSheet): string {
+  const teams = new Set<string>();
+  for (const c of sheet.coaches ?? []) if (c.team) teams.add(c.team);
+  for (const g of [...(sheet.lastPvpWeek?.games ?? []), ...(sheet.pvpHistory ?? [])]) {
+    teams.add(g.awayTeam);
+    teams.add(g.homeTeam);
+  }
+  for (const g of sheet.thisWeekPvp?.games ?? []) {
+    teams.add(g.away.team);
+    teams.add(g.home.team);
+  }
+  for (const g of sheet.otherResults ?? []) {
+    teams.add(g.awayTeam);
+    teams.add(g.homeTeam);
+  }
+  for (const conf of sheet.conferenceStandings ?? []) {
+    for (const t of conf.teams) teams.add(t.name);
+  }
+  const cues = new Set(["record", "at", "to", "is", "are", "go", "went", "sit", "sits"]);
+  const teamNames = Array.from(teams).filter(Boolean).map((t) => t.toLowerCase());
+  const spoken = (n: number) => (n === 0 ? "oh" : numberToSpoken(n));
+  return text.replace(
+    /(^|[^\d.,])(\d{1,2})(\s*[-\u2010-\u2015\u2212]\s*|\s+and\s+)(\d{1,2})(?=$|[^\w]|[.](?!\d))/gi,
+    (match, start: string, a: string, _sep: string, b: string, offset: number, whole: string) => {
+      const first = Number(a);
+      const second = Number(b);
+      if (first > 15 || second > 15) return match;
+      const index = offset + start.length;
+      const end = offset + match.length;
+      const after = whole.slice(end);
+      if (/^[.,]\d/.test(after) || /^\s*[-\u2010-\u2015\u2212]\s*\d/.test(after)) return match;
+      const before = whole.slice(0, index);
+      if (!/\s$/.test(before)) return match;
+      const prefix = before.trimEnd().toLowerCase();
+      const previousWord = prefix.match(/([a-z]+)$/)?.[1] ?? "";
+      const teamMatch = teamNames.some(
+        (team) => prefix.endsWith(team) && (prefix.length === team.length || !/[a-z0-9]/.test(prefix[prefix.length - team.length - 1])),
+      );
+      if (!cues.has(previousWord) && !teamMatch) return match;
+      return start + spoken(first) + " and " + spoken(second);
+    },
   );
 }
 
@@ -130,12 +175,13 @@ function splitTurn(turn: BlitzScriptTurn): BlitzScriptTurn[] {
 
 function cleanScript(raw: BlitzScript, sheet: FactSheet): BlitzScript {
   const expand = buildPlayerExpander(sheet);
+  const record = (text: string) => recordsToSpoken(text, sheet);
   const digits = {
     ...raw,
-    title: removeDashes(raw.title),
-    summary: removeDashes(raw.summary),
-    showNotes: raw.showNotes.map(removeDashes),
-    turns: raw.turns.map((t) => ({ ...t, text: removeDashes(t.text) })),
+    title: removeDashes(record(raw.title)),
+    summary: removeDashes(record(raw.summary)),
+    showNotes: raw.showNotes.map((n) => removeDashes(record(n))),
+    turns: raw.turns.map((t) => ({ ...t, text: removeDashes(record(t.text)) })),
   };
   const cleaned = sanitizeScriptDashesStrict(digits).script;
   const spoken = (text: string) => removeDashes(expand(digitsToSpoken(text)));
@@ -252,12 +298,16 @@ async function runLiveV2ScriptInner(
     factSheet.thisWeekPvp.games.length > 0
       ? "This week's human matchups are below."
       : "There are no human matchups this week, so skip the preview.";
-  const user =
+  const compactFactSheet = renderCompactFactSheet(factSheet);
+  const initialDiagnostics = diagnostics.snapshot!;
+  diagnostics.snapshot = () => ({ ...initialDiagnostics(), compactFactSheet });
+const user =
     "This episode is the " + factSheet.episodeWeekLabel + " show. Last week was " + previousWeek + ". " + preview +
-    "\n\nFACT SHEET\n\n" + renderCompactFactSheet(factSheet);
+    "\n\nFACT SHEET\n\n" + compactFactSheet;
 
   let script: BlitzScript | null = null;
   let failure: string | null = null;
+  let factFix: FactFixResult["log"] | null = null;
   try {
     const response = await client.complete({
       purpose: "write",
@@ -280,7 +330,15 @@ async function runLiveV2ScriptInner(
       if (!parsed.script || parsed.script.turns.length === 0) {
         failure = "Writer output did not parse: " + (parsed.parseError ?? "No screenplay lines found");
       } else {
-        script = cleanScript(parsed.script, factSheet);
+        const fixed = await fixScriptFacts(parsed.script, compactFactSheet, client);
+        factFix = fixed.log;
+        if (fixed.call) {
+          modelCalls.push(fixed.call);
+          totalModelCostUsd = Number((totalModelCostUsd + fixed.call.costUsd).toFixed(6));
+          logModelCall(fixed.call, log);
+        }
+        if (!fixed.log.ok) warn("[Blitz v2] Fact correction failed; using original script: " + fixed.log.error);
+        script = cleanScript(fixed.script, factSheet);
       }
     }
   } catch (error) {
@@ -326,6 +384,8 @@ async function runLiveV2ScriptInner(
         attempts: 1,
         retryPolicy: "none",
         totalModelCostUsd,
+        compactFactSheet,
+        factFix,
         held: false,
         holdReasonCodes: [],
         sourceErrors,
