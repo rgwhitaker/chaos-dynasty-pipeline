@@ -10,7 +10,9 @@ export type BitId =
   | "mount_dynasty"
   | "revenge_meter"
   | "overrated_underrated"
-  | "record_watch";
+  | "record_watch"
+  | "hot_seat_cool_throne"
+  | "mount_rushmore";
 
 export type BlitzV2Topic =
   | "intro"
@@ -185,6 +187,20 @@ export interface BitDefinition {
   factsFor(sheet: FactSheet): Record<string, unknown>;
 }
 
+export interface LiveBitsPlan {
+  selected: BitId[];
+  episodeKey: string;
+  hotSeat: { hot: string[]; cool: string[] };
+  rushmore: {
+    topic: string;
+    kind: "dynasty" | "outside";
+    candidates: string[];
+    lotteryOrder: string[];
+    standings: string;
+  } | null;
+  season: import("./liveBits").SeasonDynastySection;
+}
+
 export interface BitPlan {
   mode: "single" | "all";
   selected: Array<{ id: BitId; name: string; description: string; facts: Record<string, unknown> }>;
@@ -254,6 +270,7 @@ export interface FactSheet {
     facts: string[];
   };
   bits: BitPlan;
+  liveBits?: LiveBitsPlan;
   unavailable: Array<{ section: string; reason: string }>;
   allowedNumbers: string[];
   allowedNames: string[];

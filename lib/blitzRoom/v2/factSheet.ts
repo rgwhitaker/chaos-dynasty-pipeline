@@ -4,6 +4,16 @@ import { detectByes, previousGameWeekIndex, specialWeekFraming } from "./special
 import { computeSeasonRecord, gradePvpPick } from "../lines";
 import type { BlitzPickResult } from "../types";
 import { selectBitsForSheet } from "./bits";
+import {
+  bitName,
+  liveBitIds,
+  nextRushmoreTopic,
+  formatRushmoreStandings,
+  rushmoreLotteryOrder,
+  rushmoreStandings,
+  RUSHMORE_BIT,
+} from "./liveBits";
+import { buildSeasonDynastySection, rushmoreCandidatePool } from "./seasonDynasty";
 import { numberToSpoken } from "./talkingPoints";
 import { createInitialNameResolver, replaceInitialPlayerNames } from "./playerNameMap";
 import { determineOvertime, extractTopPerformersSummary, normalizeGameBoxScore } from "./boxScore";
@@ -34,6 +44,7 @@ export interface FactSheetInput {
   sources: ReadOnlySources;
   now: Date;
   sourceErrors?: SourceError[];
+  episodeKey?: string;
 }
 
 const SYNC_ACCOUNT_RE = /pc-sync-01/i;
@@ -921,6 +932,62 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
   const resolver = createInitialNameResolver(rawRosters);
   Object.assign(draftSheet, replaceInitialPlayerNames(draftSheet, resolver));
   draftSheet.bits = replaceInitialPlayerNames(selectBitsForSheet(draftSheet, mode), resolver);
+  if (mode === "week") {
+    const episodeKey = input.episodeKey ?? String(seasonYear) + ":" + episodeWeekIndex;
+    const rushmoreRows = sources.listRushmoreResults
+      ? await sources.listRushmoreResults().catch(recordSourceError("listRushmoreResults", []))
+      : [];
+    const pickemPicks = sources.listPickemPicks
+      ? await sources.listPickemPicks(seasonYear).catch(recordSourceError("listPickemPicks", []))
+      : [];
+    const history = sources.loadDynastyHistory
+      ? await sources.loadDynastyHistory().catch(recordSourceError("loadDynastyHistory", null))
+      : null;
+    const ledger = storedPacket?.vinny && typeof storedPacket.vinny === "object"
+      ? (storedPacket.vinny as Record<string, unknown>)
+      : null;
+    const seasonInput = {
+      episodeWeekIndex,
+      coaches: coachSummaries,
+      coachRows: coaches,
+      schedule: rawSchedule,
+      standings: rawStandings,
+      eloHistory: rawEloHistory,
+      teamAnalytics: rawTeamAnalytics,
+      playerAnalytics: rawPlayerAnalytics,
+      recordEvents: rawRecordEvents,
+      vinnyPicks: rawPicks,
+      pickemPicks,
+      futures: ledger?.futures ?? null,
+      history,
+      weekOf: (row: DynastyScheduleRow) => normalizeScheduleWeekIndexLocal(row.displayed_week, row.week),
+      coachOf: (side: DynastyScheduleRow["home"]) =>
+        resolveCoachName(side.user_id, side.team_key, side.user_name, coaches),
+    };
+    const season = buildSeasonDynastySection(seasonInput);
+    const selected = liveBitIds(draftSheet);
+    const topic = nextRushmoreTopic(rushmoreRows.map((row) => row.topic));
+    draftSheet.liveBits = {
+      selected,
+      episodeKey,
+      hotSeat: season.hotSeat,
+      rushmore: selected.includes(RUSHMORE_BIT)
+        ? {
+            topic: topic.title,
+            kind: topic.kind,
+            candidates: topic.kind === "dynasty" ? rushmoreCandidatePool(topic.title, seasonInput, season) : [],
+            lotteryOrder: rushmoreLotteryOrder(episodeKey),
+            standings: formatRushmoreStandings(rushmoreStandings(rushmoreRows)),
+          }
+        : null,
+      season,
+    };
+    draftSheet.bits = {
+      mode: "single",
+      selected: selected.map((id) => ({ id, name: bitName(id), description: bitName(id), facts: {} })),
+      skipped: [],
+    };
+  }
   draftSheet.playerNames = Array.from(playerNamesSet).sort();
   draftSheet.allowedNames = replaceInitialPlayerNames(Array.from(allowedNamesSet).sort(), resolver);
   draftSheet.playerNames = replaceInitialPlayerNames(draftSheet.playerNames, resolver);
@@ -1009,6 +1076,67 @@ function compactStandouts(players: TeamTopPlayers | undefined, limit: number): A
     }
   }
   return out;
+}
+
+
+function renderSeasonAndBits(sheet: FactSheet): string {
+  const season = sheet.liveBits?.season;
+  const lines: string[] = ["Season and dynasty"];
+  if (season) {
+    for (const c of season.coaches) {
+      const bits = [
+        c.team + " (" + c.coach + ")",
+        "record " + compactRecord(c.record),
+        c.streak,
+        c.pointsFor !== null && c.pointsAgainst !== null
+          ? "points for " + c.pointsFor + ", points against " + c.pointsAgainst
+          : "",
+        c.eloRank !== null ? "Elo rank " + c.eloRank : "",
+        c.apRank !== null ? "AP rank " + c.apRank : "",
+      ].filter(Boolean);
+      lines.push(bits.join(", ") + ".");
+    }
+    for (const race of season.conferenceRaces) {
+      lines.push(race.conference + " race: " + race.lines.join("; ") + ".");
+    }
+    if (season.recordsBroken.length > 0) {
+      lines.push("Records broken this season: " + season.recordsBroken.join("; ") + ".");
+    }
+    lines.push(...season.dynastyHistory.map((line) => line + (line.endsWith(".") ? "" : ".")));
+    if (season.futures.length > 0) lines.push("Futures: " + season.futures.join("; ") + ".");
+  }
+  let seasonText = lines.join("\n");
+  const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+  while (words(seasonText) > 300 && lines.length > 2) {
+    lines.pop();
+    seasonText = lines.join("\n");
+  }
+
+  const bitLines: string[] = ["Bits"];
+  const selected = sheet.liveBits?.selected ?? [];
+  for (const id of selected) {
+    bitLines.push("## BIT " + id);
+    if (id === "hot_seat_cool_throne") {
+      bitLines.push("Hot seat and cool throne material");
+      bitLines.push("Hot seat:");
+      const hot = sheet.liveBits?.hotSeat.hot ?? [];
+      bitLines.push(...(hot.length > 0 ? hot.map((line) => line + ".") : ["No hot seat candidates from the data."]));
+      bitLines.push("Cool throne:");
+      const cool = sheet.liveBits?.hotSeat.cool ?? [];
+      bitLines.push(...(cool.length > 0 ? cool.map((line) => line + ".") : ["No cool throne candidates from the data."]));
+    }
+    if (id === "mount_rushmore" && sheet.liveBits?.rushmore) {
+      const rush = sheet.liveBits.rushmore;
+      bitLines.push("Topic: " + rush.topic + ".");
+      bitLines.push("Lottery order: " + rush.lotteryOrder.join(", "));
+      bitLines.push("Running standings: " + rush.standings + ".");
+      if (rush.candidates.length > 0) {
+        bitLines.push("Candidates: " + rush.candidates.join("; ") + ".");
+      }
+    }
+  }
+  if (selected.length === 0) bitLines.push("None this episode.");
+  return seasonText + "\n\n" + bitLines.join("\n");
 }
 
 /** Render the live writer's compact, plain text fact sheet without any model calls. */
@@ -1109,92 +1237,6 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
       }
     }
 
-    const standoutScore = (top: TeamTopPlayers | undefined, name: string): number => {
-      const passing = top?.passing.find((p) => (p.fullName || p.shortName) === name)?.passing?.yards ?? 0;
-      const rushing = top?.rushing.find((p) => (p.fullName || p.shortName) === name)?.rushing?.yards ?? 0;
-      const receiving = top?.receiving.find((p) => (p.fullName || p.shortName) === name)?.receiving?.yards ?? 0;
-      return Math.max(passing, rushing, receiving);
-    };
-    const deepDive = detailed.find((g) => g.teamBox || g.topPlayers) ?? detailed[0];
-    const deepDiveCandidates: Array<{ name: string; score: number }> = [];
-    if (deepDive) {
-      for (const side of ["away", "home"] as const) {
-        const top = deepDive.topPlayers?.[side];
-        for (const entry of compactStandouts(top, 3)) {
-          deepDiveCandidates.push({ name: entry.name, score: standoutScore(top, entry.name) });
-        }
-      }
-    }
-    deepDiveCandidates.sort((x, y) => y.score - x.score);
-    const excluded = deepDiveCandidates[0]?.name;
-
-    const candidatesFor = (g: PvpDeepDiveGame, sides: Array<"away" | "home">) => {
-      const candidates: Array<{ team: string; score: number; text: string }> = [];
-      for (const side of sides) {
-        const top = g.topPlayers?.[side];
-        const team = side === "away" ? g.awayTeam : g.homeTeam;
-        const pools = top
-          ? [
-              ...(top.passing ?? []),
-              ...(top.rushing ?? []),
-              ...(top.receiving ?? []),
-              ...(top.defense ?? []),
-              ...(top.kicking ?? []),
-            ]
-          : [];
-        const filtered: TeamTopPlayers | undefined = top
-          ? {
-              passing: (top.passing ?? []).filter((p) => (p.fullName || p.shortName) !== excluded),
-              rushing: (top.rushing ?? []).filter((p) => (p.fullName || p.shortName) !== excluded),
-              receiving: (top.receiving ?? []).filter((p) => (p.fullName || p.shortName) !== excluded),
-              defense: (top.defense ?? []).filter((p) => (p.fullName || p.shortName) !== excluded),
-              kicking: (top.kicking ?? []).filter((p) => (p.fullName || p.shortName) !== excluded),
-            }
-          : undefined;
-        const entries = compactStandouts(filtered, 4);
-        for (const entry of entries) {
-          const p = pools.find((player) => (player.fullName || player.shortName) === entry.name);
-          const defense = p?.defense ? p.defense.tackles * 10 : 0;
-          candidates.push({
-            team,
-            score: Math.max(standoutScore(filtered, entry.name), defense),
-            text: entry.text,
-          });
-        }
-      }
-      return candidates.sort((x, y) => y.score - x.score);
-    };
-
-    const tapeNotes: string[] = [];
-    for (const bit of sheet.bits.selected) {
-      if (bit.id !== "tape_room") continue;
-      const lines: string[] = [];
-      const ordered = [...detailed].sort((a, b) => Number(a === deepDive && detailed.length > 1) - Number(b === deepDive && detailed.length > 1));
-      const g = ordered.find((entry) => entry.teamBox && entry.quarters) ?? ordered[0];
-      if (!g) continue;
-      lines.push(
-        formatInGameWeekLabel(g.weekIndex) + ": " + compactPlayer(g.awayTeam, g.awayCoach) + " " + g.awayScore + ", at " +
-        compactPlayer(g.homeTeam, g.homeCoach) + " " + g.homeScore + (g.overtime ? ", in overtime." : ", final in regulation."),
-      );
-      const sides: Array<"away" | "home"> =
-        g.awayScore < g.homeScore ? ["away", "home"] : g.homeScore < g.awayScore ? ["home", "away"] : ["away", "home"];
-      for (const side of sides) {
-        const candidates = candidatesFor(g, [side]);
-        if (candidates.length > 0) {
-          lines.push(candidates[0].team + ", " + candidates[0].text + ".");
-          break;
-        }
-      }
-      if (g.teamBox) {
-        lines.push(
-          "Turnovers: " + g.awayTeam + " " + numberToSpoken(g.teamBox.away.turnovers) + ", " +
-          g.homeTeam + " " + numberToSpoken(g.teamBox.home.turnovers) + ".",
-        );
-      }
-      tapeNotes.push("## BIT " + bit.id, ...lines.slice(0, 3));
-    }
-    const bits = "Bits\n" + (tapeNotes.length > 0 ? tapeNotes.join("\n") : "None this episode.");
-
     const vinny = ["Vinny's board"];
     const season = sheet.vinny.seasonRecord;
     if (season) {
@@ -1283,7 +1325,7 @@ export function renderCompactFactSheet(sheet: FactSheet): string {
       ...(endOfSeason
         ? ["Final season standings" + standings.join("\n").slice("Standings".length), seasonRecords.join("\n")]
         : [[...last, ...(detailed.length > 0 ? [overtimeNote] : [])].join("\n"), preview.join("\n"), standings.join("\n")]),
-      bits,
+      renderSeasonAndBits(sheet),
       vinny.join("\n"),
     ]
       .join("\n\n")

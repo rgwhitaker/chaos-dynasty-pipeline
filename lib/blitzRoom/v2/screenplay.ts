@@ -25,6 +25,8 @@ const BIT_IDS = new Set<string>([
   "revenge_meter",
   "overrated_underrated",
   "record_watch",
+  "hot_seat_cool_throne",
+  "mount_rushmore",
 ]);
 
 const BIT_NAME_TO_ID: Record<string, BitId> = {
@@ -39,6 +41,9 @@ const BIT_NAME_TO_ID: Record<string, BitId> = {
   "overrated underrated": "overrated_underrated",
   "overrated, underrated, properly rated": "overrated_underrated",
   "record watch": "record_watch",
+  "hot seat cool throne": "hot_seat_cool_throne",
+  "hot seat, cool throne": "hot_seat_cool_throne",
+  "mount rushmore": "mount_rushmore",
 };
 
 function stripFences(raw: string): string {

@@ -336,6 +336,13 @@ export interface ReadOnlySources {
   listHostTakes(seasonYear: number): Promise<Array<Record<string, unknown>>>;
   getLatestDailyDrive(seasonYear: number, weekIndex: number): Promise<Record<string, unknown> | null>;
   listPeriodSnapshots(seasonYear: number, endpoint: string): Promise<Array<Record<string, unknown>>>;
+  listRushmoreResults?(): Promise<Array<{ topic: string; winner: string | null }>>;
+  listPickemPicks?(seasonYear: number): Promise<Array<Record<string, unknown>>>;
+  loadDynastyHistory?(): Promise<{
+    seasons: number;
+    champions: Array<{ seasonYear: number; coachName?: string; teamName?: string }>;
+    careers: Array<{ coachName: string; record: string }>;
+  } | null>;
   loadCoaches(): Promise<CanonicalCoachRow[]>;
   loadStoredWeek5Packet(): Record<string, unknown> | null;
 }
@@ -604,6 +611,42 @@ export function createLiveReadOnlySources(options?: {
         });
       }
       return out;
+    },
+
+    async listRushmoreResults() {
+      const rows = await selectAll("dynasty_blitz_rushmore", (q) =>
+        q.select("topic,winner").order("created_at", { ascending: true }).limit(500),
+      );
+      return rows.map((row) => ({
+        topic: typeof row.topic === "string" ? row.topic : "",
+        winner: typeof row.winner === "string" ? row.winner : null,
+      }));
+    },
+
+    async listPickemPicks(seasonYear: number) {
+      return selectAll("pickem_picks", (q) => q.select("*").eq("season_year", seasonYear).limit(1000));
+    },
+
+    async loadDynastyHistory() {
+      try {
+        const { loadHistoryData } = await import("@/lib/website/historyData");
+        const data = await loadHistoryData({ season: "all" });
+        const seasons = Math.max(data.seasonOptions.length, data.archivedSeasonCount + 1);
+        return {
+          seasons,
+          champions: data.champions
+            .filter((card) => card.nationalChampion?.crowned)
+            .map((card) => ({
+              seasonYear: card.seasonYear,
+              coachName: card.nationalChampion.coachName,
+              teamName: card.nationalChampion.teamName,
+            })),
+          careers: data.records.map((row) => ({ coachName: row.coachName, record: row.record })),
+        };
+      } catch (error) {
+        recordSourceError("loadDynastyHistory", error);
+        return null;
+      }
     },
 
     loadStoredWeek5Packet(): Record<string, unknown> | null {
