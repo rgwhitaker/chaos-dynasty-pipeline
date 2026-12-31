@@ -1,0 +1,140 @@
+[
+  {
+    "key": 831914052,
+    "season": 2026,
+    "week": 6,
+    "displayed_week": "Week 5",
+    "played": true,
+    "kind": "user_vs_user",
+    "result": "CLEM 21, MIA 14",
+    "home": {
+      "team": "Miami",
+      "team_key": 832438337,
+      "score": 14,
+      "user_id": 2000474752,
+      "user_name": "Dodgerblue2544"
+    },
+    "away": {
+      "team": "Clemson",
+      "team_key": 832438293,
+      "score": 21,
+      "user_id": 1005453896963,
+      "user_name": "vAutoBoard"
+    }
+  },
+  {
+    "key": 831914413,
+    "season": 2026,
+    "week": 6,
+    "displayed_week": "Week 5",
+    "played": true,
+    "kind": "user_vs_cpu",
+    "result": "NDSU 43, WYO 14",
+    "home": {
+      "team": "North Dakota State",
+      "team_key": 832438353,
+      "score": 43,
+      "user_id": 1010163904133,
+      "user_name": "pc-sync-01"
+    },
+    "away": {
+      "team": "Wyoming",
+      "team_key": 832438414,
+      "score": 14,
+      "user_id": -1,
+      "user_name": "CPU"
+    }
+  },
+  {
+    "key": 831914489,
+    "season": 2026,
+    "week": 6,
+    "displayed_week": "Week 5",
+    "played": true,
+    "kind": "user_vs_cpu",
+    "result": "BAMA 48, MSST 24",
+    "home": {
+      "team": "Mississippi State",
+      "team_key": 832438343,
+      "score": 24,
+      "user_id": -1,
+      "user_name": "CPU"
+    },
+    "away": {
+      "team": "Alabama",
+      "team_key": 832438274,
+      "score": 48,
+      "user_id": 169583228,
+      "user_name": "RibFalcon"
+    }
+  },
+  {
+    "key": 831914512,
+    "season": 2026,
+    "week": 6,
+    "displayed_week": "Week 5",
+    "played": true,
+    "kind": "user_vs_cpu",
+    "result": "TEX 42, UK 14",
+    "home": {
+      "team": "Texas",
+      "team_key": 832438384,
+      "score": 42,
+      "user_id": 181907280,
+      "user_name": "I Jpatt I"
+    },
+    "away": {
+      "team": "Kentucky",
+      "team_key": 832438328,
+      "score": 14,
+      "user_id": -1,
+      "user_name": "CPU"
+    }
+  },
+  {
+    "key": 831914606,
+    "season": 2026,
+    "week": 6,
+    "displayed_week": "Week 5",
+    "played": true,
+    "kind": "user_vs_cpu",
+    "result": "OSU 38, MISS 13",
+    "home": {
+      "team": "Ohio State",
+      "team_key": 832438359,
+      "score": 38,
+      "user_id": 246579300,
+      "user_name": "Buckeye3333"
+    },
+    "away": {
+      "team": "Ole Miss",
+      "team_key": 832438363,
+      "score": 13,
+      "user_id": -1,
+      "user_name": "CPU"
+    }
+  },
+  {
+    "key": 831914620,
+    "season": 2026,
+    "week": 6,
+    "displayed_week": "Week 5",
+    "played": true,
+    "kind": "user_vs_cpu",
+    "result": "ORE 14, LOU 0",
+    "home": {
+      "team": "Oregon",
+      "team_key": 832438364,
+      "score": 14,
+      "user_id": 169580312,
+      "user_name": "Alonius38"
+    },
+    "away": {
+      "team": "Louisville",
+      "team_key": 832438332,
+      "score": 0,
+      "user_id": -1,
+      "user_name": "CPU"
+    }
+  }
+]

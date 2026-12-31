@@ -245,6 +245,7 @@ export interface DynastyScheduleRow {
   displayed_week?: string;
   date?: string;
   matchup?: string;
+  bowl_name?: string | null;
   result?: string;
   played: boolean;
   kind?: string;

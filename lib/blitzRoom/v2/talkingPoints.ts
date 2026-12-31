@@ -100,15 +100,6 @@ export function buildCandidateTalkingPoints(sheet: FactSheet): TalkingPoint[] {
       players: [],
       source: ref + " final score",
     });
-    for (const skipped of sheet.lastPvpWeek.skippedWeeks ?? []) {
-      add({
-        section: "deep_dive",
-        angle: skipped.weekLabel + " had no PvP games, so this is the last human versus human game to talk about.",
-        numbers: [],
-        players: [],
-        source: "lastPvpWeek.skippedWeeks",
-      });
-    }
     if (deep.awayRankAtGame || deep.homeRankAtGame) {
       add({
         section: "deep_dive",
