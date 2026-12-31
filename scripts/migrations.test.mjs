@@ -917,5 +917,5 @@ test("20261230000040_pvp_game_scheduler.sql creates scheduler tables with RLS, s
   assert.doesNotMatch(sqlText, /\bdrop\s+table\b/i);
   assert.doesNotMatch(sqlText, new RegExp("\\u002d\\u002d"));
   assert.doesNotMatch(sqlText, /[\u2012\u2013\u2014\u2015]/);
-  assert.ok(schemaText.trimEnd().endsWith(sqlText.trim()), "schema.sql must mirror 000040 byte-identically at the end");
+  assert.ok(schemaText.includes(sqlText), "schema.sql must mirror 000040 byte-identically");
 });

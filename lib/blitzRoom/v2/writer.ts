@@ -1,6 +1,6 @@
 import { parseBlitzScriptJson, stripCodeFences } from "../scriptValidate";
 import { parseScreenplay } from "./screenplay";
-import { requestedBitCount } from "./bits";
+import { bitName } from "./liveBits";
 import { ALLOWED_SPEECH_TAGS } from "../speechTags";
 import type { BlitzScript } from "../types";
 import type { V2ModelClient } from "./modelClient";
@@ -163,44 +163,44 @@ export function buildRunningOrder(sheet: FactSheet, mode: BlitzV2Mode): string {
   const epLabel = sheet.episodeWeekLabel ?? "this week";
   const lastGames = sheet.lastPvpWeek?.games ?? [];
   const previewGames = sheet.thisWeekPvp?.games ?? [];
-  const selectedBits = sheet.bits?.selected ?? [];
+  const lastHuman = lastGames.length > 0;
+  const thisHuman = previewGames.length > 0 && !sheet.thisWeekPvp?.lookahead;
+  const selectedBits = sheet.liveBits?.selected ?? sheet.bits?.selected.map((b) => b.id) ?? [];
 
   const parts: string[] = [];
   if (sheet.episodeWeekIndex === 22) {
     parts.push("## INTRO Moe opens and welcomes everyone to " + epLabel + ". Look back at the whole season using the season standings and records.");
-  } else if (lastGames.length > 0) {
+  } else if (lastHuman) {
     parts.push("## INTRO Moe opens and welcomes everyone to " + epLabel);
+  } else {
+    parts.push("## INTRO Moe opens with a short welcome explaining what " + epLabel + " is");
+  }
+  if (lastHuman) {
     const gamesText = lastGames
       .map((g) => g.awayCoach + "'s " + g.awayTeam + " at " + g.homeCoach + "'s " + g.homeTeam)
       .join(" and ");
     parts.push("## DEEP DIVE " + (sheet.lastPvpWeek?.weekLabel ?? "last") + " PvP: " + gamesText);
-  } else {
-    parts.push("## INTRO Moe opens with a short welcome explaining what " + epLabel + " is");
   }
-  if (previewGames.length > 0 && !sheet.thisWeekPvp?.lookahead) {
+  if (thisHuman) {
     const prevText = previewGames
       .map((g) => g.away.coach + "'s " + g.away.team + " at " + g.home.coach + "'s " + g.home.team)
       .join(" and ");
-    parts.push(
-      "## PREVIEW " + (sheet.thisWeekPvp?.weekLabel ?? epLabel) + " PvP: " + prevText + " (unplayed)" +
-      (lastGames.length === 0 ? ", with extra time for the preview" : ""),
-    );
+    parts.push("## PREVIEW " + (sheet.thisWeekPvp?.weekLabel ?? epLabel) + " PvP: " + prevText + " (unplayed)");
   }
-  for (const bit of selectedBits) {
-    parts.push("## BIT " + bit.id + " (" + bit.name + ")");
+  if (!lastHuman || !thisHuman) {
+    parts.push("season segment: talk about the season and the dynasty from the Season and dynasty section");
   }
-  if (lastGames.length === 0 && previewGames.length === 0 && sheet.episodeWeekIndex !== 22) {
-    if (selectedBits.length < 3) parts.push("Fill the remaining time before Vinny with a conversation about the standings and records");
-  } else if (lastGames.length === 0) {
-    if (sheet.episodeWeekIndex !== 22) parts.push("Mention CPU results in one sentence at most");
+  for (const id of selectedBits) {
+    parts.push("## BIT " + id + " (" + bitName(id) + ")");
+  }
+  if (!lastHuman || !thisHuman) {
+    parts.push("CPU games are never a deep dive or preview, and mention a big CPU result in one sentence at most");
   }
   parts.push("## VINNY Vinny's segment");
   parts.push("## CLOSE Moe and Ice close");
   let text = "Running order: " + parts.join(", ") + ".";
-  if (lastGames.length === 0) text += " No deep dive.";
-  if (previewGames.length === 0) text += " Skip the ## PREVIEW section.";
-  if (selectedBits.length === 0) text += " No bits this episode.";
-  else if (selectedBits.length < requestedBitCount(sheet)) text += " Do only the listed bits.";
+  if (!lastHuman) text += " No deep dive.";
+  if (!thisHuman) text += " Skip the ## PREVIEW section.";
   return text;
 }
 

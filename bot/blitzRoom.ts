@@ -669,6 +669,24 @@ export async function processSingleClaimedEpisode(
   return renderAndDeliverApprovedEpisode(client, { ...episode, qualityGateReport: finalReport }, claimToken, packet, gateResult.script, deps);
 }
 
+
+function recordRushmoreAfterDelivery(episode: BlitzEpisodeRow): void {
+  if (episode.isDryRun) return;
+  void import("@/lib/blitzRoom/v2/rushmoreStore")
+    .then(async ({ insertRushmoreResult, rushmoreFromReport }) => {
+      const rushmore = rushmoreFromReport(episode.qualityGateReport);
+      if (!rushmore) return;
+      await insertRushmoreResult({
+        episodeId: episode.id,
+        leagueId: episode.leagueId === null || episode.leagueId === undefined ? null : String(episode.leagueId),
+        ...rushmore,
+      });
+    })
+    .catch((error) => {
+      logError("Chaos Blitz Room Rushmore result insert failed (non-fatal)", error);
+    });
+}
+
 export async function renderAndDeliverApprovedEpisode(
   client: Client | null,
   episode: BlitzEpisodeRow,
@@ -716,6 +734,7 @@ export async function renderAndDeliverApprovedEpisode(
         Boolean(deps.recoverApprovalDelivery),
         "TTS outage fallback: " + ttsError,
       );
+      recordRushmoreAfterDelivery(episode);
       return { status: "delivered" };
     }
 
@@ -799,6 +818,8 @@ export async function renderAndDeliverApprovedEpisode(
       logError("Chaos Blitz Room memory extraction failed (non-fatal)", error);
     }
   }
+
+  recordRushmoreAfterDelivery(episode);
 
   return { status: episode.isDryRun ? "preview_ready" : "delivered" };
 }

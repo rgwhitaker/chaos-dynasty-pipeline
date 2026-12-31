@@ -20,6 +20,7 @@ import {
   type SourceError,
 } from "./readOnlySources";
 import { parseScreenplay } from "./screenplay";
+import { extractRushmoreWinner, RUSHMORE_BIT, type RushmoreHost } from "./liveBits";
 import { numberToSpoken } from "./talkingPoints";
 import type { FactSheet, ModelCallLog } from "./types";
 import { buildRunningOrder, SCREENPLAY_FORMAT } from "./writer";
@@ -282,6 +283,7 @@ async function runLiveV2ScriptInner(
     seasonYear: episode.seasonYear,
     episodeWeekIndex: episode.weekIndex,
     sources,
+    episodeKey: episode.episodeKey,
     now: deps.now ?? new Date(),
     sourceErrors,
   });
@@ -292,7 +294,8 @@ async function runLiveV2ScriptInner(
     }
   }
 
-  const system = loadShowrunnerBrief("week") + "\n\n" + SCREENPLAY_FORMAT + "\n\n" + loadStyleExample(episode.weekIndex);
+  const rushmoreWeek = factSheet.liveBits?.selected.includes("mount_rushmore") ?? false;
+  const system = loadShowrunnerBrief("week") + "\n\n" + SCREENPLAY_FORMAT + "\n\n" + loadStyleExample(episode.weekIndex, rushmoreWeek);
   const previousIndex = previousGameWeekIndex(factSheet.episodeWeekIndex);
   const previousWeek = previousIndex !== null ? formatInGameWeekLabel(previousIndex) : "unavailable";
   const preview =
@@ -300,7 +303,7 @@ async function runLiveV2ScriptInner(
       ? "This week's human matchups are below."
       : "There are no human matchups this week, so skip the preview.";
   const compactFactSheet = renderCompactFactSheet(factSheet);
-  const selectedBits = factSheet.bits.selected.map((bit) => bit.id);
+  const selectedBits = factSheet.liveBits?.selected ?? factSheet.bits.selected.map((bit) => bit.id);
   const initialDiagnostics = diagnostics.snapshot!;
   diagnostics.snapshot = () => ({ ...initialDiagnostics(), compactFactSheet, selectedBits });
   const opening = [
@@ -318,6 +321,7 @@ async function runLiveV2ScriptInner(
   let script: BlitzScript | null = null;
   let failure: string | null = null;
   let factFix: FactFixResult["log"] | null = null;
+  let rushmoreWinner: RushmoreHost | null = null;
   try {
     const response = await client.complete({
       purpose: "write",
@@ -336,7 +340,9 @@ async function runLiveV2ScriptInner(
     if (!response.call.ok) {
       failure = "Writer call failed: " + (response.call.errorMessage ?? "unknown error");
     } else {
-      const parsed = parseScreenplay(response.content);
+      const extracted = extractRushmoreWinner(response.content);
+      rushmoreWinner = extracted.winner;
+      const parsed = parseScreenplay(extracted.text);
       if (!parsed.script || parsed.script.turns.length === 0) {
         failure = "Writer output did not parse: " + (parsed.parseError ?? "No screenplay lines found");
       } else {
@@ -396,6 +402,15 @@ async function runLiveV2ScriptInner(
         totalModelCostUsd,
         compactFactSheet,
         selectedBits,
+        ...(selectedBits.includes(RUSHMORE_BIT) && factSheet.liveBits?.rushmore
+          ? {
+              rushmore: {
+                topic: factSheet.liveBits.rushmore.topic,
+                lotteryOrder: factSheet.liveBits.rushmore.lotteryOrder,
+                winner: rushmoreWinner,
+              },
+            }
+          : {}),
         factFix,
         held: false,
         holdReasonCodes: [],
