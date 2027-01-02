@@ -1,4 +1,224 @@
-[... earlier output omitted: 221 lines, 5913 characters dropped from the start ...]
+import { filterActiveRecords } from "@/lib/records/types";
+import { cache } from "react";
+import { getOrLoad } from "./periodCache";
+import type {
+  Game,
+  League,
+  Recruit,
+  RecruitingClass,
+  RosterPlayer,
+  Standing,
+} from "cfb27-dynasty";
+import { getLeagueConfig } from "@/bot/config";
+import { getDynastyApiClient, getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
+import { getSeasonContextService } from "@/bot/seasonContext";
+import { isSeasonContextReadsEnabled } from "@/lib/season";
+import { getApiPeriodKey } from "@/bot/dynastyWeekSync";
+import { resolveEffectiveDeadline } from "@/bot/effectiveDeadline";
+import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
+import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
+import { getEloStore } from "@/bot/store/eloStore";
+import { getMatchupPreviewStore, type MatchupPreviewMetadata } from "@/bot/store/matchupPreviewStore";
+import { getNewsletterEditionStore, type NewsletterEdition } from "@/bot/store/newsletterEditionStore";
+import { getReadyStore } from "@/bot/store/readyStore";
+import { getRecordBookStore } from "@/bot/store/recordBookStore";
+import { getRecruitingNewsStore, type RecruitingNewsState } from "@/bot/store/recruitingNewsStore";
+import { teamLogoSlug } from "@/bot/ui/teamLogos";
+import type { BlitzEpisodeRow } from "@/lib/blitzRoom/types";
+import type { EloHistoryEntry } from "@/lib/elo";
+import type { LeagueRecordEventRow, LeagueRecordRow } from "@/lib/records/types";
+import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
+import { parseSeasonScopeParam } from "@/lib/season/scope";
+import type { SeasonSummary } from "@/lib/season/types";
+import {
+  buildCoachNameAliases,
+  buildXpostFeedItems,
+  buildXpostSeasonOptions,
+  emptyXpostFeedCopy,
+  loadXpostFeedRows,
+  resolveXpostSeasonScope,
+  type XpostFeedData,
+  type XpostFeedQueryClient,
+} from "./xpostFeed";
+import { getWeekName } from "@/lib/weekSchedule";
+import {
+  buildCoachPowerRows,
+  buildDataFeedStatuses,
+  formatEtDeadline,
+  formatEtTimestamp,
+  formatInGameWeekLabel,
+  isSyncAccount,
+  teamAccentColor,
+  type CoachPowerRow,
+  type DataFeedStatus,
+} from "./dashboardHelpers";
+
+import {
+  buildHeadToHeadMatrix,
+  type H2hCell,
+  type RawH2hGame,
+} from "./compareHelpers";
+
+export * from "./dashboardHelpers";
+export * from "./compareHelpers";
+
+export const BLITZ_COVER_URL =
+  "https://lgggkmoxyivodsbztcvm.supabase.co/storage/v1/object/public/chaos-blitz-room-episodes/assets/cbr-cover.png";
+
+export interface NavMeta {
+  weekLabel: string;
+  syncKind: "Light" | "Weekly";
+  leagueName: string;
+  seasonYear: number;
+}
+
+export interface AdvanceClockInfo {
+  leagueName: string;
+  seasonYear: number;
+  weekLabel: string;
+  nextWeekLabel: string;
+  deadlineText?: string;
+  deadlinePaused: boolean;
+  deadlineSource: "commissioner" | "early_advance" | "calendar" | "none";
+  readyCount: number;
+  totalCoaches: number;
+  notReadyNames: string[];
+}
+
+export interface DashboardPageData {
+  nav: NavMeta;
+  clock: AdvanceClockInfo;
+  coaches: CoachPowerRow[];
+  latestEpisode?: BlitzEpisodeRow;
+  latestNewsletter?: NewsletterEdition;
+  recentRecords: LeagueRecordRow[];
+  recentRecordEvents: LeagueRecordEventRow[];
+  lastSyncAtText?: string;
+  syncKind: "Light" | "Weekly";
+  feeds: DataFeedStatus[];
+  apiAvailable: boolean;
+  xpostFeed: XpostFeedData;
+}
+
+export interface StandingsPageData {
+  nav: NavMeta;
+  coaches: CoachPowerRow[];
+  conferences: string[];
+  topElo: number;
+  highestApCoach?: CoachPowerRow;
+  biggestRiser?: { coachName: string; teamName: string; delta: number; logoSlug?: string };
+  avgOverall: number;
+  highestOvrCoach?: CoachPowerRow;
+  eloHistory: EloHistoryEntry[];
+  hasPlayedGames: boolean;
+}
+
+export interface ScheduleGameItem {
+  key: number;
+  season: number;
+  weekLabel: string;
+  played: boolean;
+  isUserVsUser: boolean;
+  isRanked: boolean;
+  homeTeam: string;
+  homeCoach?: string;
+  homeLogoSlug?: string;
+  homeAccent: string;
+  homeRank?: number;
+  homeScore?: number;
+  awayTeam: string;
+  awayCoach?: string;
+  awayLogoSlug?: string;
+  awayAccent: string;
+  awayRank?: number;
+  awayScore?: number;
+  preview?: MatchupPreviewMetadata;
+}
+
+export interface SchedulePageData {
+  nav: NavMeta;
+  coaches: CoachPowerRow[];
+  games: ScheduleGameItem[];
+  weeks: string[];
+  synced: boolean;
+}
+
+export interface RosterPlayerItem {
+  playerKey: number;
+  teamName: string;
+  coachName: string;
+  teamLogoSlug?: string;
+  name: string;
+  jersey: number;
+  position: string;
+  archetype: string;
+  overall: number;
+  classYear: string;
+  redshirted: boolean;
+  devTrait: string;
+}
+
+export interface RecruitingClassItem {
+  rank: number;
+  conferenceRank: number;
+  teamKey: number;
+  teamName: string;
+  coachName?: string;
+  logoSlug?: string;
+  accentColor: string;
+  conference: string;
+  points: number;
+  totalCommits: number;
+  fiveStars: number;
+  fourStars: number;
+  threeStars: number;
+  isUserTeam: boolean;
+}
+
+export interface RecruitWireItem {
+  prospectKey: number;
+  name: string;
+  position: string;
+  stars: number;
+  nationalRank: number;
+  stage: string;
+  schoolName?: string;
+  schoolLogoSlug?: string;
+  transfer: boolean;
+}
+
+export interface RecruitingPageData {
+  nav: NavMeta;
+  classes: RecruitingClassItem[];
+  recruits: RecruitWireItem[];
+  newsState?: RecruitingNewsState;
+  synced: boolean;
+}
+
+export interface RecordsPageData {
+  nav: NavMeta;
+  records: LeagueRecordRow[];
+  recentEvents: LeagueRecordEventRow[];
+}
+
+async function safe<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await fn();
+  } catch {
+    return fallback;
+  }
+}
+
+interface CoreLeagueBundle {
+  league?: League;
+  leagueId: number;
+  seasonYear: number;
+  weekLabel: string;
+  nextWeekLabel: string;
+  periodKey?: string;
+  coaches: CoachPowerRow[];
+  standings: Standing[];
+  eloHistory: EloHistoryEntry[];
   lastSyncAtText?: string;
   syncKind: "Light" | "Weekly";
   deadlineText?: string;
