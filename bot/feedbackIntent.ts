@@ -274,6 +274,7 @@ export function detectCommissionerDirective(prompt: string): boolean {
   if (DIRECTIVE_BANTER_REGEX.test(text)) return false;
   if (DIRECTIVE_GAME_TALK_REGEX.test(text)) return false;
   if (isDirectiveNegated(text)) return false;
+  if ((/^show\s+me\b/.test(text) || /^(?:can|could|would)\s+you\s+(?:please\s+)?(?:show|pull|give)\s+me\b/.test(text)) && !/\b(?:but|also)\b/.test(text) && !/[.!?]\s+\S/.test(text)) return false;
 
   const request = hasDirectiveRequest(text);
   const imperative = DIRECTIVE_IMPERATIVE_START_REGEX.test(text);
@@ -311,10 +312,12 @@ const NATURAL_SUGGESTION_PATTERNS: readonly RegExp[] = [
   /^(?:i\s+)?(?:have\s+a\s+)?(?:suggest(?:ion)?|idea|feature idea|feature request)\b/,
   /\bi\s+(?:suggest|propose|recommend)\b/,
   /\bit\s+(?:would|'d)\s+be\s+(?:nice|great|good|cool|better|helpful|useful|easier)\b/,
-  /\b(?:could|can|would)\s+(?:you|we|the bot)\s+(?:please\s+)?(?:add|include|support|allow|improve|change|make|remove|enable)\b/,
-  /\b(?:we|you|the bot|the site|the website)\s+(?:should|need to|needs to)\s+(?:add|include|support|allow|improve|change|make|remove|enable|fix|update)\b/,
+  /\b(?:could|can|would)\s+(?:you|we|the bot)\s+(?:please\s+)?(?:add|include|support|allow|improve|change|make|remove|enable|simulate|try|build|create)\b/,
+  /\b(?:we|you|the bot|the site|the website)\s+(?:should|need to|needs to)\s+(?:add|include|support|allow|improve|change|make|remove|enable|fix|update|simulate|try|build|create|show|use|pick|test|pull|run|let|have|do|turn)\b/,
   /\bi\s+(?:wish|would like|'d like|want)\s+(?:the\s+)?(?:bot|site|website|page|podcast|feed|blitz)\b/,
   /^(?:please\s+)?(?:add|include|improve)\s+/,
+  /\b(?:perhaps|maybe|i think|what if)\s+(?:we|you|the bot)\s+(?:should|could|can)\b/,
+  /\bwhat\s+if\s+(?:we|you|the bot)\s+\w+/,
 ];
 
 const OPT_OUT_REGEX =

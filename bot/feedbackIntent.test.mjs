@@ -178,3 +178,57 @@ test("7. Commissioner override phrases are not captured by intake", () => {
     assert.equal(res.matched, false, `Override phrase must not match intake: ${prompt}`);
   }
 });
+const portalReplyPrompt = "Perhaps we should simulate a portal with real player data that we have saved now. Pick a small subset of real players from user teams so we can verify accuracy. Maybe some from another cpu school.";
+
+function detectPortalReply(prompt, isCommissioner) {
+  return intentMod.detectFeedbackIntent({
+    prompt,
+    isCommissioner,
+    hasReplyParent: true,
+    replyParentIsOtherUser: false,
+    replyParentText: "Portal Scout: here is the latest transfer portal activity.",
+  });
+}
+
+test("Commissioner reply suggesting a simulated portal is a commissioner_directive suggestion", () => {
+  const res = detectPortalReply(portalReplyPrompt, true);
+  assert.equal(res.matched, true);
+  assert.equal(res.kind, "suggestion");
+  assert.equal(res.source, "commissioner_directive");
+  assert.equal(res.content, portalReplyPrompt);
+});
+
+test("Member reply suggesting a simulated portal goes to member_backlog", () => {
+  const res = detectPortalReply(portalReplyPrompt, false);
+  assert.equal(res.matched, true);
+  assert.equal(res.kind, "suggestion");
+  assert.equal(res.source, "member_backlog");
+  assert.equal(res.content, portalReplyPrompt);
+});
+
+test("maybe we should add a position filter to portal scout is a suggestion", () => {
+  for (const isCommissioner of [true, false]) {
+    const res = detectPortalReply("maybe we should add a position filter to portal scout", isCommissioner);
+    assert.equal(res.matched, true);
+    assert.equal(res.kind, "suggestion");
+  }
+});
+
+test("portal and recruiting read requests are still not feedback", () => {
+  for (const prompt of ["show me the transfer portal", "what's in the portal this week?", "who committed this week"]) {
+    for (const isCommissioner of [true, false]) {
+      assert.equal(detectPortalReply(prompt, isCommissioner).matched, false, prompt);
+    }
+  }
+});
+test("can you show me the transfer portal is not feedback", () => {
+  for (const isCommissioner of [true, false]) {
+    assert.equal(detectPortalReply("can you show me the transfer portal", isCommissioner).matched, false);
+  }
+});
+
+test("could you pull the standings is not feedback", () => {
+  for (const isCommissioner of [true, false]) {
+    assert.equal(detectPortalReply("could you pull the standings", isCommissioner).matched, false);
+  }
+});
