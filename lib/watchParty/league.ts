@@ -1,4 +1,5 @@
 import { filterActiveRecords } from "@/lib/records/types";
+import { cachedDisplayRead } from "@/lib/cache/displayCache";
 import type { Game } from "cfb27-dynasty";
 import { getLeagueConfig } from "@/bot/config";
 import { isDynastySyncAccount, resolveCoachDisplayName } from "@/bot/dynastyMembers";
@@ -115,7 +116,8 @@ function buildPregameNote(game: Omit<WatchGame, "pregameNote">): WatchGame["preg
   return { personaName: persona.displayName, personaHandle: persona.handle, text: parts.join(" ") };
 }
 
-export async function loadWatchLeague(): Promise<WatchLeague> {
+export async function loadWatchLeague(options: { includeDetails?: boolean } = {}): Promise<WatchLeague> {
+  const includeDetails = options.includeDetails !== false;
   const schedule = await loadScheduleData();
   const snapshot = await safe(() => getDynastyStatusSnapshot({ cacheMaxAgeMs: 30_000, timeoutMs: 8_000 }), undefined);
   const leagueId = snapshot?.response.league_id ?? 0;
@@ -156,7 +158,7 @@ export async function loadWatchLeague(): Promise<WatchLeague> {
   );
 
   const previewMap = new Map<string, MatchupPreviewMetadata>();
-  if (supaReady && pvpRaw.length > 0) {
+  if (includeDetails && supaReady && pvpRaw.length > 0) {
     const weeks = Array.from(new Set(pvpRaw.map((g) => g.week)));
     const lists = await Promise.all(
       weeks.map((wk) => safe(() => getMatchupPreviewStore().listForWeek(seasonYear, wk), [])),
@@ -167,7 +169,7 @@ export async function loadWatchLeague(): Promise<WatchLeague> {
   }
 
   const lineMap = new Map<string, WatchGame["line"]>();
-  if (pvpRaw.length > 0) {
+  if (includeDetails && pvpRaw.length > 0) {
     const book = await safe(() => loadSportsbookPageData(undefined), null);
     const board = book?.board;
     if (board) {
@@ -184,7 +186,7 @@ export async function loadWatchLeague(): Promise<WatchLeague> {
     }
   }
 
-  const records = supaReady && leagueId ? await safe(() => getRecordBookStore().listRecords(leagueId).then(filterActiveRecords), []) : [];
+  const records = includeDetails && supaReady && leagueId ? await safe(() => cachedDisplayRead("records", { leagueId }, () => getRecordBookStore().listRecords(leagueId).then(filterActiveRecords)), []) : [];
 
   const games: WatchGame[] = pvpRaw.map((g) => {
     const homeCoach = coachByMember.get(g.home.user_id)!;

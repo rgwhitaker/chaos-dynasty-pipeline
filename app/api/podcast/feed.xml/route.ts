@@ -43,7 +43,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const [episodes, seasons] = hasSupabaseServiceCredentials()
     ? await Promise.all([
-        getBlitzRoomStore().listDeliveredEpisodes({ limit: 300 }).catch(() => []),
+        getBlitzRoomStore().listDeliveredEpisodeSummaries({ limit: 300 }).catch(() => []),
         getSeasonContextService().listSeasons(getLeagueConfig().dynastyId).catch(() => []),
       ])
     : [[], []];

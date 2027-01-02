@@ -1,3 +1,4 @@
+import { blitzAudioDisplayUrl } from "@/lib/blitzRoom/audioUrl";
 import { resolveActiveSeasonYear } from "@/bot/seasonContext";
 import { randomUUID } from "node:crypto";
 import {
@@ -102,7 +103,7 @@ export async function handleBlitzRoomButton(interaction: ButtonInteraction): Pro
 
   /* Ephemeral Past Episodes button */
   if (customId.startsWith("blitz:past:")) {
-    const episodes = await store.listDeliveredEpisodes({ limit: 10 });
+    const episodes = await store.listDeliveredEpisodeSummaries({ limit: 10 });
     const appUrl = getBlitzAppUrl();
     if (episodes.length === 0) {
       await interaction.reply({
@@ -115,7 +116,7 @@ export async function handleBlitzRoomButton(interaction: ButtonInteraction): Pro
 
     const lines = episodes.map((ep, idx) => {
       const runtime = formatRuntimeLabel(ep.durationSec);
-      const audioLink = ep.audioUrl ? " · [MP3](" + ep.audioUrl + ")" : "";
+      const audioLink = ep.audioUrl ? " · [MP3](" + blitzAudioDisplayUrl(ep, { absolute: true }) + ")" : "";
       return (idx + 1) + ". **" + (ep.title ?? ep.weekLabel) + "** (" + runtime + ")" + audioLink;
     });
     if (appUrl) {
@@ -362,7 +363,7 @@ export async function handleBlitzRoomSelectMenu(
   const lines = [
     "🎙️ **" + (episode.title ?? episode.weekLabel) + "** (" + formatRuntimeLabel(episode.durationSec) + ")",
     episode.summary ?? "",
-    episode.audioUrl ? "Permanent MP3: " + episode.audioUrl : "",
+    episode.audioUrl ? "Permanent MP3: " + blitzAudioDisplayUrl(episode, { absolute: true }) : "",
     appUrl ? "Web Archive: " + appUrl + "/blitz-room" : "",
   ].filter(Boolean);
 

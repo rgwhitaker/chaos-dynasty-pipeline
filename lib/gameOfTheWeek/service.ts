@@ -1,6 +1,6 @@
 import { filterActiveRecords } from "@/lib/records/types";
 import { cache } from "react";
-import { gunzipSync } from "node:zlib";
+import { readFullRoster, type FullRosterClient } from "@/lib/season/fullRosterCache";
 import type { Game, Standing } from "cfb27-dynasty";
 import { getLeagueConfig } from "@/bot/config";
 import { isDynastySyncAccount, resolveCoachDisplayName } from "@/bot/dynastyMembers";
@@ -366,16 +366,13 @@ interface RosterPlayerLite {
   dev_trait?: string;
 }
 
-let rosterCache: { at: number; players: RosterPlayerLite[] } | null = null;
-
 async function loadRosterSnapshot(): Promise<RosterPlayerLite[]> {
   if (!hasSupabaseServiceCredentials()) return [];
-  if (rosterCache && Date.now() - rosterCache.at < 10 * 60_000) return rosterCache.players;
   try {
     const client = getSupabaseServiceClient();
     const { data: idx } = await client
       .from("dynasty_period_storage_objects")
-      .select("storage_bucket, storage_path")
+      .select("storage_bucket, storage_path, period_key, content_sha256")
       .eq("endpoint", FULL_ROSTER_ENDPOINT)
       .eq("scope", FULL_ROSTER_SCOPE)
       .order("season_year", { ascending: false })
@@ -383,16 +380,13 @@ async function loadRosterSnapshot(): Promise<RosterPlayerLite[]> {
       .limit(1)
       .maybeSingle();
     if (!idx?.storage_bucket || !idx?.storage_path) return [];
-    const { data: blob } = await client.storage.from(String(idx.storage_bucket)).download(String(idx.storage_path));
-    if (!blob) return [];
-    const parsed = JSON.parse(gunzipSync(Buffer.from(await blob.arrayBuffer())).toString("utf8")) as unknown;
-    const players = Array.isArray(parsed)
-      ? (parsed as RosterPlayerLite[])
-      : parsed && typeof parsed === "object" && Array.isArray((parsed as { data?: unknown }).data)
-        ? ((parsed as { data: RosterPlayerLite[] }).data)
-        : [];
-    rosterCache = { at: Date.now(), players };
-    return players;
+    const players = await readFullRoster<RosterPlayerLite>(client as unknown as FullRosterClient, {
+      bucket: String(idx.storage_bucket),
+      path: String(idx.storage_path),
+      periodKey: idx.period_key ? String(idx.period_key) : null,
+      sha256: idx.content_sha256 ? String(idx.content_sha256) : null,
+    });
+    return players ?? [];
   } catch {
     return [];
   }

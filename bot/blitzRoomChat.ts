@@ -1,3 +1,4 @@
+import { blitzAudioDisplayUrl } from "@/lib/blitzRoom/audioUrl";
 import { resolveActiveSeasonYear } from "@/bot/seasonContext";
 import { randomUUID } from "node:crypto";
 import type { Message } from "discord.js";
@@ -74,7 +75,7 @@ export async function handleBlitzRoomMessage(
   }
 
   if (isBlitzArchiveIntent(prompt)) {
-    const episodes = await store.listDeliveredEpisodes({ limit: 8 });
+    const episodes = await store.listDeliveredEpisodeSummaries({ limit: 8 });
     const appUrl = getBlitzAppUrl();
 
     if (episodes.length === 0) {
@@ -93,7 +94,7 @@ export async function handleBlitzRoomMessage(
       wantsLatest ? "🎙️ **Latest Chaos Blitz Room Episode**" : "📻 **Chaos Blitz Room Archive**",
       ...list.map((ep, idx) => {
         const runtime = formatRuntimeLabel(ep.durationSec);
-        const link = ep.audioUrl ? " · " + ep.audioUrl : "";
+        const link = ep.audioUrl ? " · " + blitzAudioDisplayUrl(ep, { absolute: true }) : "";
         return (idx + 1) + ". **" + (ep.title ?? ep.weekLabel) + "** (" + runtime + ")" + link;
       }),
     ];

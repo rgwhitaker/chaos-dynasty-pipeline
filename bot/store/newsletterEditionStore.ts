@@ -47,6 +47,12 @@ export interface NewsletterEditionPublishData {
   messageId: string;
 }
 
+export interface NewsletterLinkMetadata {
+  status: string;
+  periodText: string;
+  editionLabel: string | null;
+}
+
 export interface NewsletterEditionStore {
   claim(
     key: NewsletterEditionKey,
@@ -61,6 +67,7 @@ export interface NewsletterEditionStore {
     data: NewsletterEditionPublishData,
   ): Promise<void>;
   get(key: NewsletterEditionKey): Promise<NewsletterEdition | undefined>;
+  getLinkMetadata(key: NewsletterEditionKey): Promise<NewsletterLinkMetadata | undefined>;
   getLatestPublished(leagueId: number): Promise<NewsletterEdition | undefined>;
   getPreviousPublished(
     leagueId: number,
@@ -238,6 +245,16 @@ export class InMemoryNewsletterEditionStore implements NewsletterEditionStore {
     };
   }
 
+  async getLinkMetadata(key: NewsletterEditionKey): Promise<NewsletterLinkMetadata | undefined> {
+    const edition = await this.get(key);
+    if (!edition) return undefined;
+    return {
+      status: edition.status,
+      periodText: edition.periodText,
+      editionLabel: edition.packet?.editionLabel ?? null,
+    };
+  }
+
   async get(key: NewsletterEditionKey): Promise<NewsletterEdition | undefined> {
     const entry = this.rows.get(keyString(key));
     return entry ? structuredClone(entry.edition) : undefined;
@@ -362,6 +379,26 @@ export class SupabaseNewsletterEditionStore implements NewsletterEditionStore {
     }
   }
 
+  async getLinkMetadata(key: NewsletterEditionKey): Promise<NewsletterLinkMetadata | undefined> {
+    const { data, error } = await this.client
+      .from("newsletter_editions")
+      .select("status, period_text, edition_label:packet->editionLabel")
+      .eq("league_id", key.leagueId)
+      .eq("season", key.season)
+      .eq("period_id", key.periodId)
+      .maybeSingle();
+    if (error) {
+      throw new Error("Failed to load newsletter link metadata: " + error.message);
+    }
+    if (!data) return undefined;
+    const row = data as unknown as Record<string, unknown>;
+    return {
+      status: String(row.status ?? ""),
+      periodText: String(row.period_text ?? ""),
+      editionLabel: typeof row.edition_label === "string" ? row.edition_label : null,
+    };
+  }
+
   async get(key: NewsletterEditionKey): Promise<NewsletterEdition | undefined> {
     const { data, error } = await this.client
       .from("newsletter_editions")
@@ -454,4 +491,39 @@ export function getNewsletterEditionStore(): NewsletterEditionStore {
     }
   }
   return globalForNewsletterStore.newsletterEditionStore;
+}
+
+/* Clear shared display caches after writes. Uses globalThis directly so older bot test loaders keep working. */
+for (const storeClass of [InMemoryNewsletterEditionStore, SupabaseNewsletterEditionStore]) {
+  const proto = storeClass.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  for (const method of ["markPublished"]) {
+    const original = proto[method];
+    proto[method] = async function (this: unknown, ...args: unknown[]) {
+      let result: unknown;
+      try {
+        result = await original.apply(this, args);
+      } catch (error) {
+        invalidateDisplayAfterWrite();
+        throw error;
+      }
+      invalidateDisplayAfterWrite();
+      return result;
+    };
+  }
+}
+
+function invalidateDisplayAfterWrite(): void {
+  const g = globalThis as typeof globalThis & {
+    chaosDisplayCache?: {
+      generation: number;
+      blitzGeneration: number;
+      entries: Map<string, unknown>;
+      inflight: Map<string, unknown>;
+    };
+  };
+  const cache = g.chaosDisplayCache;
+  if (!cache) return;
+  cache.generation += 1;
+  cache.entries.clear();
+  cache.inflight.clear();
 }

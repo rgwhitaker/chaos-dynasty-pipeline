@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
+import { blitzAudioDisplayUrl } from "@/lib/blitzRoom/audioUrl";
 import Link from "next/link";
 import { Suspense } from "react";
 import { SiteNav } from "@/components/SiteNav";
@@ -275,7 +276,7 @@ export default async function DashboardPage(props: {
                 <audio
                   controls
                   preload="none"
-                  src={latestEpisode.audioUrl}
+                  src={blitzAudioDisplayUrl(latestEpisode) ?? undefined}
                   className="h-9 w-full rounded-lg"
                 />
               ) : null}

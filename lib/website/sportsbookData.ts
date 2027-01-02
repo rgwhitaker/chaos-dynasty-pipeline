@@ -140,6 +140,9 @@ export interface SportsbookDeps {
     pulledAt: string | null;
   }>;
   loadEpisodes: (dynastyId: string, seasonYear: number) => Promise<SportsbookEpisodeCandidate[]>;
+  loadEdgePills?: (episode: SportsbookEpisodeCandidate) => Promise<Record<string, string>>;
+  refreshEpisodes?: (dynastyId: string, seasonYear: number) => void;
+  isVersionChanged?: (error: unknown) => boolean;
   loadSeasonPicks: (dynastyId: string, seasonYear: number) => Promise<SportsbookPickRowInput[]>;
   loadLiveInputs: (seasonYear: number, identity: SportsbookIdentity, leagueId: number | null) => Promise<SportsbookLiveInputs>;
 }
@@ -166,7 +169,7 @@ function unavailable(seasonYear: number, weekLabel: string, extra: Partial<Sport
   };
 }
 
-function storedEdgePills(packet: Record<string, unknown> | null): Record<string, string> {
+export function storedEdgePills(packet: Record<string, unknown> | null): Record<string, string> {
   const out: Record<string, string> = {};
   const scouting = packet?.scouting as Record<string, unknown> | undefined;
   const matchups = Array.isArray(scouting?.matchups) ? (scouting?.matchups as Array<Record<string, unknown>>) : [];
@@ -232,8 +235,32 @@ export async function loadSportsbookData(
     coachForTeam: (teamId, stored) => identity.coachByTeam.get(teamId) ?? stored,
   });
 
-  const episodes = await deps.loadEpisodes(dynastyId, seasonYear).catch(() => []);
-  const hit = selectEpisodeBoard(episodes, { seasonYear, isActiveSeason, active: isActiveSeason ? active : null });
+  let hit: ReturnType<typeof selectEpisodeBoard> = null;
+  let edgePills: Record<string, string> = {};
+  let episodeError = false;
+  let episodeInconsistent = false;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const episodes = await deps.loadEpisodes(dynastyId, seasonYear).catch(() => []);
+    hit = selectEpisodeBoard(episodes, { seasonYear, isActiveSeason, active: isActiveSeason ? active : null });
+    if (!hit) break;
+    if (!deps.loadEdgePills) {
+      edgePills = storedEdgePills(hit.episode.packetJson);
+      break;
+    }
+    try {
+      edgePills = await deps.loadEdgePills(hit.episode);
+      episodeInconsistent = false;
+      break;
+    } catch (error) {
+      if (!deps.isVersionChanged?.(error)) {
+        episodeError = true;
+        episodeInconsistent = false;
+        break;
+      }
+      episodeInconsistent = true;
+      deps.refreshEpisodes?.(dynastyId, seasonYear);
+    }
+  }
 
   const base = {
     seasonYear,
@@ -243,6 +270,10 @@ export async function loadSportsbookData(
     scopeWarning: scope.warning,
     scopeNote: scope.note,
   };
+
+  if (episodeError || episodeInconsistent) {
+    return unavailable(seasonYear, formatInGameWeekLabel(weekIndexForLabel), { ...base });
+  }
 
   if (hit) {
     const normalized = normalizeBoardForDisplay(hit.board, identity);
@@ -262,7 +293,7 @@ export async function loadSportsbookData(
       freshnessLabelEt: formatEtTimestamp(freshnessIso),
       board,
       propsActive,
-      edgePills: storedEdgePills(hit.episode.packetJson),
+      edgePills,
     };
   }
 

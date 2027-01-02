@@ -1,3 +1,4 @@
+import { blitzAudioDisplayUrl } from "./audioUrl";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { AI_DISCLOSURE_TEXT, EA_DISCLAIMER_TEXT } from "./disclosure";
 import type { BlitzEpisodeRow } from "./types";
@@ -129,7 +130,7 @@ export function buildPodcastRssXml(options: BuildPodcastRssOptions): string {
         "      <pubDate>" + escapeXml(pubDate) + "</pubDate>",
         '      <guid isPermaLink="false">' + escapeXml("chaos-blitz-room:" + ep.id) + "</guid>",
         '      <enclosure url="' +
-          escapeXml(ep.audioUrl!) +
+          escapeXml(blitzAudioDisplayUrl(ep, { absolute: true, appUrl: baseUrl })!) +
           '" length="' +
           String(Math.max(0, ep.audioBytes ?? 0)) +
           '" type="audio/mpeg" />',

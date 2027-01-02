@@ -81,6 +81,13 @@ export interface BlitzRoomStore {
     weekIndex?: number;
     limit?: number;
   }): Promise<BlitzEpisodeRow[]>;
+  listDeliveredEpisodeSummaries(options?: {
+    dynastyId?: string;
+    seasonYear?: number;
+    weekIndex?: number;
+    limit?: number;
+    includeTranscript?: boolean;
+  }): Promise<BlitzEpisodeRow[]>;
   listRecentDeliveredPilots(dynastyId: string, seasonYear: number): Promise<BlitzEpisodeRow[]>;
   listSentAnnouncementsMissingEpisodes(dynastyId: string): Promise<
     Array<{ periodKey: string; previousWeek: number; currentWeek: number }>
@@ -136,6 +143,9 @@ export interface BlitzRoomStore {
 /* Held episodes, plus failed approvals and previews that a Commissioner may retry. */
 const APPROVABLE_STATUSES: BlitzEpisodeStatus[] = ["needs_commissioner_review", "failed", "preview_ready"];
 const APPROVAL_LEASE_MS = 10 * 60_000;
+
+const BLITZ_SUMMARY_COLUMNS =
+  "id, dynasty_id, league_id, episode_key, period_key, season_year, stage_index, week_index, episode_type, episode_revision, is_dry_run, week_label, title, summary, show_notes, status, duration_sec, audio_bytes, storage_path, audio_url, delivered_at, created_at, updated_at";
 
 function mapEpisodeRow(row: Record<string, unknown>): BlitzEpisodeRow {
   return {
@@ -434,6 +444,23 @@ export class InMemoryBlitzRoomStore implements BlitzRoomStore {
       })
       .sort((a, b) => (b.deliveredAt ?? b.createdAt).localeCompare(a.deliveredAt ?? a.createdAt))
       .slice(0, options?.limit ?? 50);
+  }
+
+  async listDeliveredEpisodeSummaries(options?: {
+    dynastyId?: string;
+    seasonYear?: number;
+    weekIndex?: number;
+    limit?: number;
+    includeTranscript?: boolean;
+  }): Promise<BlitzEpisodeRow[]> {
+    const rows = await this.listDeliveredEpisodes(options);
+    return rows.map((ep) => ({
+      ...ep,
+      packetJson: null,
+      scriptJson: null,
+      qualityGateReport: null,
+      transcriptText: options?.includeTranscript ? ep.transcriptText : null,
+    }));
   }
 
   async listRecentDeliveredPilots(dynastyId: string, seasonYear: number): Promise<BlitzEpisodeRow[]> {
@@ -869,6 +896,31 @@ class SupabaseBlitzRoomStore implements BlitzRoomStore {
     return (data ?? []).map((r) => mapEpisodeRow(r as Record<string, unknown>));
   }
 
+  async listDeliveredEpisodeSummaries(options?: {
+    dynastyId?: string;
+    seasonYear?: number;
+    weekIndex?: number;
+    limit?: number;
+    includeTranscript?: boolean;
+  }): Promise<BlitzEpisodeRow[]> {
+    const columns = options?.includeTranscript ? BLITZ_SUMMARY_COLUMNS + ", transcript_text" : BLITZ_SUMMARY_COLUMNS;
+    let query = this.client
+      .from("dynasty_blitz_episodes")
+      .select(columns)
+      .eq("status", "delivered")
+      .eq("is_dry_run", false)
+      .order("delivered_at", { ascending: false })
+      .limit(options?.limit ?? 50);
+
+    if (options?.dynastyId) query = query.eq("dynasty_id", options.dynastyId);
+    if (options?.seasonYear !== undefined) query = query.eq("season_year", options.seasonYear);
+    if (options?.weekIndex !== undefined) query = query.eq("week_index", options.weekIndex);
+
+    const { data, error } = await query;
+    if (error) throw new Error("listDeliveredEpisodeSummaries failed: " + error.message);
+    return (data ?? []).map((r) => mapEpisodeRow(r as unknown as Record<string, unknown>));
+  }
+
   async listRecentDeliveredPilots(dynastyId: string, seasonYear: number): Promise<BlitzEpisodeRow[]> {
     const { data, error } = await this.client
       .from("dynasty_blitz_episodes")
@@ -1135,4 +1187,83 @@ export function getBlitzRoomStore(): BlitzRoomStore {
       : new InMemoryBlitzRoomStore();
   }
   return cachedBlitzStore;
+}
+
+/* Clear shared display caches after writes. Uses globalThis directly so older bot test loaders keep working. */
+for (const storeClass of [InMemoryBlitzRoomStore, SupabaseBlitzRoomStore]) {
+  const proto = storeClass.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  for (const method of ["enqueueEpisode", "claimNextEpisode", "claimApprovedEpisode", "updateEpisodeFields", "finishEpisode", "requeueHeldEpisode", "rejectHeldEpisode", "cancelQueuedEpisodesForPriorPeriods"]) {
+    const original = proto[method];
+    proto[method] = async function (this: unknown, ...args: unknown[]) {
+      let result: unknown;
+      try {
+        result = await original.apply(this, args);
+      } catch (error) {
+        invalidateDisplayAfterWrite();
+        throw error;
+      }
+      if (
+        (method === "claimNextEpisode" || method === "claimApprovedEpisode" || method === "finishEpisode" ||
+          method === "cancelQueuedEpisodesForPriorPeriods" || method === "enqueueEpisode") &&
+        !result
+      ) {
+        return result;
+      }
+      invalidateDisplayAfterWrite();
+      return result;
+    };
+  }
+}
+
+function invalidateDisplayAfterWrite(): void {
+  const g = globalThis as typeof globalThis & {
+    chaosDisplayCache?: {
+      generation: number;
+      blitzGeneration: number;
+      entries: Map<string, unknown>;
+      inflight: Map<string, unknown>;
+    };
+  };
+  const cache = g.chaosDisplayCache;
+  if (!cache) return;
+  cache.generation += 1;
+  cache.blitzGeneration += 1;
+  cache.entries.clear();
+  cache.inflight.clear();
+}
+
+for (const storeClass of [InMemoryBlitzRoomStore, SupabaseBlitzRoomStore]) {
+  const originalUpload = storeClass.prototype.uploadEpisodeAudio;
+  storeClass.prototype.uploadEpisodeAudio = async function (
+    this: BlitzRoomStore,
+    storagePath: string,
+    mp3Buffer: Buffer,
+  ): Promise<{ publicUrl: string }> {
+    const clear = () => {
+      const audio = (globalThis as typeof globalThis & {
+        chaosBlitzAudioCache?: {
+          entries: Map<string, { path: string; buffer: Buffer }>;
+          inflight: Map<string, unknown>;
+          bytes: number;
+        };
+      }).chaosBlitzAudioCache;
+      if (!audio) return;
+      for (const [key, entry] of audio.entries) {
+        if (entry.path === storagePath) {
+          audio.bytes -= entry.buffer.length;
+          audio.entries.delete(key);
+        }
+      }
+      for (const key of audio.inflight.keys()) {
+        const parsed = JSON.parse(key) as unknown[];
+        if (parsed[1] === storagePath) audio.inflight.delete(key);
+      }
+    };
+    clear();
+    try {
+      return await originalUpload.call(this, storagePath, mp3Buffer);
+    } finally {
+      clear();
+    }
+  };
 }

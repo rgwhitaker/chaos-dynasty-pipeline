@@ -1,6 +1,7 @@
 import { activeRecordKeys, filterActiveRecords } from "@/lib/records/types";
 import { readFileSync } from "node:fs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { meteredSupabaseFetch } from "@/lib/supabase/egressMeter";
 import type { BlockedCallEntry } from "./types";
 
 const DEFAULT_DYNASTY_API_BASE = "https://dynasty.prestonchoate.dev/v1";
@@ -391,7 +392,7 @@ export function createLiveReadOnlySources(options?: {
 
   const rawSupabase: SupabaseClient | null =
     supabaseUrl && supabaseKey
-      ? createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false, autoRefreshToken: false } })
+      ? createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: meteredSupabaseFetch } })
       : null;
 
   const db = rawSupabase ? createReadOnlySupabaseGuard(rawSupabase, blockedCalls) : null;

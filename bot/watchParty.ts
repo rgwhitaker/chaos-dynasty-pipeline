@@ -56,7 +56,7 @@ function leagueGamesForLive(league: WatchLeague) {
 export async function announceLiveGame(gameKey: number, clientArg?: Client): Promise<"posted" | "duplicate" | "failed" | "skipped"> {
   const store = getWatchPartyStore();
   if (!store) return "skipped";
-  const league = await loadWatchLeague();
+  const league = await loadWatchLeague({ includeDetails: false });
   const game = league.games.find((g) => g.gameKey === gameKey);
   if (!game || game.played) return "skipped";
 
@@ -90,7 +90,7 @@ export async function processWatchPartyLive(client: Client): Promise<void> {
   const channels = await store.listChannels().catch(() => []);
   if (channels.length === 0) return;
 
-  const league = await loadWatchLeague();
+  const league = await loadWatchLeague({ includeDetails: false });
   await refreshDetectedLive(store, {
     games: leagueGamesForLive(league),
     currentWeekIndex: league.currentWeekIndex,

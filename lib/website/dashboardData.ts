@@ -1,6 +1,7 @@
 import { filterActiveRecords } from "@/lib/records/types";
 import { cache } from "react";
 import { getOrLoad } from "./periodCache";
+import { cachedDisplayRead } from "@/lib/cache/displayCache";
 import type {
   Game,
   League,
@@ -476,16 +477,16 @@ export async function loadDashboardData(
   const [episodes, latestNewsletter, records, recordEvents, feedFlags, xpostFeed] =
     await Promise.all([
       supaReady
-        ? safe(() => getBlitzRoomStore().listDeliveredEpisodes({ limit: 1 }), [])
+        ? safe(() => getBlitzRoomStore().listDeliveredEpisodeSummaries({ limit: 1 }), [])
         : Promise.resolve([]),
       supaReady
-        ? safe(() => getNewsletterEditionStore().getLatestPublished(core.leagueId), undefined)
+        ? safe(() => cachedDisplayRead("latestNewsletter", { leagueId: core.leagueId }, () => getNewsletterEditionStore().getLatestPublished(core.leagueId)), undefined)
         : Promise.resolve(undefined),
       supaReady
-        ? safe(() => getRecordBookStore().listRecords(core.leagueId).then(filterActiveRecords), [])
+        ? safe(() => cachedDisplayRead("records", { leagueId: core.leagueId }, () => getRecordBookStore().listRecords(core.leagueId).then(filterActiveRecords)), [])
         : Promise.resolve([]),
       supaReady
-        ? safe(() => getRecordBookStore().listRecentEvents(core.leagueId, 5).then(filterActiveRecords), [])
+        ? safe(() => cachedDisplayRead("recentRecordEvents", { leagueId: core.leagueId, limit: 5 }, () => getRecordBookStore().listRecentEvents(core.leagueId, 5).then(filterActiveRecords)), [])
         : Promise.resolve([]),
       getOrLoad("feedBadges", core.periodKey, () => loadFeedBadgeFlags(core.seasonYear), (f) => !(f.scheduleOk && f.rostersOk && f.recruitsOk)),
       options.deferXpostFeed
@@ -844,9 +845,9 @@ export async function loadRecordsData(): Promise<RecordsPageData> {
   const core = await loadCoreLeagueBundle();
   const supaReady = hasSupabaseServiceCredentials();
   const [records, recentEvents] = await Promise.all([
-    supaReady ? safe(() => getRecordBookStore().listRecords(core.leagueId).then(filterActiveRecords), []) : Promise.resolve([]),
+    supaReady ? safe(() => cachedDisplayRead("records", { leagueId: core.leagueId }, () => getRecordBookStore().listRecords(core.leagueId).then(filterActiveRecords)), []) : Promise.resolve([]),
     supaReady
-      ? safe(() => getRecordBookStore().listRecentEvents(core.leagueId, 15).then(filterActiveRecords), [])
+      ? safe(() => cachedDisplayRead("recentRecordEvents", { leagueId: core.leagueId, limit: 15 }, () => getRecordBookStore().listRecentEvents(core.leagueId, 15).then(filterActiveRecords)), [])
       : Promise.resolve([]),
   ]);
 
@@ -902,7 +903,7 @@ export async function loadTeamDetailData(rawSlug: string): Promise<TeamDetailPag
     safe(() => getDynastyApiClient().listRosters({ scope: "user" }, { timeoutMs: 5_000 }), undefined),
     safe(() => getDynastyApiClient().listRecruitingClasses(undefined, { timeoutMs: 5_000 }), undefined),
     safe(() => getDynastyApiClient().listRecruits(undefined, { timeoutMs: 5_000 }), undefined),
-    supaReady ? safe(() => getRecordBookStore().listRecords(core.leagueId).then(filterActiveRecords), []) : Promise.resolve([]),
+    supaReady ? safe(() => cachedDisplayRead("records", { leagueId: core.leagueId }, () => getRecordBookStore().listRecords(core.leagueId).then(filterActiveRecords)), []) : Promise.resolve([]),
     supaReady ? safe(() => getEloStore().load(core.leagueId), undefined) : Promise.resolve(undefined),
   ]);
 

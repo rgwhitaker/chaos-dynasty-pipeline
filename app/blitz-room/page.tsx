@@ -1,4 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
+import { cachedDisplayRead } from "@/lib/cache/displayCache";
+import { blitzAudioDisplayUrl } from "@/lib/blitzRoom/audioUrl";
 import { getLeagueConfig } from "@/bot/config";
 import { getSeasonContextService } from "@/bot/seasonContext";
 import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
@@ -48,7 +50,8 @@ export default async function BlitzRoomArchivePage(props: {
 
   const episodes = configured
     ? await getBlitzRoomStore()
-        .listDeliveredEpisodes({
+        .listDeliveredEpisodeSummaries({
+          includeTranscript: true,
           seasonYear: seasonYearFilter,
           weekIndex: Number.isFinite(weekFilter) ? weekFilter : undefined,
           limit: 100,
@@ -65,12 +68,12 @@ export default async function BlitzRoomArchivePage(props: {
         const match = (ep.periodKey ?? "").match(/^(\d+):(\d+):(\d+)$/);
         if (!match) return;
         const key = { leagueId: Number(match[1]), season: Number(match[2]), periodId: Number(match[3]) };
-        const edition = await editionStore.get(key).catch(() => undefined);
+        const edition = await cachedDisplayRead("blitzNewsletterLink", key, () => editionStore.getLinkMetadata(key)).catch(() => undefined);
         if (edition?.status !== "published") return;
         dailyDriveByEpisode.set(ep.id, {
           season: key.season,
           periodId: key.periodId,
-          label: edition.packet?.editionLabel ?? edition.periodText,
+          label: edition.editionLabel ?? edition.periodText,
         });
       }),
     );
@@ -203,7 +206,7 @@ export default async function BlitzRoomArchivePage(props: {
                     <audio
                       controls
                       preload="none"
-                      src={ep.audioUrl}
+                      src={blitzAudioDisplayUrl(ep) ?? undefined}
                       className="w-full rounded-lg"
                     />
                   ) : null}

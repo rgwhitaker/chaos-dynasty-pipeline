@@ -129,7 +129,7 @@ test("announcement retries run independently of failed API polls and do not over
     throw new Error(`Unexpected dependency: ${name}`);
   });
   exports.startScheduler({});
-  const retry = callbacks.find((timer) => timer.interval === 5_000).callback;
+  const retry = callbacks.find((timer) => timer.interval === 30_000).callback;
   retry();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(deliveryCalls, 1);
@@ -478,12 +478,12 @@ test("advance poll runs silent syncs, then advance card and persistent card, the
     // Phase 4: podcast last
     "podcast",
   ]);
-  // The 5 second announcement retry never starts the podcast on its own.
+  // The 30 second announcement retry never starts the podcast on its own.
   assert.equal(order.filter((name) => name === "podcast").length, 1);
   assert.ok(calls.some(([name, label]) => name === "error" && /roster analysis/.test(label)));
 });
 
-test("5 second announcement retries never run the podcast worker while Dynasty API polling is enabled", async () => {
+test("30 second announcement retries never run the podcast worker while Dynasty API polling is enabled", async () => {
   const source = readFileSync(new URL("./scheduler.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -532,7 +532,7 @@ test("5 second announcement retries never run the podcast worker while Dynasty A
     throw new Error(`Unexpected dependency: ${name}`);
   });
   exports.startScheduler({});
-  const retry = callbacks.find((timer) => timer.interval === 5_000).callback;
+  const retry = callbacks.find((timer) => timer.interval === 30_000).callback;
   for (let i = 0; i < 3; i++) {
     retry();
     await new Promise((resolve) => setImmediate(resolve));

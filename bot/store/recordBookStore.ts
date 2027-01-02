@@ -643,3 +643,38 @@ export function getRecordBookStore(): RecordBookStore {
 export function setRecordBookStoreForTests(store: RecordBookStore | undefined): void {
   cachedStore = store;
 }
+
+/* Clear shared display caches after writes. Uses globalThis directly so older bot test loaders keep working. */
+for (const storeClass of [InMemoryRecordBookStore, SupabaseRecordBookStore]) {
+  const proto = storeClass.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  for (const method of ["upsertRecord", "insertEvent"]) {
+    const original = proto[method];
+    proto[method] = async function (this: unknown, ...args: unknown[]) {
+      let result: unknown;
+      try {
+        result = await original.apply(this, args);
+      } catch (error) {
+        invalidateDisplayAfterWrite();
+        throw error;
+      }
+      invalidateDisplayAfterWrite();
+      return result;
+    };
+  }
+}
+
+function invalidateDisplayAfterWrite(): void {
+  const g = globalThis as typeof globalThis & {
+    chaosDisplayCache?: {
+      generation: number;
+      blitzGeneration: number;
+      entries: Map<string, unknown>;
+      inflight: Map<string, unknown>;
+    };
+  };
+  const cache = g.chaosDisplayCache;
+  if (!cache) return;
+  cache.generation += 1;
+  cache.entries.clear();
+  cache.inflight.clear();
+}

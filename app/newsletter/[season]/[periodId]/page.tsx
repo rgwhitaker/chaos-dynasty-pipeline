@@ -32,7 +32,7 @@ export default async function NewsletterEditionPage({
   const matchingEpisode = hasSupabaseServiceCredentials()
     ? (
         await getBlitzRoomStore()
-          .listDeliveredEpisodes({ seasonYear: edition.season, limit: 100 })
+          .listDeliveredEpisodeSummaries({ seasonYear: edition.season, limit: 100 })
           .catch(() => [])
       ).find((ep) => ep.periodKey === periodKey && !ep.isDryRun)
     : undefined;

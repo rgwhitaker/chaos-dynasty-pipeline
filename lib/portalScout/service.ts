@@ -1,6 +1,7 @@
 import { withAiUsageScope } from "@/lib/ai/metering";
 import { createHash } from "node:crypto";
-import { gunzipSync } from "node:zlib";
+import { readFullRoster, type FullRosterClient } from "@/lib/season/fullRosterCache";
+import { cachedDisplayRead } from "@/lib/cache/displayCache";
 import { getLeagueConfig } from "@/bot/config";
 import {
   buildCoachDisplayNameByTeamKey,
@@ -62,15 +63,6 @@ import type {
   PortalScoutMode,
 } from "./types";
 
-interface CachedFullRoster {
-  storagePath: string;
-  periodKey: string;
-  expiresAt: number;
-  players: RawFullRosterPlayer[];
-}
-
-let fullRosterCache: CachedFullRoster | null = null;
-const FULL_ROSTER_CACHE_TTL_MS = 5 * 60 * 1000;
 
 interface RawRecruitExtended extends Omit<RawRecruitSnapshotItem, "school" | "transfer_from"> {
   position_rank?: number | null;
@@ -155,22 +147,31 @@ async function loadLatestPeriodSnapshots(dynastyId: string): Promise<{
   const weekIdx = typeof meta.week_index === "number" ? meta.week_index : null;
   const weekLabel = weekIdx !== null ? formatInGameWeekLabel(weekIdx) : "Current Period";
 
-  const { data: rowsData } = await client
+  const endpoints = [
+    "recruits-transfers",
+    "recruits",
+    "school-grades",
+    "school-grades-playing-style",
+    "school-grades-pro-potential",
+    "members",
+    "standings",
+  ];
+  const { data: metadata, error: metadataError } = await client
     .from("dynasty_period_snapshots")
-    .select("*")
+    .select("id, content_sha256, captured_at")
     .eq("dynasty_id", dynastyId)
     .eq("period_key", periodKey)
-    .in("endpoint", [
-      "recruits-transfers",
-      "recruits",
-      "school-grades",
-      "school-grades-playing-style",
-      "school-grades-pro-potential",
-      "members",
-      "standings",
-    ]);
+    .in("endpoint", endpoints);
 
-  const rows: PeriodSnapshotRow[] = (rowsData ?? []).map((raw: Record<string, unknown>) => ({
+  const loadRows = async () => {
+    const { data: rowsData, error } = await client
+      .from("dynasty_period_snapshots")
+      .select("*")
+      .eq("dynasty_id", dynastyId)
+      .eq("period_key", periodKey)
+      .in("endpoint", endpoints);
+    if (error) throw new Error("Portal Scout snapshots could not be loaded.");
+    const rows: PeriodSnapshotRow[] = (rowsData ?? []).map((raw: Record<string, unknown>) => ({
     id: Number(raw.id),
     dynastyId: String(raw.dynasty_id),
     leagueId: Number(raw.league_id),
@@ -190,6 +191,21 @@ async function loadLatestPeriodSnapshots(dynastyId: string): Promise<{
     capturedAt: String(raw.captured_at ?? ""),
   }));
 
+
+    return rows;
+  };
+
+  let rows: PeriodSnapshotRow[];
+  try {
+    if (metadataError) throw new Error("Portal Scout snapshot metadata could not be loaded.");
+    const signature = ((metadata ?? []) as Array<Record<string, unknown>>)
+      .map((m) => [String(m.id), String(m.content_sha256 ?? ""), String(m.captured_at ?? "")])
+      .sort((x, y) => x[0].localeCompare(y[0]));
+    rows = await cachedDisplayRead("portalSnapshots", { dynastyId, periodKey, signature }, loadRows);
+  } catch {
+    rows = [];
+  }
+
   return { periodKey, seasonYear, weekLabel, rows };
 }
 
@@ -206,7 +222,7 @@ async function loadLatestFullRosterSnapshot(dynastyId: string): Promise<{
     const client = getSupabaseServiceClient();
     const { data: idxRow } = await client
       .from("dynasty_period_storage_objects")
-      .select("storage_bucket, storage_path, period_key, week_index")
+      .select("storage_bucket, storage_path, period_key, week_index, content_sha256")
       .eq("dynasty_id", dynastyId)
       .eq("endpoint", FULL_ROSTER_ENDPOINT)
       .eq("scope", FULL_ROSTER_SCOPE)
@@ -224,37 +240,15 @@ async function loadLatestFullRosterSnapshot(dynastyId: string): Promise<{
     const periodKey = idxRow.period_key ? String(idxRow.period_key) : null;
     const weekIndex = idxRow.week_index === null || idxRow.week_index === undefined ? null : Number(idxRow.week_index);
 
-    if (
-      fullRosterCache &&
-      fullRosterCache.storagePath === storagePath &&
-      fullRosterCache.expiresAt > Date.now()
-    ) {
-      return { players: fullRosterCache.players, periodKey: fullRosterCache.periodKey, weekIndex };
-    }
-
-    const { data: blob, error } = await client.storage
-      .from(String(idxRow.storage_bucket))
-      .download(storagePath);
-
-    if (error || !blob) {
+    const players = await readFullRoster<RawFullRosterPlayer>(client as unknown as FullRosterClient, {
+      bucket: String(idxRow.storage_bucket),
+      path: storagePath,
+      periodKey,
+      sha256: idxRow.content_sha256 ? String(idxRow.content_sha256) : null,
+    });
+    if (!players) {
       return { players: [], periodKey };
     }
-
-    const compressed = Buffer.from(await blob.arrayBuffer());
-    const decompressed = gunzipSync(compressed).toString("utf8");
-    const parsed = JSON.parse(decompressed) as unknown;
-    const players: RawFullRosterPlayer[] = Array.isArray(parsed)
-      ? (parsed as RawFullRosterPlayer[])
-      : parsed && typeof parsed === "object" && Array.isArray((parsed as { data?: unknown }).data)
-        ? ((parsed as { data: RawFullRosterPlayer[] }).data)
-        : [];
-
-    fullRosterCache = {
-      storagePath,
-      periodKey: periodKey ?? "",
-      expiresAt: Date.now() + FULL_ROSTER_CACHE_TTL_MS,
-      players,
-    };
 
     return { players, periodKey, weekIndex };
   } catch {

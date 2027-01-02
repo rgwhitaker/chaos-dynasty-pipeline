@@ -10,14 +10,18 @@ import { getSeasonContextService } from "@/bot/seasonContext";
 import { normalizeScheduleWeekIndex } from "@/bot/weekAdvanceCardData";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 import {
-  ELIGIBLE_EPISODE_STATUSES,
   loadSportsbookData,
-  mapRawEpisodeRow,
   type SportsbookActivePeriod,
   type SportsbookDeps,
   type SportsbookEpisodeCandidate,
   type SportsbookLiveInputs,
 } from "./sportsbookData";
+import {
+  SportsbookVersionChanged,
+  discardSportsbookCandidates,
+  loadSlimSportsbookEpisodes,
+  loadSportsbookEdgePills,
+} from "./sportsbookEpisodeCache";
 import type { SportsbookCoachInput, SportsbookGameInput } from "./sportsbookBoard";
 import type { SportsbookIdentity } from "./sportsbookIdentity";
 import type { RawParam } from "./sportsbookParams";
@@ -26,17 +30,7 @@ import type { SportsbookRosterPlayer } from "./sportsbookScouting";
 import type { SportsbookPageData } from "./sportsbookTypes";
 
 async function defaultLoadEpisodes(dynastyId: string, seasonYear: number): Promise<SportsbookEpisodeCandidate[]> {
-  const { data, error } = await getSupabaseServiceClient()
-    .from("dynasty_blitz_episodes")
-    .select("id, period_key, season_year, stage_index, week_index, week_label, status, is_dry_run, episode_revision, packet_json, updated_at, delivered_at")
-    .eq("dynasty_id", dynastyId)
-    .eq("season_year", seasonYear)
-    .eq("is_dry_run", false)
-    .in("status", Array.from(ELIGIBLE_EPISODE_STATUSES))
-    .order("updated_at", { ascending: false })
-    .limit(60);
-  if (error) return [];
-  return (data ?? []).map((r) => mapRawEpisodeRow(r as Record<string, unknown>));
+  return loadSlimSportsbookEpisodes(getSupabaseServiceClient(), dynastyId, seasonYear);
 }
 
 async function defaultLoadSeasonPicks(dynastyId: string, seasonYear: number): Promise<SportsbookPickRowInput[]> {
@@ -172,6 +166,9 @@ export function createDefaultSportsbookDeps(): SportsbookDeps {
       };
     },
     loadEpisodes: defaultLoadEpisodes,
+    loadEdgePills: (episode) => loadSportsbookEdgePills(getSupabaseServiceClient(), episode),
+    refreshEpisodes: discardSportsbookCandidates,
+    isVersionChanged: (error) => error instanceof SportsbookVersionChanged,
     loadSeasonPicks: defaultLoadSeasonPicks,
     loadLiveInputs: (seasonYear, identity, leagueId) => {
       for (const [teamKey, userId] of memberUserIdByTeamCache) identity.memberUserIdByTeam.set(teamKey, userId);

@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { meteredSupabaseFetch } from "./egressMeter";
 
 /**
  * Server-side Supabase client using the service role key.
@@ -21,6 +22,7 @@ export function getSupabaseServiceClient(): SupabaseClient {
 
   if (!globalForSupabase.supabaseServiceClient) {
     globalForSupabase.supabaseServiceClient = createClient(url, serviceKey, {
+      global: { fetch: meteredSupabaseFetch },
       auth: {
         persistSession: false,
         autoRefreshToken: false,

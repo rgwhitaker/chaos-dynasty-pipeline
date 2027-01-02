@@ -29,7 +29,7 @@ import { processPvpSchedulerFastTick, processPvpSchedulerTick } from "@/bot/pvpS
 
 export const MEMORY_PRUNE_INTERVAL_MS = 30 * MS_PER_MINUTE;
 export const API_STATUS_REFRESH_MS = 5 * MS_PER_MINUTE;
-export const WEEK_ANNOUNCEMENT_CHECK_MS = 5_000;
+export const WEEK_ANNOUNCEMENT_CHECK_MS = 30_000;
 export const WATCH_PARTY_CHECK_MS = 2 * MS_PER_MINUTE;
 let watchPartyLastRunMs = 0;
 let watchPartyRunning = false;

@@ -1,3 +1,4 @@
+import { SupabaseEgressUsage } from "@/components/SupabaseEgressUsage";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { resolveBoardPageAccess } from "@/lib/adminBoard/auth";
@@ -164,6 +165,7 @@ export default async function AiUsageAdminPage() {
           </tbody>
         </table>
       </section>
+      <SupabaseEgressUsage />
     </main>
   );
 }
