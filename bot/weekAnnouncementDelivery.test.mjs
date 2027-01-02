@@ -91,6 +91,8 @@ function setup({
       getDeadlineCaption: () => "GAME WEEK ENDS",
       renderWeekAdvanceCard: renderCard,
     },
+    "@/lib/holidays": { deriveHolidayName: () => null, holidayReasonLine: () => null },
+    "@/bot/store/readyStore": { getReadyStore: () => ({ getWeekState: async () => ({}) }) },
     "@/bot/ui/weekDeadline": { formatDeadline: (deadline) => deadline ? "tomorrow" : undefined },
     "@/bot/weekAdvanceButtons": {
       buildWeekAdvanceButtons: (periodKey) => new discord.ActionRowBuilder().addComponents(

@@ -19,6 +19,7 @@ import { getReadyStore } from "@/bot/store/readyStore";
 type WeekState = Awaited<ReturnType<ReturnType<typeof getReadyStore>["getWeekState"]>>;
 import { MS_PER_HOUR } from "@/bot/time";
 import { formatDeadline } from "@/bot/ui/weekDeadline";
+import { deriveHolidayName, holidayReasonLine } from "@/lib/holidays";
 
 /* Display only: schedule index 0 shows the granular label "Preseason Setup". */
 function displayWeekName(week: { weekNumber: number; weekName: string }): string {
@@ -234,10 +235,15 @@ async function maybeSendDeadlineReminder(
     ),
   ];
   const formattedDeadline = formatDeadline(effectiveIso) ?? effectiveIso;
+  const holidayReason =
+    deriveHolidayName(week) && week.deadline && Math.abs(Date.parse(week.deadline) - effectiveMs) <= 1000
+      ? holidayReasonLine(deriveHolidayName(week), effectiveIso)
+      : null;
+  const holidayLine = holidayReason ? `\n${holidayReason}` : "";
   const content =
     due.kind === "overdue"
-      ? `🚨 **${displayWeekName(week)}** is past its advance deadline (${formattedDeadline}) and still waiting on ${unready.length} coach(es).\n${mentionsOrNames}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`
-      : `⏰ **Reminder: ${displayWeekName(week)}** is waiting on ${unready.length} coach(es).\n${mentionsOrNames}\n🗓️ Deadline: ${formattedDeadline}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`;
+      ? `🚨 **${displayWeekName(week)}** is past its advance deadline (${formattedDeadline}) and still waiting on ${unready.length} coach(es).\n${mentionsOrNames}${holidayLine}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`
+      : `⏰ **Reminder: ${displayWeekName(week)}** is waiting on ${unready.length} coach(es).\n${mentionsOrNames}\n🗓️ Deadline: ${formattedDeadline}${holidayLine}\nPress **Declare Ready** on the #lobby week-advance post when you're done.`;
 
   try {
     await channel.send({

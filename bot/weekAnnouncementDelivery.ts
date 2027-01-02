@@ -15,6 +15,8 @@ import {
 } from "@/bot/ui/weekAdvanceCard";
 import { formatDeadline } from "@/bot/ui/weekDeadline";
 import { buildWeekAdvanceButtons } from "@/bot/weekAdvanceButtons";
+import { getReadyStore } from "@/bot/store/readyStore";
+import { deriveHolidayName, holidayReasonLine } from "@/lib/holidays";
 import {
   buildWeekAdvanceCardInput,
   parseAnnouncementPeriodKey,
@@ -104,6 +106,22 @@ async function resolvePreviousSeasonYearForAnnouncement(
   return null;
 }
 
+/* Holiday reason for the current week, only when the posted deadline is the stored calendar deadline. */
+async function holidayLineFor(announcement: ClaimedWeekAnnouncement, postedDeadline: string | undefined): Promise<string> {
+  if (!postedDeadline) return "";
+  try {
+    const week = await getReadyStore().getWeekState();
+    const holidayName = week ? deriveHolidayName(week) : null;
+    if (!holidayName || !week.deadline) return "";
+    if (week.apiPeriodKey && week.apiPeriodKey !== announcement.periodKey) return "";
+    if (Math.abs(Date.parse(week.deadline) - Date.parse(postedDeadline)) > 1000) return "";
+    const line = holidayReasonLine(holidayName, postedDeadline);
+    return line ? "\n" + line : "";
+  } catch {
+    return "";
+  }
+}
+
 async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnouncement, isSeasonRollover = false): Promise<void> {
   const channelId = getAnnounceChannelId();
   if (!channelId) throw new Error("ANNOUNCE_CHANNEL_ID is not configured.");
@@ -125,6 +143,7 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
   ];
 
   let cardBuffer: Buffer | undefined;
+  let cardDeadline: string | undefined;
   try {
     const cardInput = await buildWeekAdvanceCardInput(announcement);
     const rendered = await renderWeekAdvanceCard(cardInput);
@@ -132,6 +151,7 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
       throw new Error(`Rendered week-advance card exceeds 8 MB (${rendered.length} bytes).`);
     }
     cardBuffer = rendered;
+    cardDeadline = cardInput.deadline;
   } catch (error) {
     logError(`Failed to build or render week-advance card for ${announcement.periodKey}; falling back to text announcement`, error);
   }
@@ -141,6 +161,7 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
       name: buildCardAttachmentFilename(announcement.periodKey),
       description: buildCardAltText(announcement),
     });
+    const holidayLine = await holidayLineFor(announcement, cardDeadline ?? announcement.deadline);
     await channel.send({
       content: (() => {
         const parsedSeason = parsePeriodKey(announcement.periodKey)?.season;
@@ -149,7 +170,7 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
             ? `Season ${parsedSeason} begins (${currName})`
             : `${prevName} → ${currName}`;
         const siteLine = `\nFull rosters, Daily Drive, and recruiting boards: ${siteUrl("/")}`;
-        return (mention ? `${mention}  📢 **${heading}**` : `📢 **${heading}**`) + siteLine;
+        return (mention ? `${mention}  📢 **${heading}**` : `📢 **${heading}**`) + holidayLine + siteLine;
       })(),
       files: [attachment],
       components,
@@ -160,11 +181,12 @@ async function postAnnouncement(client: Client, announcement: ClaimedWeekAnnounc
 
   const deadlineText = formatDeadline(announcement.deadline);
   const deadlineLine = deadlineText ? `\n🗓️ Deadline: ${deadlineText}` : "";
+  const holidayLine = deadlineText ? await holidayLineFor(announcement, announcement.deadline) : "";
   const siteLine = `\nFull rosters, Daily Drive, and recruiting boards: ${siteUrl("/")}`;
   await channel.send({
     content: (mention
       ? `${mention}\n📢 Dynasty API detected a new week: **${prevName} → ${currName}**.${deadlineLine}`
-      : `📢 Dynasty API detected a new week: **${prevName} → ${currName}**.${deadlineLine}`) + siteLine,
+      : `📢 Dynasty API detected a new week: **${prevName} → ${currName}**.${deadlineLine}`) + holidayLine + siteLine,
     components,
     allowedMentions,
   });

@@ -171,6 +171,7 @@ async function createDiscordClient(): Promise<DiscordClient> {
   const { handleRecruitingButton, handleRecruitingSelectMenu } = await import("@/bot/recruitingButtons");
   const { handleNewsletterButton } = await import("@/bot/newsletterButtons");
   const { handleInstantAdvanceButton } = await import("@/bot/instantAdvanceButtons");
+  const { handleDeadlinesButton } = await import("@/bot/deadlineButtons");
   const { handleWeekAdvanceButton } = await import("@/bot/weekAdvanceButtons");
   const { handleCommissionerOverrideButton } = await import("@/bot/commissionerOverrideButtons");
   const { handleRecordBookButton, handleRecordBookSelectMenu } = await import("@/bot/recordBookButtons");
@@ -258,6 +259,9 @@ async function createDiscordClient(): Promise<DiscordClient> {
           return;
         }
         if (await handleNewsletterButton(interaction)) {
+          return;
+        }
+        if (await handleDeadlinesButton(interaction)) {
           return;
         }
         if (await handleInstantAdvanceButton(interaction)) {

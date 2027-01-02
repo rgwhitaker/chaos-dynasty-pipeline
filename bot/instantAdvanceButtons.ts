@@ -1,3 +1,4 @@
+import { DEADLINES_BUTTON_ID } from "@/bot/deadlineButtons";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -30,6 +31,10 @@ export function buildWeekAdvancedActionRow(
     new ButtonBuilder()
       .setCustomId(customId)
       .setLabel("Week Advanced")
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(DEADLINES_BUTTON_ID)
+      .setLabel("Deadlines")
       .setStyle(ButtonStyle.Secondary),
   );
 }

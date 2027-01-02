@@ -724,6 +724,7 @@ test("Primary JPATT workflow: pause in Preseason -> zero reminders & PAUSED post
   // Step 3: Wave 4 notification poll far past old deadline sends ZERO warnings/overdue while paused
   const sentNotifs = [];
   const notifMod = loadTsModule("./dynastyAdvanceNotifications.ts", {
+    "@/lib/holidays": { deriveHolidayName: () => null, holidayReasonLine: () => null },
     "@/bot/channels": { fetchSendableTextChannel: async () => ({ send: async (p) => sentNotifs.push(p) }) },
     "@/bot/config": {
       getAnnounceChannelId: () => "chan-1",
@@ -787,7 +788,7 @@ test("Primary JPATT workflow: pause in Preseason -> zero reminders & PAUSED post
   assert.equal(posterInputs[0].deadline, undefined);
 
   // Step 5: Commissioner runs "start clock 24h"
-  const tReset = new Date("2026-12-24T12:00:00.000Z");
+  const tReset = new Date("2026-12-10T12:00:00.000Z");
   const resetMsg = makeMessage({ authorId: "comm-1", roles: ["comm-role-1"] });
   await env.chat.handleCommissionerOverrideMessage(resetMsg, "start clock 24h", {
     readyStore, advanceStore, now: () => tReset,
@@ -802,7 +803,7 @@ test("Primary JPATT workflow: pause in Preseason -> zero reminders & PAUSED post
   const afterReset = await readyStore.getWeekState();
   assert.equal(afterReset.overridePaused, false);
   assert.equal(afterReset.advancedAt, tReset.toISOString());
-  assert.equal(afterReset.deadline, "2026-12-25T12:00:00.000Z");
+  assert.equal(afterReset.deadline, "2026-12-11T12:00:00.000Z");
 
   // Stale deadline dedupe rows deleted, all-ready KEPT
   assert.equal(await advanceStore.notificationSent(123, periodKey, "deadline-warning-12h"), false);
@@ -812,32 +813,32 @@ test("Primary JPATT workflow: pause in Preseason -> zero reminders & PAUSED post
 
   // Step 6: 6h warning window fires inside last 6h, NOT before, and overdue after deadline (once each)
   // 10h remaining -> no warning
-  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-25T02:00:00.000Z") });
+  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-11T02:00:00.000Z") });
   assert.equal(sentNotifs.length, 0);
   // 5h remaining -> 6h warning fires once
-  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-25T07:00:00.000Z") });
+  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-11T07:00:00.000Z") });
   assert.equal(sentNotifs.length, 1);
   assert.match(sentNotifs[0].content, /Reminder/);
   // Repeat inside 6h -> deduped
-  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-25T08:00:00.000Z") });
+  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-11T08:00:00.000Z") });
   assert.equal(sentNotifs.length, 1);
   // Past deadline -> overdue fires once
-  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-25T12:30:00.000Z") });
+  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-11T12:30:00.000Z") });
   assert.equal(sentNotifs.length, 2);
   assert.match(sentNotifs[1].content, /past its advance deadline/);
-  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-25T13:30:00.000Z") });
+  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-11T13:30:00.000Z") });
   assert.equal(sentNotifs.length, 2);
 
   // Step 7: A 48h reset produces the 12h warning window
-  const t48 = new Date("2026-12-26T12:00:00.000Z");
+  const t48 = new Date("2026-12-12T12:00:00.000Z");
   await readyStore.applyCommissionerOverride({
     actorDiscordId: "comm-1",
     resetClock: { hours: 48 },
     now: t48,
   });
   await advanceStore.resetDeadlineNotifications(123, periodKey);
-  // 11h remaining (Dec 28 01:00Z, deadline Dec 28 12:00Z) -> 12h warning fires!
-  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-28T01:00:00.000Z") });
+  // 11h remaining (Dec 14 01:00Z, deadline Dec 14 12:00Z) -> 12h warning fires!
+  await notifMod.processDynastyAdvanceNotifications({}, snap, { now: new Date("2026-12-14T01:00:00.000Z") });
   assert.equal(sentNotifs.length, 3);
   assert.equal(await advanceStore.notificationSent(123, periodKey, "deadline-warning-12h"), true);
 });

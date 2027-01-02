@@ -126,6 +126,7 @@ const membersMod = loadTs("./dynastyMembers.ts", {
         }),
       },
       "@/bot/time": { MS_PER_HOUR },
+      "@/lib/holidays": { deriveHolidayName: () => null, holidayReasonLine: () => null },
       "@/bot/ui/weekDeadline": {
         formatDeadline: (deadline) => (deadline ? `<t:${Math.floor(Date.parse(deadline) / 1000)}:F>` : undefined),
       },
