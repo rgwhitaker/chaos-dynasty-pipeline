@@ -12,6 +12,9 @@ export interface RawFullRosterPlayer {
   archetype?: string;
   overall?: number;
   class_year?: string;
+  hometown?: string | null;
+  height?: number | null;
+  weight?: number | null;
   dev_trait?: string;
   ratings?: Record<string, number> | null;
   abilities?: Array<{ name?: string; tier?: string; level?: string }> | null;

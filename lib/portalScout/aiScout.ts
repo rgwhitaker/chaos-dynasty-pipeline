@@ -6,6 +6,7 @@ import {
 import { sanitizeNoDashes } from "@/lib/text/noDashes";
 import type {
   PortalDataSourceMode,
+  PortalDemoKind,
   PortalFitResult,
   PortalProspect,
   PortalScoutAiPick,
@@ -225,6 +226,7 @@ export async function runPortalAiScout(input: {
   mode: PortalScoutMode;
   upsideWeight: number;
   sourceMode: PortalDataSourceMode;
+  demoKind?: PortalDemoKind;
   positionNeeds: readonly PositionNeedSummary[];
   candidates: readonly PortalProspect[];
   fitByKey: Readonly<Record<string, PortalFitResult>>;
@@ -298,11 +300,34 @@ export async function runPortalAiScout(input: {
   };
 
   const caller = input.callGrok ?? generateNarrativeWithUsage;
+  const simulated = input.demoKind === "simulated_real";
+  const outgoingPayload = simulated
+    ? {
+        ...promptPayload,
+        candidates: promptPayload.candidates.map((candidate) =>
+          Object.fromEntries(
+            Object.entries(candidate).filter(([key, value]) => {
+              if (key === "stars") return typeof value === "number" && value > 0;
+              if (key === "yearsOfEligibility") return Boolean(candidate.classLabel);
+              if (value === null || value === undefined || value === "") return false;
+              if (Array.isArray(value) && value.length === 0) return false;
+              return true;
+            }),
+          ),
+        ),
+      }
+    : promptPayload;
+  const systemPrompt = simulated
+    ? [
+        PORTAL_SCOUT_SYSTEM_PROMPT,
+        "These are real players from our league placed in a simulated portal. Use only the ratings and facts given. Don't guess hometowns, stars or recruiting history.",
+      ].join("\n")
+    : PORTAL_SCOUT_SYSTEM_PROMPT;
 
   try {
     const grokRes = await caller(
-      JSON.stringify(promptPayload),
-      PORTAL_SCOUT_SYSTEM_PROMPT,
+      JSON.stringify(outgoingPayload),
+      systemPrompt,
       { temperature: 0.35, timeoutMs: 30_000 },
     );
     const validated = validateAiScoutOutput(

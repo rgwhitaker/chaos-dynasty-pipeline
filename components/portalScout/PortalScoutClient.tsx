@@ -7,6 +7,7 @@ import {
   filterAndSortProspects,
   upsideWeightToMode,
 } from "@/lib/portalScout/fitScoring";
+import { getPortalDemoLabels } from "@/lib/portalScout/demoLabels";
 import type {
   CompatibilityTier,
   PortalDataSourceMode,
@@ -333,6 +334,14 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
     });
   }
 
+  const simulatedReal = board.sourceMode === "demo" && board.demoKind === "simulated_real";
+  const demoLabels = getPortalDemoLabels(
+    simulatedReal ? "simulated_real" : "sample",
+    board.demoPeriodLabel ?? board.weekLabel,
+    board.demoKind === "simulated_real" ? board.prospects.length : 20,
+  );
+  const displayStars = (stars: number): string =>
+    simulatedReal && stars <= 0 ? "n/a" : formatStars(stars);
   const activeModeLabel = upsideWeightToMode(upsideWeight);
   const modeDisplay =
     activeModeLabel === "win_now"
@@ -360,7 +369,7 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
                 </span>
               ) : board.sourceMode === "demo" ? (
                 <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-400">
-                  Offseason Demo Mode (Sample Portal Class)
+                  {demoLabels.chip}
                 </span>
               ) : (
                 <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-bold text-sky-600 dark:text-sky-400">
@@ -374,12 +383,19 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
               ) : null}
             </div>
             <h1 className="mt-2 font-display text-3xl font-black uppercase tracking-tight text-[var(--text-primary)] sm:text-4xl">
-              Portal Scout
+              {demoLabels.header}
             </h1>
-            <p className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">
-              Search portal targets, weigh Win Now against Future Upside, check NIL value and
-              school fit, compare players side by side, and let Grok scout your top targets.
-            </p>
+            {simulatedReal ? (
+              <div className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">
+                <p>{demoLabels.subline}</p>
+                <p className="mt-1">{demoLabels.accuracy}</p>
+              </div>
+            ) : (
+              <p className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">
+                Search portal targets, weigh Win Now against Future Upside, check NIL value and
+                school fit, compare players side by side, and let Grok scout your top targets.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -388,7 +404,7 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
                 m === "portal"
                   ? `Live Portal (${board.portalCount})`
                   : m === "demo"
-                    ? "Portal Demo Mode"
+                    ? demoLabels.mode
                     : `Live HS Recruits (${board.hsCount})`;
               const active = board.sourceMode === m;
               return (
@@ -421,7 +437,7 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
           </div>
         </div>
 
-        {!board.portalOpen ? (
+        {!simulatedReal && !board.portalOpen ? (
           <div className="mt-4 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-[var(--text-primary)]">
             <strong className="font-bold text-amber-600 dark:text-amber-300">
               Transfer Portal opens in the offseason.
@@ -429,7 +445,7 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
             Right now the live transfer portal has 0 entries in {board.weekLabel}. You are viewing{" "}
             <strong>
               {board.sourceMode === "demo"
-                ? "Offseason Demo Mode (24 sample portal transfers)"
+                ? demoLabels.banner
                 : "Live High School Recruits from this week"}
             </strong>{" "}
             so you can test every filter, slider, NIL planner, and AI scout ahead of the offseason.
@@ -601,7 +617,7 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
                           </span>
                         </div>
                         <div className="mt-0.5 text-[11px] font-semibold text-[var(--text-secondary)]">
-                          {pick.position} · {formatStars(pick.stars)}
+                          {pick.position} · {displayStars(pick.stars)}
                         </div>
                         <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
                           {pick.reason}
@@ -748,7 +764,7 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
                         {item.prospectName} · {item.position}
                       </div>
                       <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                        {formatStars(item.stars)}
+                        {displayStars(item.stars)}
                         {item.transferFrom ? ` · from ${item.transferFrom}` : ""}
                       </div>
                       <div className="mt-1 text-[11px] font-bold text-[var(--accent-primary)]">
@@ -1103,11 +1119,13 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
                         </h3>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-secondary)]">
-                        <span className="font-semibold text-[var(--accent-primary)]">
-                          {formatStars(prospect.stars)}
-                        </span>
+                        {simulatedReal && prospect.stars <= 0 ? null : (
+                          <span className="font-semibold text-[var(--accent-primary)]">
+                            {formatStars(prospect.stars)}
+                          </span>
+                        )}
                         {prospect.archetype ? <span>{prospect.archetype}</span> : null}
-                        <span>· {prospect.classLabel}</span>
+                        {simulatedReal && !prospect.classLabel ? null : <span>· {prospect.classLabel}</span>}
                         {prospect.height ? <span>· {formatHeight(prospect.height)}</span> : null}
                         {prospect.weight ? <span>{prospect.weight} lb</span> : null}
                       </div>
@@ -1171,6 +1189,9 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
                         {prospect.hometown ? `${prospect.hometown}, ` : ""}
                         {prospect.state}
                       </span>
+                    ) : null}
+                    {simulatedReal && !prospect.state && prospect.hometown ? (
+                      <span className="text-[var(--text-muted)]">{prospect.hometown}</span>
                     ) : null}
                   </div>
 
@@ -1313,7 +1334,7 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
                       </span>
                     ) : (
                       <span className="text-[11px] text-[var(--text-muted)]">
-                        {prospect.nationalRank ? `Natl #${prospect.nationalRank}` : "Unranked"}
+                        {prospect.nationalRank ? `Natl #${prospect.nationalRank}` : simulatedReal ? "n/a" : "Unranked"}
                       </span>
                     )}
                   </div>
@@ -1440,7 +1461,7 @@ export function PortalScoutClient({ initialBoard }: PortalScoutClientProps) {
                     <td className="py-2 pr-3 font-semibold text-[var(--text-secondary)]">Stars / Class</td>
                     {compareProspects.map((p) => (
                       <td key={p.prospectKey} className="px-3 py-2 font-bold text-[var(--text-primary)]">
-                        {formatStars(p.stars)} · {p.classLabel} ({p.yearsOfEligibility} yrs)
+                        {displayStars(p.stars)} · {simulatedReal && !p.classLabel ? "n/a" : `${p.classLabel} (${p.yearsOfEligibility} yrs)`}
                       </td>
                     ))}
                   </tr>
