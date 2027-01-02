@@ -2,33 +2,26 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MobileNav } from "./MobileNav";
 import { NavAuthControl } from "./NavAuthControl";
 import { ThemeToggle } from "./ThemeToggle";
-
-const NAV_LINKS = [
-  { href: "/", label: "Dashboard" },
-  { href: "/standings", label: "Standings & Elo" },
-  { href: "/compare", label: "Compare" },
-  { href: "/schedule", label: "Schedule" },
-  { href: "/watch", label: "Watch" },
-  { href: "/game-of-the-week", label: "Game of the Week" },
-  { href: "/rosters", label: "Rosters" },
-  { href: "/recruiting", label: "Recruiting" },
-  { href: "/recruiting-battles", label: "Recruiting Battles" },
-  { href: "/portal-scout", label: "Portal Scout" },
-  { href: "/rumor-mill", label: "Rumor Mill" },
-  { href: "/records", label: "Record Book" },
-  { href: "/coaches", label: "Coaches" },
-  { href: "/hall-of-fame", label: "Hall of Fame" },
-  { href: "/rivalries", label: "Rivalries" },
-  { href: "/history", label: "History" },
-  { href: "/newsletter", label: "Daily Drive" },
-  { href: "/blitz-room", label: "Blitz Room" },
-  { href: "/sportsbook", label: "Sportsbook" },
-  { href: "/pickem", label: "Pick'em" },
-  { href: "/coaches-poll", label: "Coaches Poll" },
-  { href: "/survivor", label: "Survivor" },
-] as const;
+import { useViewerCoach } from "./ViewerCoachProvider";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
+import {
+  getVisibleNavGroups,
+  isNavGroupActive,
+  isNavItemCurrent,
+  NAV_FOCUS,
+  navHighlight,
+  resolveNavHref,
+} from "@/lib/website/navConfig";
 
 export interface SiteNavProps {
   weekLabel?: string;
@@ -37,12 +30,43 @@ export interface SiteNavProps {
 
 export function SiteNav({ weekLabel, syncKind = "Light" }: SiteNavProps) {
   const pathname = usePathname();
+  const viewer = useViewerCoach();
+  const groups = getVisibleNavGroups(viewer);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const focusLast = useRef<string | null>(null);
+  const skipFocusReturn = useRef(false);
+  const openMenuRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    openMenuRef.current = openMenu;
+  }, [openMenu]);
+
+  useEffect(() => {
+    setOpenMenu(null);
+  }, [pathname]);
+
+  useEffect(() => {
+    const close = () => setOpenMenu(null);
+    window.addEventListener("popstate", close);
+    return () => window.removeEventListener("popstate", close);
+  }, []);
+
+  useEffect(() => {
+    if (!openMenu || focusLast.current !== openMenu) return;
+    const frame = requestAnimationFrame(() => {
+      const items = document.querySelectorAll<HTMLElement>(
+        "#desktop-nav-" + openMenu + " [role='menuitem']",
+      );
+      items[items.length - 1]?.focus();
+      focusLast.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openMenu]);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--border-main)] bg-[var(--bg-nav)]/95 backdrop-blur">
-      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-8">
-        <div className="flex items-center gap-5">
-          <Link href="/" className="flex items-center gap-2.5">
+    <header data-site-header-navigation="" className="sticky top-0 z-40 border-b border-[var(--border-main)] bg-[var(--bg-nav)]/95 backdrop-blur">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-8 lg:flex-nowrap lg:px-3 xl:px-8">
+        <div className="flex w-full items-center justify-between gap-3 lg:w-auto lg:shrink-0 lg:gap-2 lg:justify-start xl:gap-5">
+          <Link href="/" aria-label="Chaos Dynasty, CFB 27 Companion" onClick={() => setOpenMenu(null)} className={"flex items-center gap-2.5 lg:gap-1.5 xl:gap-2.5 rounded-lg " + NAV_FOCUS}>
             <svg
               width="38"
               height="38"
@@ -67,7 +91,7 @@ export function SiteNav({ weekLabel, syncKind = "Light" }: SiteNavProps) {
               <path
                 d="M24 8L36 12.9V22.8C36 31.4 30.7 37.4 24 39.7C17.3 37.4 12 31.4 12 22.8V12.9L24 8Z"
                 fill="var(--crest-inner)"
-                stroke="#38BDF8"
+                stroke="var(--accent-secondary)"
                 strokeOpacity="0.45"
                 strokeWidth="1"
               />
@@ -87,13 +111,13 @@ export function SiteNav({ weekLabel, syncKind = "Light" }: SiteNavProps) {
                 y1="34"
                 x2="30"
                 y2="34"
-                stroke="#38BDF8"
+                stroke="var(--accent-secondary)"
                 strokeWidth="1.6"
                 strokeLinecap="round"
               />
             </svg>
-            <div className="leading-none">
-              <div className="brand-wordmark text-[20px] font-black text-[var(--text-primary)]">
+            <div className="sr-only whitespace-nowrap leading-none sm:not-sr-only sm:block">
+              <div className="brand-wordmark text-[20px] lg:text-[17px] xl:text-[20px] font-black text-[var(--text-primary)]">
                 Chaos Dynasty
               </div>
               <div className="mt-0.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-[var(--accent-secondary)]">
@@ -102,68 +126,124 @@ export function SiteNav({ weekLabel, syncKind = "Light" }: SiteNavProps) {
             </div>
           </Link>
 
-          <nav aria-label="Primary" className="hidden items-center gap-0.5 lg:flex">
-            {NAV_LINKS.map((item) => {
-              const active =
-                item.href === "/"
-                  ? pathname === "/"
-                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+          <nav aria-label="Primary" className="hidden flex-nowrap items-center gap-0.5 lg:flex">
+            {groups.map((group) => {
+              const active = isNavGroupActive(group, pathname);
+              if (group.id === "dashboard") {
+                const item = group.items[0];
+                return (
+                  <Link
+                    key={group.id}
+                    href="/"
+                    onClick={() => setOpenMenu(null)}
+                    aria-current={isNavItemCurrent(item, pathname, viewer) ? "page" : undefined}
+                    className={"whitespace-nowrap rounded-lg px-2.5 py-2 text-[13.5px] lg:px-1 lg:text-[12.5px] xl:px-2.5 xl:text-[13.5px] transition " + navHighlight(active) + " " + NAV_FOCUS}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              }
+              const contentId = "desktop-nav-" + group.id;
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`whitespace-nowrap rounded-lg px-2.5 py-2 text-[13.5px] transition ${
-                    active
-                      ? "bg-[var(--accent-tint)] font-bold text-[var(--accent-primary)] shadow-[inset_0_-2px_0_var(--accent-primary)]"
-                      : "font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                  }`}
+                <DropdownMenu
+                  key={group.id}
+                  modal={false}
+                  open={openMenu === group.id}
+                  onOpenChange={(open) => {
+                    setOpenMenu((previous) => (open ? group.id : previous === group.id ? null : previous));
+                  }}
                 >
-                  {item.label}
-                </Link>
+                  <DropdownMenuTrigger
+                    type="button"
+                    data-desktop-nav-trigger={group.id}
+                    aria-controls={contentId}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => setOpenMenu((previous) => (previous === group.id ? null : group.id))}
+                    onKeyDown={(event) => {
+                      if (event.key === "ArrowUp") {
+                        event.preventDefault();
+                        focusLast.current = group.id;
+                        setOpenMenu(group.id);
+                      }
+                    }}
+                    className={"inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13.5px] lg:px-1 lg:text-[12.5px] xl:px-2.5 xl:text-[13.5px] transition " + navHighlight(active) + " " + NAV_FOCUS}
+                  >
+                    {group.label}
+                    <ChevronDown aria-hidden="true" size={14} className="hidden xl:block" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    id={contentId}
+                    align="start"
+                    onPointerDownOutside={(event) => {
+                      const target = event.target;
+                      if (target instanceof Element && target.closest("[data-desktop-nav-trigger]")) {
+                        event.preventDefault();
+                      }
+                    }}
+                    onCloseAutoFocus={(event) => {
+                      if (skipFocusReturn.current) {
+                        event.preventDefault();
+                        skipFocusReturn.current = false;
+                      } else if (openMenuRef.current !== null && openMenuRef.current !== group.id) {
+                        event.preventDefault();
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Tab") return;
+                      event.preventDefault();
+                      const header = document.querySelector("[data-site-header-navigation]");
+                      const focusable = Array.from(
+                        header?.querySelectorAll<HTMLElement>("a[href], button:not([disabled])") ?? [],
+                      ).filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden");
+                      const index = focusable.findIndex((el) => el.dataset.desktopNavTrigger === group.id);
+                      const next = focusable[index + (event.shiftKey ? -1 : 1)];
+                      skipFocusReturn.current = true;
+                      setOpenMenu(null);
+                      next?.focus();
+                    }}
+                  >
+                    {group.items.map((item) => {
+                      const href = resolveNavHref(item, viewer);
+                      if (!href) return null;
+                      const current = isNavItemCurrent(item, pathname, viewer);
+                      return (
+                        <DropdownMenuItem
+                          key={item.route}
+                          asChild
+                          className={navHighlight(current) + " data-[highlighted]:bg-[var(--bg-elevated)] " + NAV_FOCUS + (current ? " data-[highlighted]:bg-[var(--accent-tint)]" : "")}
+                        >
+                          <Link
+                            href={href}
+                            aria-current={current ? "page" : undefined}
+                            onClick={() => setOpenMenu(null)}
+                          >
+                            {item.label}
+                          </Link>
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               );
             })}
           </nav>
+          <MobileNav viewer={viewer} />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full max-w-full flex-wrap items-center gap-1.5 sm:gap-2 lg:w-auto lg:shrink-0 lg:flex-nowrap lg:justify-end">
           {weekLabel ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-stroke)] bg-[var(--accent-tint)] px-2.5 py-1 text-[11.5px] font-bold text-[var(--accent-primary)]">
+            <span className="inline-flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--accent-stroke)] bg-[var(--accent-tint)] px-2.5 py-1 lg:px-1.5 xl:px-2.5 text-[11.5px] font-bold text-[var(--accent-primary)]">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-ready)]" />
               {weekLabel}
             </span>
           ) : null}
-          <span className="hidden rounded-full border border-[var(--border-main)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--text-secondary)] sm:inline-flex">
+          <span className="hidden rounded-full border border-[var(--border-main)] bg-[var(--bg-elevated)] px-2.5 py-1 lg:px-1.5 xl:px-2.5 text-[11.5px] font-semibold text-[var(--text-secondary)] sm:inline-flex">
             Sync: {syncKind}
           </span>
           <NavAuthControl />
           <ThemeToggle />
         </div>
       </div>
-
-      <nav
-        aria-label="Mobile"
-        className="flex items-center gap-1 overflow-x-auto border-t border-[var(--border-main)] px-4 py-1.5 lg:hidden"
-      >
-        {NAV_LINKS.map((item) => {
-          const active =
-            item.href === "/"
-              ? pathname === "/"
-              : pathname === item.href || pathname.startsWith(`${item.href}/`);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`whitespace-nowrap rounded-md px-2.5 py-1 text-xs transition ${
-                active
-                  ? "bg-[var(--accent-tint)] font-bold text-[var(--accent-primary)]"
-                  : "font-medium text-[var(--text-secondary)]"
-              }`}
-            >
-              {item.label}
-            </Link>
-          );
-        })}
-      </nav>
     </header>
   );
 }

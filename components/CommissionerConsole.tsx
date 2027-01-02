@@ -754,6 +754,25 @@ export function CommissionerConsole({
           Open Engineering Board
         </Link>
       </section>
+      <section className="cd-card flex flex-wrap items-center justify-between gap-4 p-5">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <span className="h-[18px] w-[3px] rounded-sm bg-[var(--accent-secondary)]" />
+            <h2 className="font-display text-xl font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+              AI Usage
+            </h2>
+          </div>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            AI Usage shows tracked AI and voice costs to commissioners.
+          </p>
+        </div>
+        <Link
+          href="/admin/ai-usage"
+          className="rounded-lg border border-[var(--border-main)] bg-[var(--bg-elevated)] px-4 py-2 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--accent-stroke)]"
+        >
+          Open AI Usage
+        </Link>
+      </section>
       <CommissionerPickemPanel />
     </div>
   );

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { getVisibleNavGroups, isNavItemCurrent, resolveNavHref } from "@/lib/website/navConfig";
 import { TeamMedallion } from "./TeamMedallion";
 import {
   resetViewerCoachCache,
@@ -44,7 +45,7 @@ export function NavAuthControl() {
     return (
       <a
         href={`/api/auth/discord/login?returnTo=${returnTo}`}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-stroke)] bg-[var(--accent-tint)] px-2.5 py-1.5 text-[11.5px] font-bold text-[var(--accent-primary)] transition hover:opacity-90"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-stroke)] bg-[var(--accent-tint)] px-2.5 lg:px-1.5 xl:px-2.5 py-1.5 text-[11.5px] font-bold whitespace-nowrap text-[var(--accent-primary)] transition hover:opacity-90"
       >
         Sign in with Discord
       </a>
@@ -82,7 +83,7 @@ export function NavAuthControl() {
             {(viewer.displayName ?? "U").slice(0, 2).toUpperCase()}
           </span>
         )}
-        <span className="max-w-[110px] truncate text-[12px] font-bold text-[var(--text-primary)]">
+        <span className="max-w-[110px] truncate lg:max-w-[60px] xl:max-w-[110px] text-[12px] font-bold text-[var(--text-primary)]">
           {viewer.displayName ?? "Coach"}
         </span>
         <span aria-hidden="true" className="text-[10px] text-[var(--text-muted)]">
@@ -95,37 +96,22 @@ export function NavAuthControl() {
           role="menu"
           className="absolute right-0 z-50 mt-1.5 w-48 rounded-xl border border-[var(--border-main)] bg-[var(--bg-surface)] p-1.5 shadow-lg"
         >
-          {viewer.teamSlug ? (
-            <>
+          {getVisibleNavGroups(viewer, "account").flatMap((group) => group.items).map((item) => {
+            const href = resolveNavHref(item, viewer);
+            if (!href) return null;
+            return (
               <Link
+                key={item.route}
                 role="menuitem"
-                href={`/teams/${viewer.teamSlug}`}
+                href={href}
+                aria-current={isNavItemCurrent(item, pathname, viewer) ? "page" : undefined}
                 onClick={() => setMenuOpen(false)}
-                className="block rounded-lg px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
+                className="block rounded-lg px-3 py-2 text-xs font-semibold text-[var(--accent-primary)] transition hover:bg-[var(--accent-tint)]"
               >
-                My Team
+                {item.label}
               </Link>
-              <Link
-                role="menuitem"
-                href="/depth-chart"
-                onClick={() => setMenuOpen(false)}
-                className="block rounded-lg px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
-              >
-                My Depth Chart
-              </Link>
-            </>
-          ) : null}
-
-          {viewer.isCommissioner ? (
-            <Link
-              role="menuitem"
-              href="/commissioner"
-              onClick={() => setMenuOpen(false)}
-              className="block rounded-lg px-3 py-2 text-xs font-semibold text-[var(--accent-primary)] transition hover:bg-[var(--accent-tint)]"
-            >
-              Commissioner
-            </Link>
-          ) : null}
+            );
+          })}
 
           <button
             type="button"
