@@ -56,6 +56,8 @@ export const RECORD_CATEGORY_LABELS: Record<RecordCategory, string> = {
 
 export interface RecordDefinition {
   key: string;
+  /** Defaults to true. Inactive records stay stored but are hidden and no longer evaluated. */
+  active: boolean;
   category: RecordCategory;
   scope: RecordScope;
   comparison: RecordComparison;
@@ -81,7 +83,7 @@ function fmtPctProb(p: number): string {
   return String(Math.round(p * 1000) / 10) + "%";
 }
 
-export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
+const RECORD_CATALOG_INPUT: Readonly<Record<string, Omit<RecordDefinition, "active"> & { active?: boolean }>> = {
   streak_pvp_wins: {
     key: "streak_pvp_wins",
     category: "streaks",
@@ -111,6 +113,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   streak_ranked_wins: {
     key: "streak_ranked_wins",
+    active: false,
     category: "streaks",
     scope: "streak",
     comparison: "higher",
@@ -124,6 +127,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   streak_home_wins: {
     key: "streak_home_wins",
+    active: false,
     category: "streaks",
     scope: "streak",
     comparison: "higher",
@@ -188,6 +192,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   upset_elo: {
     key: "upset_elo",
+    active: false,
     category: "upsets_margins",
     scope: "single_game",
     comparison: "lower",
@@ -213,6 +218,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   mov_overall: {
     key: "mov_overall",
+    active: false,
     category: "upsets_margins",
     scope: "single_game",
     comparison: "higher",
@@ -265,6 +271,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   sg_pass_tds: {
     key: "sg_pass_tds",
+    active: false,
     category: "single_game",
     scope: "single_game",
     comparison: "higher",
@@ -291,6 +298,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   sg_rush_tds: {
     key: "sg_rush_tds",
+    active: false,
     category: "single_game",
     scope: "single_game",
     comparison: "higher",
@@ -317,6 +325,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   sg_rec_tds: {
     key: "sg_rec_tds",
+    active: false,
     category: "single_game",
     scope: "single_game",
     comparison: "higher",
@@ -330,6 +339,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   sg_def_sacks: {
     key: "sg_def_sacks",
+    active: false,
     category: "single_game",
     scope: "single_game",
     comparison: "higher",
@@ -343,6 +353,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   sg_def_ints: {
     key: "sg_def_ints",
+    active: false,
     category: "single_game",
     scope: "single_game",
     comparison: "higher",
@@ -368,6 +379,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   ss_team_total_yards: {
     key: "ss_team_total_yards",
+    active: false,
     category: "single_season",
     scope: "single_season",
     comparison: "higher",
@@ -380,6 +392,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   ss_team_sacks: {
     key: "ss_team_sacks",
+    active: false,
     category: "single_season",
     scope: "single_season",
     comparison: "higher",
@@ -392,6 +405,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   ss_team_ints: {
     key: "ss_team_ints",
+    active: false,
     category: "single_season",
     scope: "single_season",
     comparison: "higher",
@@ -440,6 +454,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   ss_rush_tds: {
     key: "ss_rush_tds",
+    active: false,
     category: "single_season",
     scope: "single_season",
     comparison: "higher",
@@ -464,6 +479,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   ss_rec_tds: {
     key: "ss_rec_tds",
+    active: false,
     category: "single_season",
     scope: "single_season",
     comparison: "higher",
@@ -488,6 +504,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   ss_def_ints: {
     key: "ss_def_ints",
+    active: false,
     category: "single_season",
     scope: "single_season",
     comparison: "higher",
@@ -536,6 +553,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   career_rush_tds: {
     key: "career_rush_tds",
+    active: false,
     category: "career",
     scope: "career",
     comparison: "higher",
@@ -560,6 +578,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   career_rec_tds: {
     key: "career_rec_tds",
+    active: false,
     category: "career",
     scope: "career",
     comparison: "higher",
@@ -572,6 +591,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   career_def_sacks: {
     key: "career_def_sacks",
+    active: false,
     category: "career",
     scope: "career",
     comparison: "higher",
@@ -584,6 +604,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   career_def_ints: {
     key: "career_def_ints",
+    active: false,
     category: "career",
     scope: "career",
     comparison: "higher",
@@ -648,6 +669,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   all_americans_career: {
     key: "all_americans_career",
+    active: false,
     category: "championships_awards",
     scope: "franchise",
     comparison: "higher",
@@ -660,6 +682,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   recruiting_class_points: {
     key: "recruiting_class_points",
+    active: false,
     category: "recruiting_draft",
     scope: "single_season",
     comparison: "higher",
@@ -698,6 +721,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   recruiting_blue_chips: {
     key: "recruiting_blue_chips",
+    active: false,
     category: "recruiting_draft",
     scope: "single_season",
     comparison: "higher",
@@ -710,6 +734,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   draft_total_picks: {
     key: "draft_total_picks",
+    active: false,
     category: "recruiting_draft",
     scope: "single_season",
     comparison: "higher",
@@ -735,6 +760,7 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
   },
   draft_highest_ovr: {
     key: "draft_highest_ovr",
+    active: false,
     category: "recruiting_draft",
     scope: "single_season",
     comparison: "higher",
@@ -745,7 +771,92 @@ export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = {
     minExtensionDelta: 2,
     formatValue: (v) => fmtInt(v) + " OVR Draft Pick",
   },
+  pvp_win_pct: {
+    key: "pvp_win_pct",
+    category: "h2h",
+    scope: "franchise",
+    comparison: "higher",
+    displayLabel: "Best All-Time PvP Win Percentage",
+    shortUnit: "PvP Win Percentage",
+    priorityTier: 1,
+    minSample: 5,
+    minExtensionDelta: 10,
+    alertOnTier1Tie: true,
+    formatValue: (v) => fmtDecimal(Math.round(v * 10) / 10) + "% PvP Win Rate",
+  },
+  pvp_losing_streak: {
+    key: "pvp_losing_streak",
+    category: "streaks",
+    scope: "streak",
+    comparison: "higher",
+    displayLabel: "Hall of Shame: Longest PvP Losing Streak",
+    shortUnit: "Straight PvP Losses",
+    priorityTier: 2,
+    minSample: 3,
+    historicDebutThreshold: 5,
+    minExtensionDelta: 3,
+    formatValue: (v) => fmtInt(v) + " Straight PvP Losses",
+  },
+  comeback_pvp: {
+    key: "comeback_pvp",
+    category: "upsets_margins",
+    scope: "single_game",
+    comparison: "higher",
+    displayLabel: "Biggest PvP Comeback",
+    shortUnit: "Point PvP Comeback",
+    priorityTier: 1,
+    minSample: 8,
+    historicDebutThreshold: 21,
+    minExtensionDelta: 7,
+    alertOnTier1Tie: true,
+    formatValue: (v) => fmtInt(v) + " Point PvP Comeback",
+  },
+  postseason_wins: {
+    key: "postseason_wins",
+    category: "championships_awards",
+    scope: "career",
+    comparison: "higher",
+    displayLabel: "Most Career Postseason Wins",
+    shortUnit: "Postseason Wins",
+    priorityTier: 2,
+    minSample: 1,
+    minExtensionDelta: 2,
+    formatValue: (v) => fmtInt(v) + " Postseason " + (v === 1 ? "Win" : "Wins"),
+  },
+  rivalry_most_meetings: {
+    key: "rivalry_most_meetings",
+    category: "h2h",
+    scope: "h2h",
+    comparison: "higher",
+    displayLabel: "Most Played PvP Rivalry",
+    shortUnit: "PvP Meetings",
+    priorityTier: 3,
+    minSample: 2,
+    minExtensionDelta: 1,
+    formatValue: (v) => fmtInt(v) + " PvP " + (v === 1 ? "Meeting" : "Meetings"),
+  },
 };
+
+export const RECORD_CATALOG: Readonly<Record<string, RecordDefinition>> = Object.fromEntries(
+  Object.entries(RECORD_CATALOG_INPUT).map(([key, def]) => [key, { ...def, active: def.active ?? true }]),
+);
+
+export function activeRecordKeys(): string[] {
+  return Object.values(RECORD_CATALOG)
+    .filter((def) => def.active !== false)
+    .map((def) => def.key);
+}
+
+/** Filter stored records or events, using either application or database field names. */
+export function filterActiveRecords<T extends object>(
+  rows: readonly T[],
+): T[] {
+  const active = new Set(activeRecordKeys());
+  return rows.filter((row) => {
+    const r = row as { recordKey?: unknown; record_key?: unknown };
+    return active.has(String(r.recordKey ?? r.record_key ?? ""));
+  });
+}
 
 export function getRecordDefinition(recordKey: string): RecordDefinition | undefined {
   return RECORD_CATALOG[recordKey];

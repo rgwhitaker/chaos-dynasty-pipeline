@@ -1,3 +1,4 @@
+import { filterActiveRecords } from "@/lib/records/types";
 import type { Client } from "discord.js";
 import type { MembersResponse } from "cfb27-dynasty";
 import { notifyCommissioners } from "@/bot/commissionerNotifications";
@@ -285,7 +286,7 @@ async function planDropsForGate(
     const [rbPosted, blitzPosted, pendingRb, rumorPosted, pendingRumors] = await Promise.all([
       blitzStore.countPostedRecordBookAlertsForWeek(leagueId, gate.seasonYear, weekLabel).catch(() => 0),
       blitzStore.countPostedBlitzXpostsForWeek(leagueId, gate.seasonYear, gate.weekIndex).catch(() => 0),
-      rbStore.listPendingEvents(leagueId).catch(() => []),
+      rbStore.listPendingEvents(leagueId).then(filterActiveRecords).catch(() => []),
       rumorStore.countPostedForWeek(gate.dynastyId, gate.seasonYear, gate.weekIndex).catch(() => 0),
       rumorStore.countPendingForPeriod(gate.dynastyId, gate.periodKey).catch(() => 0),
     ]);

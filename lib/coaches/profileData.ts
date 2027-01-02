@@ -5,7 +5,7 @@ import { teamLogoSlug } from "@/bot/ui/teamLogos";
 import { getWebSession } from "@/lib/auth/webSession";
 import { getHallOfFameStore } from "@/lib/hof/store";
 import type { HallOfFameInductee } from "@/lib/hof/types";
-import { RECORD_CATALOG, RECORD_CATEGORY_LABELS } from "@/lib/records/types";
+import { filterActiveRecords, RECORD_CATALOG, RECORD_CATEGORY_LABELS } from "@/lib/records/types";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 import { loadRecordsData } from "@/lib/website/dashboardData";
 import { loadHistoryData, type HistoryPageData } from "@/lib/website/historyData";
@@ -175,7 +175,7 @@ export function aggregateCoachProfile(
       };
     });
 
-  const recordBookEntries: CoachRecordBookEntry[] = input.recordBookRows
+  const recordBookEntries: CoachRecordBookEntry[] = filterActiveRecords(input.recordBookRows)
     .filter((r) => {
       if (r.holderTeamKey && teamKeys.has(r.holderTeamKey)) return true;
       if (r.holderUserName && nameTokens.has(norm(r.holderUserName))) return true;

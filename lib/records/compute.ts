@@ -13,6 +13,7 @@ import type { EloCoach, EloHistoryEntry } from "@/lib/elo";
 import { formatInGameWeekLabelFromRaw } from "@/lib/season/labels";
 import { DYNASTY_START_FALLBACK_YEAR, isDynastySeasonYear } from "./dynastyScope";
 import { extractBoxScorePlayers, resolvePlayerStat, resolveTeamStat } from "./statKeys";
+import { determineOvertime } from "@/lib/dynasty/overtime";
 import { getRecordDefinition, type DraftResultRecord, type RecordCandidate } from "./types";
 
 const SYNC_ACCOUNT = "pc-sync-01";
@@ -1142,6 +1143,242 @@ function computeRecruitingAndDraftRecords(
   }
 }
 
+export const NEW_RECORD_KEYS = [
+  "pvp_win_pct",
+  "pvp_losing_streak",
+  "comeback_pvp",
+  "postseason_wins",
+  "rivalry_most_meetings",
+] as const;
+
+export function isPostseasonGame(game: Pick<Game, "displayed_week" | "bowl_name">): boolean {
+  const label = (game.displayed_week ?? "") + " " + (game.bowl_name ?? "");
+  if (Boolean(game.bowl_name?.trim())) return true;
+  return /\b(?:conference\s+champ(?:ionship)?s?|conf\.?\s+champ(?:ionship)?s?|ccg|champ(?:ionship)?s?|national\s+champ(?:ionship)?|ncg|natty|bowls?|playoffs?|cfp|college\s+football\s+playoff|quarterfinals?|semifinals?|first\s+round|postseason|post-season)\b|\bpost\s*(?:wk|week)\b/i.test(label);
+}
+
+function regulationQuarters(raw: unknown): number[] | null {
+  if (!Array.isArray(raw) || raw.length < 4) return null;
+  const quarters = raw.slice(0, 4);
+  return quarters.every((q) => typeof q === "number" && Number.isFinite(q)) ? (quarters as number[]) : null;
+}
+
+function boxTeam(box: unknown, side: "Home" | "Away"): unknown {
+  if (!box || typeof box !== "object") return undefined;
+  const team = (box as Record<string, unknown>)[side];
+  if (!team || typeof team !== "object") return undefined;
+  return (team as Record<string, unknown>).Quarters;
+}
+
+function computeAddedRecords(input: ComputeRecordsInput, index: ActiveCoachIndex): RecordCandidate[] {
+  const seen = new Set<number>();
+  const games = sortGamesChronologically(input.games ?? [], resolveFloor(input)).filter((g) => {
+    if (seen.has(g.key)) return false;
+    seen.add(g.key);
+    return true;
+  });
+  const boxes = new Map<number, Game>();
+  for (const g of input.boxScoreGames ?? []) boxes.set(g.key, g);
+
+  const best = new Map<string, RecordCandidate>();
+  const coachCandidate = (
+    recordKey: string,
+    value: number,
+    game: Game,
+    coachIsHome: boolean,
+    extra: Partial<RecordCandidate> = {},
+  ): RecordCandidate => {
+    const side = coachIsHome ? game.home : game.away;
+    const other = coachIsHome ? game.away : game.home;
+    const coach = resolveHumanFromSide(side, index)!;
+    const opponent = resolveHumanFromSide(other, index);
+    const def = getRecordDefinition(recordKey)!;
+    return {
+      recordKey,
+      value,
+      displayValue: def.formatValue(value),
+      holderKey: "coach:" + coach.user_id,
+      holderMemberUserId: coach.user_id,
+      holderUserName: coach.user_name,
+      holderTeamKey: side.team_key,
+      holderTeamName: side.team,
+      opponentMemberUserId: opponent?.user_id,
+      opponentUserName: opponent?.user_name,
+      opponentTeamKey: other.team_key,
+      opponentTeamName: other.team,
+      season: game.season,
+      weekLabel: formatInGameWeekLabel(game.displayed_week, game.week),
+      apiPeriodKey: input.apiPeriodKey,
+      gameKey: String(game.key),
+      matchupContext: game.kind === "user_vs_user" ? "pvp" : "cpu",
+      ...extra,
+    };
+  };
+
+  interface Standing {
+    wins: number;
+    losses: number;
+    ties: number;
+    game: Game;
+    isHome: boolean;
+  }
+  const standings = new Map<number, Standing>();
+  const losing = new Map<number, number>();
+  const postseason = new Map<number, number>();
+  const pairs = new Map<string, { a: Member; b: Member; aHome: boolean; winsA: number; winsB: number; ties: number; total: number; game: Game; min: number }>();
+
+  const updateStanding = (coach: Member, game: Game, isHome: boolean) => {
+    const prev = standings.get(coach.user_id) ?? { wins: 0, losses: 0, ties: 0, game, isHome };
+    const diff = isHome ? game.home.score - game.away.score : game.away.score - game.home.score;
+    if (diff > 0) prev.wins += 1;
+    else if (diff < 0) prev.losses += 1;
+    else prev.ties += 1;
+    prev.game = game;
+    prev.isHome = isHome;
+    standings.set(coach.user_id, prev);
+  };
+
+  for (const game of games) {
+    const homeCoach = resolveHumanFromSide(game.home, index);
+    const awayCoach = resolveHumanFromSide(game.away, index);
+    const tied = game.home.score === game.away.score;
+    const homeWon = game.home.score > game.away.score;
+    const winner = tied ? undefined : homeWon ? homeCoach : awayCoach;
+    const loser = tied ? undefined : homeWon ? awayCoach : homeCoach;
+
+    if (winner && isPostseasonGame(game)) {
+      const count = (postseason.get(winner.user_id) ?? 0) + 1;
+      postseason.set(winner.user_id, count);
+      pushBestCandidate(best, coachCandidate("postseason_wins", count, game, homeWon));
+    }
+
+    if (game.kind !== "user_vs_user" || !homeCoach || !awayCoach || homeCoach.user_id === awayCoach.user_id) {
+      continue;
+    }
+
+    updateStanding(homeCoach, game, true);
+    updateStanding(awayCoach, game, false);
+
+    if (loser) {
+      const count = (losing.get(loser.user_id) ?? 0) + 1;
+      losing.set(loser.user_id, count);
+      if (winner) losing.set(winner.user_id, 0);
+      if (count >= 3) {
+        pushBestCandidate(best, coachCandidate("pvp_losing_streak", count, game, !homeWon));
+      }
+    } else {
+      losing.set(homeCoach.user_id, 0);
+      losing.set(awayCoach.user_id, 0);
+    }
+
+    const min = Math.min(homeCoach.user_id, awayCoach.user_id);
+    const max = Math.max(homeCoach.user_id, awayCoach.user_id);
+    const key = min + ":" + max;
+    const aIsHome = homeCoach.user_id === min;
+    const pair = pairs.get(key) ?? {
+      a: aIsHome ? homeCoach : awayCoach,
+      b: aIsHome ? awayCoach : homeCoach,
+      aHome: aIsHome,
+      winsA: 0,
+      winsB: 0,
+      ties: 0,
+      total: 0,
+      game,
+      min,
+    };
+    pair.total += 1;
+    if (tied) pair.ties += 1;
+    else if (winner?.user_id === min) pair.winsA += 1;
+    else pair.winsB += 1;
+    pair.game = game;
+    pair.aHome = aIsHome;
+    pairs.set(key, pair);
+
+    if (!tied) {
+      const box = boxes.get(game.key)?.box_score ?? game.box_score;
+      const homeQ = regulationQuarters(boxTeam(box, "Home"));
+      const awayQ = regulationQuarters(boxTeam(box, "Away"));
+      if (homeQ && awayQ) {
+        let homeTotal = 0;
+        let awayTotal = 0;
+        let deficit = 0;
+        let quarter = 0;
+        for (let i = 0; i < 4; i += 1) {
+          homeTotal += homeQ[i];
+          awayTotal += awayQ[i];
+          const d = homeWon ? awayTotal - homeTotal : homeTotal - awayTotal;
+          if (d > deficit) {
+            deficit = d;
+            quarter = i + 1;
+          }
+        }
+        const overtime = determineOvertime(box, {
+          home: { score: game.home.score },
+          away: { score: game.away.score },
+        });
+        if (deficit >= 8) {
+          const winnerScore = homeWon ? game.home.score : game.away.score;
+          const loserScore = homeWon ? game.away.score : game.home.score;
+          pushBestCandidate(
+            best,
+            coachCandidate("comeback_pvp", deficit, game, homeWon, {
+              displayValue:
+                getRecordDefinition("comeback_pvp")!.formatValue(deficit) + (overtime ? " in Overtime" : ""),
+              metadata: {
+                deficit,
+                quarter,
+                overtime,
+                scoreline: winnerScore + " to " + loserScore,
+              },
+            }),
+          );
+        }
+      }
+    }
+  }
+
+  const eligible = [...standings.values()].filter((s) => s.wins + s.losses + s.ties >= 5);
+  eligible.sort((x, y) => {
+    const xv = (x.wins + x.ties * 0.5) / (x.wins + x.losses + x.ties);
+    const yv = (y.wins + y.ties * 0.5) / (y.wins + y.losses + y.ties);
+    return yv - xv || y.wins - x.wins;
+  });
+  if (eligible.length > 0) {
+    const top = eligible[0];
+    const total = top.wins + top.losses + top.ties;
+    const value = ((top.wins + top.ties * 0.5) / total) * 100;
+    const record = top.wins + "-" + top.losses + (top.ties > 0 ? "-" + top.ties : "");
+    best.set(
+      "pvp_win_pct",
+      coachCandidate("pvp_win_pct", value, top.game, top.isHome, {
+        displayValue: getRecordDefinition("pvp_win_pct")!.formatValue(value) + " (" + record + ")",
+        metadata: { wins: top.wins, losses: top.losses, ties: top.ties, games: total },
+      }),
+    );
+  }
+
+  for (const [key, pair] of pairs) {
+    if (pair.total < (getRecordDefinition("rivalry_most_meetings")!.minSample ?? 1)) continue;
+    const series =
+      pair.a.user_name + " " + pair.winsA + ", " + pair.b.user_name + " " + pair.winsB +
+      (pair.ties > 0 ? ", " + pair.ties + " tied" : "");
+    pushBestCandidate(
+      best,
+      coachCandidate("rivalry_most_meetings", pair.total, pair.game, pair.aHome, {
+        holderKey: "pair:" + key,
+        displayValue: getRecordDefinition("rivalry_most_meetings")!.formatValue(pair.total) + " (" + series + ")",
+        metadata: { winsA: pair.winsA, winsB: pair.winsB, ties: pair.ties, totalMeetings: pair.total },
+      }),
+    );
+  }
+
+  return [...best.values()];
+}
+
+export function computeNewRecordCandidates(input: ComputeRecordsInput): RecordCandidate[] {
+  return computeAddedRecords(input, buildActiveCoachIndex(input.members));
+}
+
 export function computeRecordCandidates(input: ComputeRecordsInput): RecordCandidate[] {
   const index = buildActiveCoachIndex(input.members);
   const best = new Map<string, RecordCandidate>();
@@ -1154,5 +1391,7 @@ export function computeRecordCandidates(input: ComputeRecordsInput): RecordCandi
   computeChampionshipsAndAwards(input, index, best);
   computeRecruitingAndDraftRecords(input, index, best);
 
+  for (const candidate of computeAddedRecords(input, index)) best.set(candidate.recordKey, candidate);
+  /* The evaluator skips inactive categories; keeping their computation allows them to be restored. */
   return [...best.values()].sort((a, b) => a.recordKey.localeCompare(b.recordKey));
 }

@@ -1,3 +1,4 @@
+import { filterActiveRecords } from "@/lib/records/types";
 import { getRecordBookStore } from "@/bot/store/recordBookStore";
 import { CURRENT_GAME_VERSION } from "@/lib/coaches/seed";
 import { getCoachStore } from "@/lib/coaches/store";
@@ -48,7 +49,7 @@ export async function queueHallOfFameProposalsForSeasonClose(input: {
     loadHistoryData({ season: "all" }),
     loadHistoryData({ season: String(input.closingSeasonYear) }),
     input.leagueId
-      ? getRecordBookStore().listRecords(input.leagueId).catch(() => [])
+      ? getRecordBookStore().listRecords(input.leagueId).then(filterActiveRecords).catch(() => [])
       : Promise.resolve([]),
   ]);
 

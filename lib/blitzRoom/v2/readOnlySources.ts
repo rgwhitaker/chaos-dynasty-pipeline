@@ -1,3 +1,4 @@
+import { activeRecordKeys, filterActiveRecords } from "@/lib/records/types";
 import { readFileSync } from "node:fs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { BlockedCallEntry } from "./types";
@@ -505,13 +506,13 @@ export function createLiveReadOnlySources(options?: {
     },
 
     async listLeagueRecords() {
-      return selectAll("league_records", (q) => q.select("*").limit(200));
+      return filterActiveRecords(await selectAll("league_records", (q) => q.select("*").in("record_key", activeRecordKeys()).limit(200)));
     },
 
     async listLeagueRecordEvents(seasonYear: number) {
-      return selectAll("league_record_events", (q) =>
-        q.select("*").eq("season", seasonYear).order("created_at", { ascending: false }).limit(200),
-      );
+      return filterActiveRecords(await selectAll("league_record_events", (q) =>
+        q.select("*").in("record_key", activeRecordKeys()).eq("season", seasonYear).order("created_at", { ascending: false }).limit(200),
+      ));
     },
 
     async listSeasonPvpPicks(seasonYear: number) {

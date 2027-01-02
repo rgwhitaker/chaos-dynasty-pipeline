@@ -26,6 +26,7 @@ const dynastyScopeMod = loadTs("../lib/records/dynastyScope.ts");
 const commentaryPersonalitiesMod = loadTs("../lib/commentary/personalities.ts");
 const personasMod = loadTs("../lib/records/personas.ts", { "./types": typesMod, "@/lib/commentary/personalities": commentaryPersonalitiesMod });
 const storeMod = loadTs("./store/recordBookStore.ts", {
+  "../../lib/records/types": typesMod,
   "@/lib/supabase/service": {
     hasSupabaseServiceCredentials: () => false,
     getSupabaseServiceClient: () => {
@@ -41,6 +42,7 @@ const statKeysMod = loadTs("../lib/records/statKeys.ts");
 const weekScheduleMod = loadTs("../lib/weekSchedule.ts");
 const seasonLabelsMod = loadTs("../lib/season/labels.ts", { "@/lib/weekSchedule": weekScheduleMod });
 const computeMod = loadTs("../lib/records/compute.ts", {
+  "@/lib/dynasty/overtime": loadTs("../lib/dynasty/overtime.ts"),
   "@/lib/weekSchedule": weekScheduleMod,
   "@/lib/season/labels": seasonLabelsMod,
   "./types": typesMod,
@@ -225,7 +227,7 @@ test("getWeeklyRecordBookWatch returns posted + rolled_to_digest and formatRecor
   });
   await store.insertEvent({
     leagueId: 42,
-    recordKey: "mov_overall",
+    recordKey: "mov_pvp",
     category: "upsets_margins",
     eventKind: "broken",
     season: 2026,
