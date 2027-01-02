@@ -1,3 +1,4 @@
+import { activeRecordKeys, filterActiveRecords } from "../../lib/records/types";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
@@ -331,6 +332,7 @@ export class SupabaseRecordBookStore implements RecordBookStore {
       .select("*")
       .eq("league_id", leagueId)
       .in("alert_status", ["posted", "rolled_to_digest"])
+      .in("record_key", activeRecordKeys())
       .order("created_at", { ascending: false })
       .limit(limit);
     if (error) throw new Error("Failed to list recent league_record_events: " + error.message);
@@ -522,7 +524,7 @@ export class InMemoryRecordBookStore implements RecordBookStore {
   }
 
   async listRecentEvents(leagueId: number, limit = 15): Promise<LeagueRecordEventRow[]> {
-    return [...this.events.values()]
+    return filterActiveRecords([...this.events.values()])
       .filter(
         (e) =>
           e.leagueId === leagueId &&

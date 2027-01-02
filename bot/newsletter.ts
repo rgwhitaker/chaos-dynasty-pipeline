@@ -1,3 +1,4 @@
+import { filterActiveRecords } from "@/lib/records/types";
 import {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -369,7 +370,7 @@ export async function loadNewsletterInputs(options: {
       "rolled_to_digest",
       "pending",
     ]);
-    const pending = events.filter((e) => e.alertStatus === "pending");
+    const pending = filterActiveRecords(events).filter((e) => e.alertStatus === "pending");
     if (pending.length > 0) {
       const byMember = buildCoachDisplayNameMap(snapshot.links);
       const byTeam = buildCoachDisplayNameByTeamKey(snapshot.links);

@@ -1,3 +1,4 @@
+import { filterActiveRecords } from "@/lib/records/types";
 import type { Message } from "discord.js";
 import { getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
 import { logError } from "@/bot/logger";
@@ -95,7 +96,7 @@ export async function handleRecordBookRequest(
     const byTeam = buildCoachDisplayNameByTeamKey(resolvedLinks);
 
     const store = getRecordBookStore();
-    let records = await store.listRecords(leagueId, intent.category);
+    let records = filterActiveRecords(await store.listRecords(leagueId, intent.category));
 
     if (intent.recordKeyHint) {
       const exact = records.find((r) => r.recordKey === intent.recordKeyHint);

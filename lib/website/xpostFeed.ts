@@ -1,3 +1,4 @@
+import { activeRecordKeys, filterActiveRecords } from "@/lib/records/types";
 import { getCommentaryPersonalityById } from "@/lib/commentary/personalities";
 import { SEVERITY_HEAT_LABELS } from "@/lib/rumorMill/config";
 import type { RumorSeverityTier } from "@/lib/rumorMill/types";
@@ -447,7 +448,7 @@ export function buildXpostFeedItems(input: {
     const item = mapBlitzXpostRow(row, aliases);
     if (item && (!allowed || allowed.has(item.seasonYear))) items.push(item);
   }
-  for (const row of input.recordBookRows) {
+  for (const row of filterActiveRecords(input.recordBookRows)) {
     const item = mapRecordBookXpostRow(row, aliases);
     if (item && (!allowed || allowed.has(item.seasonYear))) items.push(item);
   }
@@ -591,6 +592,7 @@ export async function loadXpostFeedRows(
         .select(RECORD_BOOK_XPOST_FEED_SELECT)
         .eq("league_id", input.leagueId)
         .eq("alert_status", "posted")
+        .in("record_key", activeRecordKeys())
         .not("broadcast_copy", "is", null);
       if (input.seasonYears) q = q.in("season", input.seasonYears);
       const { data, error } = await q.order("posted_at", { ascending: false }).limit(XPOST_FEED_FETCH_LIMIT);

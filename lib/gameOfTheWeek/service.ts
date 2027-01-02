@@ -1,3 +1,4 @@
+import { filterActiveRecords } from "@/lib/records/types";
 import { gunzipSync } from "node:zlib";
 import type { Game, Standing } from "cfb27-dynasty";
 import { getLeagueConfig } from "@/bot/config";
@@ -160,7 +161,7 @@ export async function loadGotwLeagueData(): Promise<GotwLeagueData> {
   }
 
   const recordsByTeamKey = new Map<number, string[]>();
-  const records = supaReady && leagueId ? await safe(() => getRecordBookStore().listRecords(leagueId), []) : [];
+  const records = supaReady && leagueId ? await safe(() => getRecordBookStore().listRecords(leagueId).then(filterActiveRecords), []) : [];
   for (const r of records) {
     if (r.holderTeamKey === undefined || r.holderTeamKey === null) continue;
     const list = recordsByTeamKey.get(r.holderTeamKey) ?? [];

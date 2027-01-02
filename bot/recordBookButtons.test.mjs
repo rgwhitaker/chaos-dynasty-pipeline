@@ -30,11 +30,12 @@ const typesMod = loadInVm("../lib/records/types.ts", (name) => nodeRequire(name)
 const coachNameMod = loadInVm("../lib/dynasty/coachName.ts", (name) => nodeRequire(name));
 
 const CATEGORIES = typesMod.RECORD_CATEGORIES;
+const activeKeys = typesMod.activeRecordKeys();
 
 function makeRecord(category, index, overrides = {}) {
   return {
     leagueId: 42,
-    recordKey: category + "_key_" + index,
+    recordKey: activeKeys.filter((k) => typesMod.RECORD_CATALOG[k].category === category)[index] ?? typesMod.activeRecordKeys()[index % typesMod.activeRecordKeys().length],
     category,
     scope: "single_game",
     comparison: "higher",
@@ -70,7 +71,7 @@ function productionLikeRecords() {
   for (const cat of CATEGORIES) {
     for (let i = 0; i < COUNTS[cat]; i += 1) rows.push(makeRecord(cat, i));
   }
-  const upset = rows.find((r) => r.category === "upsets_margins" && r.recordKey === "upsets_margins_key_1");
+  const upset = rows.filter((r) => r.category === "upsets_margins")[1];
   Object.assign(upset, {
     recordKey: "upset_poll_rank",
     displayLabel: "Biggest Poll-Rank Upset",

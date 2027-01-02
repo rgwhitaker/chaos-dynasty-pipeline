@@ -1,3 +1,4 @@
+import { filterActiveRecords } from "@/lib/records/types";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -304,8 +305,8 @@ async function renderBrowserPayload(
 
   if (mode.kind === "highlights") {
     const [records, recentEvents] = await Promise.all([
-      store.listRecords(ctx.leagueId),
-      store.listRecentEvents(ctx.leagueId, 8),
+      store.listRecords(ctx.leagueId).then(filterActiveRecords),
+      store.listRecentEvents(ctx.leagueId, 8).then(filterActiveRecords),
     ]);
     const embed = buildHighlightsEmbed(records, recentEvents, byMember, byTeam);
     return {
@@ -314,7 +315,7 @@ async function renderBrowserPayload(
     };
   }
 
-  const records = await store.listRecords(ctx.leagueId, mode.category);
+  const records = filterActiveRecords(await store.listRecords(ctx.leagueId, mode.category));
   const { embed, totalPages } = buildCategoryEmbed(mode.category, records, mode.page, byMember, byTeam);
   return {
     embeds: [embed],

@@ -18,6 +18,7 @@ function loadTs(relPath, deps = {}) {
     console, process, Buffer, Date, Math, JSON, Map, Set, Array, Object, Number, String, Boolean, RegExp, Error, Promise, structuredClone, setTimeout, clearTimeout,
   })(mod.exports, (name) => {
     if (name in deps) return deps[name];
+    if (name === "@/lib/records/types") return createTsLoader().load("lib/records/types.ts");
     throw new Error(`Unexpected import: ${name}`);
   }, mod);
   return mod.exports;

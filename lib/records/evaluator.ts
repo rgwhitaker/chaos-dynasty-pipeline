@@ -1,4 +1,5 @@
 import {
+  activeRecordKeys,
   getRecordDefinition,
   type LeagueRecordEventRow,
   type LeagueRecordRow,
@@ -58,6 +59,9 @@ function clearsHistoricDebut(def: RecordDefinition, value: number): boolean {
 }
 
 function meetsMinSample(def: RecordDefinition, candidate: RecordCandidate): boolean {
+  if (def.key === "pvp_win_pct" && def.minSample !== undefined) {
+    return Number(candidate.metadata?.games ?? 0) >= def.minSample;
+  }
   if (def.minSample !== undefined) {
     if (def.comparison === "lower") {
       if (candidate.value < def.minSample) return false;
@@ -101,9 +105,10 @@ export function evaluateRecordBatch(input: EvaluateRecordBatchInput): EvaluatedR
   const upsertedRecords: LeagueRecordRow[] = [];
   const rawEvents: Array<Omit<LeagueRecordEventRow, "id" | "createdAt" | "updatedAt">> = [];
 
+  const active = new Set(activeRecordKeys());
   for (const candidate of input.candidates) {
     const def = getRecordDefinition(candidate.recordKey);
-    if (!def) continue;
+    if (!def || !active.has(candidate.recordKey)) continue;
 
     if (
       input.dynastyStartYear !== undefined &&
@@ -118,7 +123,7 @@ export function evaluateRecordBatch(input: EvaluateRecordBatchInput): EvaluatedR
     const displayValue = candidate.displayValue ?? def.formatValue(candidate.value);
 
     /* Career eligibility: require >= 2 user seasons unless beating an already-established career baseline */
-    if (def.scope === "career" && !existing && (candidate.userSeasonCount ?? 0) < 2) {
+    if (def.scope === "career" && def.key !== "postseason_wins" && !existing && (candidate.userSeasonCount ?? 0) < 2) {
       continue;
     }
 
@@ -192,6 +197,90 @@ export function evaluateRecordBatch(input: EvaluateRecordBatchInput): EvaluatedR
       continue;
     }
 
+    /* Win percentage reflects the current all-time leader, and can fall when that coach loses. */
+    if (
+      existing &&
+      def.key === "pvp_win_pct" &&
+      !beatsExisting(def, candidate.value, existing.currentValue)
+    ) {
+      const sameHolder = candidate.holderKey === existing.holderKey;
+      if (
+        sameHolder &&
+        candidate.value === existing.currentValue &&
+        displayValue === existing.displayValue
+      ) {
+        continue;
+      }
+      const tieWithDifferentHolder = !sameHolder && candidate.value === existing.currentValue;
+      if (!tieWithDifferentHolder) {
+        const refreshed: LeagueRecordRow = {
+          ...existing,
+          currentValue: candidate.value,
+          displayValue,
+          holderKey: candidate.holderKey,
+          holderMemberUserId: candidate.holderMemberUserId,
+          holderUserName: candidate.holderUserName,
+          holderTeamKey: candidate.holderTeamKey,
+          holderTeamName: candidate.holderTeamName,
+          opponentMemberUserId: candidate.opponentMemberUserId,
+          opponentUserName: candidate.opponentUserName,
+          opponentTeamKey: candidate.opponentTeamKey,
+          opponentTeamName: candidate.opponentTeamName,
+          season: candidate.season,
+          weekLabel: candidate.weekLabel,
+          apiPeriodKey: candidate.apiPeriodKey,
+          gameKey: candidate.gameKey,
+          achievedAt: nowIso,
+          tiedHolders: [],
+          metadata: candidate.metadata ?? {},
+        };
+        if (!sameHolder) {
+          refreshed.brokenFromValue = existing.currentValue;
+          refreshed.brokenFromDisplayValue = existing.displayValue;
+          refreshed.brokenFromHolderKey = existing.holderKey;
+          refreshed.brokenFromMemberUserId = existing.holderMemberUserId;
+          refreshed.brokenFromUserName = existing.holderUserName;
+          refreshed.brokenFromTeamName = existing.holderTeamName;
+          refreshed.brokenFromPlayerName = existing.holderPlayerName;
+          refreshed.isBaseline = false;
+          rawEvents.push({
+            leagueId: input.leagueId,
+            recordKey: def.key,
+            category: def.category,
+            eventKind: "broken",
+            season: input.season,
+            periodId: input.periodId,
+            weekLabel: candidate.weekLabel,
+            apiPeriodKey: input.apiPeriodKey,
+            gameKey: candidate.gameKey,
+            holderKey: candidate.holderKey,
+            holderMemberUserId: candidate.holderMemberUserId,
+            holderUserName: candidate.holderUserName,
+            holderTeamKey: candidate.holderTeamKey,
+            holderTeamName: candidate.holderTeamName,
+            opponentMemberUserId: candidate.opponentMemberUserId,
+            opponentUserName: candidate.opponentUserName,
+            opponentTeamName: candidate.opponentTeamName,
+            previousValue: existing.currentValue,
+            previousDisplayValue: existing.displayValue,
+            previousHolderKey: existing.holderKey,
+            previousMemberUserId: existing.holderMemberUserId,
+            previousUserName: existing.holderUserName,
+            previousTeamName: existing.holderTeamName,
+            newValue: candidate.value,
+            newDisplayValue: displayValue,
+            priorityTier: def.priorityTier,
+            priorityScore: computePriorityScore(def, candidate, true, existing.currentValue),
+            alertStatus: "pending",
+            attempts: 0,
+            metadata: candidate.metadata ?? {},
+          });
+        }
+        upsertedRecords.push(refreshed);
+        continue;
+      }
+    }
+
     /* Tie by a different holder */
     if (candidate.value === existing.currentValue && candidate.holderKey !== existing.holderKey) {
       const alreadyTied = existing.tiedHolders.some((t) => t.holderKey === candidate.holderKey);
@@ -217,7 +306,12 @@ export function evaluateRecordBatch(input: EvaluateRecordBatchInput): EvaluatedR
         tiedHolders: updatedTies,
       });
 
-      const alertStatus: RecordAlertStatus = def.alertOnTier1Tie ? "pending" : "rolled_to_digest";
+      const alertStatus: RecordAlertStatus =
+        def.key === "rivalry_most_meetings"
+          ? "suppressed_self_extension"
+          : def.alertOnTier1Tie
+            ? "pending"
+            : "rolled_to_digest";
       const priorityScore = computePriorityScore(def, candidate, false, existing.currentValue);
       rawEvents.push({
         leagueId: input.leagueId,
@@ -321,6 +415,10 @@ export function evaluateRecordBatch(input: EvaluateRecordBatchInput): EvaluatedR
         alertStatus = "suppressed_self_extension";
       } else {
         alertStatus = "pending";
+      }
+
+      if (def.key === "rivalry_most_meetings") {
+        alertStatus = "suppressed_self_extension";
       }
 
       /* Always silently update currentValue; preserve lastAnnouncedValue until posted or rolled to digest */

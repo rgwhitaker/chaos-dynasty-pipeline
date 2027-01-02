@@ -1,3 +1,4 @@
+import { filterActiveRecords } from "@/lib/records/types";
 import type {
   Game,
   League,
@@ -422,10 +423,10 @@ export async function loadDashboardData(
         ? safe(() => getNewsletterEditionStore().getLatestPublished(core.leagueId), undefined)
         : Promise.resolve(undefined),
       supaReady
-        ? safe(() => getRecordBookStore().listRecords(core.leagueId), [])
+        ? safe(() => getRecordBookStore().listRecords(core.leagueId).then(filterActiveRecords), [])
         : Promise.resolve([]),
       supaReady
-        ? safe(() => getRecordBookStore().listRecentEvents(core.leagueId, 5), [])
+        ? safe(() => getRecordBookStore().listRecentEvents(core.leagueId, 5).then(filterActiveRecords), [])
         : Promise.resolve([]),
       safe(() => getDynastyApiClient().listSchedule({ season: core.seasonYear }, { timeoutMs: 4_000 }), undefined),
       safe(() => getDynastyApiClient().listRosters({ scope: "user" }, { timeoutMs: 4_000 }), undefined),
@@ -723,9 +724,9 @@ export async function loadRecordsData(): Promise<RecordsPageData> {
   const core = await loadCoreLeagueBundle();
   const supaReady = hasSupabaseServiceCredentials();
   const [records, recentEvents] = await Promise.all([
-    supaReady ? safe(() => getRecordBookStore().listRecords(core.leagueId), []) : Promise.resolve([]),
+    supaReady ? safe(() => getRecordBookStore().listRecords(core.leagueId).then(filterActiveRecords), []) : Promise.resolve([]),
     supaReady
-      ? safe(() => getRecordBookStore().listRecentEvents(core.leagueId, 15), [])
+      ? safe(() => getRecordBookStore().listRecentEvents(core.leagueId, 15).then(filterActiveRecords), [])
       : Promise.resolve([]),
   ]);
 
@@ -781,7 +782,7 @@ export async function loadTeamDetailData(rawSlug: string): Promise<TeamDetailPag
     safe(() => getDynastyApiClient().listRosters({ scope: "user" }, { timeoutMs: 5_000 }), undefined),
     safe(() => getDynastyApiClient().listRecruitingClasses(undefined, { timeoutMs: 5_000 }), undefined),
     safe(() => getDynastyApiClient().listRecruits(undefined, { timeoutMs: 5_000 }), undefined),
-    supaReady ? safe(() => getRecordBookStore().listRecords(core.leagueId), []) : Promise.resolve([]),
+    supaReady ? safe(() => getRecordBookStore().listRecords(core.leagueId).then(filterActiveRecords), []) : Promise.resolve([]),
     supaReady ? safe(() => getEloStore().load(core.leagueId), undefined) : Promise.resolve(undefined),
   ]);
 

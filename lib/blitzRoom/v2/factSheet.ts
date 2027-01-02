@@ -1,3 +1,4 @@
+import { filterActiveRecords } from "@/lib/records/types";
 import { gunzipSync } from "node:zlib";
 import { formatGranularWeekLabel, formatInGameWeekLabel } from "@/lib/season/labels";
 import { detectByes, previousGameWeekIndex, specialWeekFraming } from "./specialWeek";
@@ -188,8 +189,8 @@ export async function buildFactSheet(input: FactSheetInput): Promise<FactSheet> 
     sources.listPlayerSeasonAnalytics(seasonYear).catch(recordSourceError("listPlayerSeasonAnalytics", [])),
     sources.listEloRatings().catch(recordSourceError("listEloRatings", [])),
     sources.listEloHistory(seasonYear).catch(recordSourceError("listEloHistory", [])),
-    sources.listLeagueRecords().catch(recordSourceError("listLeagueRecords", [])),
-    sources.listLeagueRecordEvents(seasonYear).catch(recordSourceError("listLeagueRecordEvents", [])),
+    sources.listLeagueRecords().then(filterActiveRecords).catch(recordSourceError("listLeagueRecords", [])),
+    sources.listLeagueRecordEvents(seasonYear).then(filterActiveRecords).catch(recordSourceError("listLeagueRecordEvents", [])),
     sources.listSeasonPvpPicks(seasonYear).catch(recordSourceError("listSeasonPvpPicks", [])),
     sources.listEpisodeMemory(seasonYear).catch(recordSourceError("listEpisodeMemory", [])),
     sources.listNarratives(seasonYear).catch(recordSourceError("listNarratives", [])),

@@ -45,6 +45,7 @@ import {
   type RecordCopyContext,
 } from "@/lib/records/personas";
 import {
+  filterActiveRecords,
   getRecordDefinition,
   type DraftResultRecord,
   type LeagueRecordEventRow,
@@ -160,7 +161,7 @@ export async function processLeagueRecordBook(
   const dataVersion = snapshot.response.data_version;
 
   const syncState = await store.getSyncState(leagueId);
-  const existingPending = await store.listPendingEvents(leagueId);
+  const existingPending = filterActiveRecords(await store.listPendingEvents(leagueId));
 
   /* Fast skip when unchanged and no pending/failed alerts remain */
   if (
@@ -309,7 +310,7 @@ export async function processLeagueRecordBook(
   }
 
   /* Post pending alerts immediately only when organic pacing is disabled; otherwise scheduled drops deliver them. */
-  const pendingEvents = await store.listPendingEvents(leagueId);
+  const pendingEvents = filterActiveRecords(await store.listPendingEvents(leagueId));
   const alertsPosted = isOrganicPacingEnabled()
     ? 0
     : await deliverPendingRecordAlerts(client, store, {
@@ -351,7 +352,8 @@ export async function deliverPendingRecordAlerts(
     spacingMs?: number;
   },
 ): Promise<number> {
-  if (options.pendingEvents.length === 0) return 0;
+  const pendingToDeliver = filterActiveRecords(options.pendingEvents);
+  if (pendingToDeliver.length === 0) return 0;
 
   const channelId = getAnnounceChannelId() ?? getStatusChannelId();
   if (!channelId) {
@@ -377,7 +379,7 @@ export async function deliverPendingRecordAlerts(
   let posted = 0;
   const sharedUsedByWeek = new Map<string, number>();
 
-  for (const evt of options.pendingEvents) {
+  for (const evt of pendingToDeliver) {
     /* Option A locked shared #lobby cap across Record Book + Blitz Room (2/wk normal, 3 Championship/Draft) */
     const weekKey = evt.season + ":" + evt.periodId;
     let remainingSlots: number;
@@ -520,7 +522,7 @@ export async function deliverPendingRecordAlerts(
       sharedUsedByWeek.set(weekKey, Math.max(0, (sharedUsedByWeek.get(weekKey) ?? 1) - 1));
       logBot("Posted Record Book alert for " + evt.recordKey + " (" + persona.displayName + ").");
 
-      if (posted < options.pendingEvents.length && (options.spacingMs ?? 0) > 0) {
+      if (posted < pendingToDeliver.length && (options.spacingMs ?? 0) > 0) {
         await sleep(options.spacingMs!);
       }
     } catch (error) {
@@ -626,7 +628,7 @@ export async function getWeeklyRecordBookWatch(
     };
   };
 
-  const mapped = events.map(mapEntry);
+  const mapped = filterActiveRecords(events).map(mapEntry);
   return {
     leagueId,
     season,
@@ -693,7 +695,7 @@ export async function deliverOneRecordBookAlertDrop(
   if (!parsed) return { posted: false, reason: "invalid_period_key" };
   const leagueId = parsed.leagueId;
   const store = deps?.store ?? getRecordBookStore();
-  const pending = await store.listPendingEvents(leagueId);
+  const pending = filterActiveRecords(await store.listPendingEvents(leagueId));
   if (pending.length === 0) {
     return { posted: false, reason: "no_pending_alert" };
   }

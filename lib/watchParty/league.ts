@@ -1,3 +1,4 @@
+import { filterActiveRecords } from "@/lib/records/types";
 import type { Game } from "cfb27-dynasty";
 import { getLeagueConfig } from "@/bot/config";
 import { isDynastySyncAccount, resolveCoachDisplayName } from "@/bot/dynastyMembers";
@@ -183,7 +184,7 @@ export async function loadWatchLeague(): Promise<WatchLeague> {
     }
   }
 
-  const records = supaReady && leagueId ? await safe(() => getRecordBookStore().listRecords(leagueId), []) : [];
+  const records = supaReady && leagueId ? await safe(() => getRecordBookStore().listRecords(leagueId).then(filterActiveRecords), []) : [];
 
   const games: WatchGame[] = pvpRaw.map((g) => {
     const homeCoach = coachByMember.get(g.home.user_id)!;
