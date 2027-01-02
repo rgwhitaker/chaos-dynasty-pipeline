@@ -30,6 +30,7 @@ import {
 import { runPortalAiScout } from "./aiScout";
 import { evaluateDealbreakerCompatibility } from "./compatibility";
 import { buildDemoPortalProspects } from "./demoData";
+import { buildSimulatedPortalProspects } from "./simulatedPortal";
 import {
   analyzeRosterNeeds,
   computeExpectedNil,
@@ -51,6 +52,7 @@ import { getPortalScoutStore } from "./store";
 import type {
   PortalCoachSummary,
   PortalDataSourceMode,
+  PortalDemoKind,
   PortalFitResult,
   PortalProspect,
   PortalScoutAiResult,
@@ -193,6 +195,7 @@ async function loadLatestPeriodSnapshots(dynastyId: string): Promise<{
 async function loadLatestFullRosterSnapshot(dynastyId: string): Promise<{
   players: RawFullRosterPlayer[];
   periodKey: string | null;
+  weekIndex?: number | null;
 }> {
   if (!hasSupabaseServiceCredentials()) {
     return { players: [], periodKey: null };
@@ -202,12 +205,13 @@ async function loadLatestFullRosterSnapshot(dynastyId: string): Promise<{
     const client = getSupabaseServiceClient();
     const { data: idxRow } = await client
       .from("dynasty_period_storage_objects")
-      .select("storage_bucket, storage_path, period_key")
+      .select("storage_bucket, storage_path, period_key, week_index")
       .eq("dynasty_id", dynastyId)
       .eq("endpoint", FULL_ROSTER_ENDPOINT)
       .eq("scope", FULL_ROSTER_SCOPE)
       .order("season_year", { ascending: false })
-      .order("week_index", { ascending: false })
+      .order("week_index", { ascending: false, nullsFirst: false })
+      .order("captured_at", { ascending: false })
       .limit(1)
       .maybeSingle();
 
@@ -217,13 +221,14 @@ async function loadLatestFullRosterSnapshot(dynastyId: string): Promise<{
 
     const storagePath = String(idxRow.storage_path);
     const periodKey = idxRow.period_key ? String(idxRow.period_key) : null;
+    const weekIndex = idxRow.week_index === null || idxRow.week_index === undefined ? null : Number(idxRow.week_index);
 
     if (
       fullRosterCache &&
       fullRosterCache.storagePath === storagePath &&
       fullRosterCache.expiresAt > Date.now()
     ) {
-      return { players: fullRosterCache.players, periodKey: fullRosterCache.periodKey };
+      return { players: fullRosterCache.players, periodKey: fullRosterCache.periodKey, weekIndex };
     }
 
     const { data: blob, error } = await client.storage
@@ -250,7 +255,7 @@ async function loadLatestFullRosterSnapshot(dynastyId: string): Promise<{
       players,
     };
 
-    return { players, periodKey };
+    return { players, periodKey, weekIndex };
   } catch {
     return { players: [], periodKey: null };
   }
@@ -423,6 +428,31 @@ export function hashFiltersForCache(input: {
   return createHash("sha256").update(canonical).digest("hex").slice(0, 16);
 }
 
+function aiCacheHashForDemo(
+  filtersHash: string,
+  demoKind: PortalDemoKind | undefined,
+  prospects: readonly PortalProspect[],
+): string {
+  if (demoKind !== "simulated_real") return filtersHash;
+  return createHash("sha256")
+    .update(JSON.stringify({ kind: demoKind, filtersHash, prospects: prospects.map((p) => [p.prospectKey, p.name, p.overall, p.transferFrom]) }))
+    .digest("hex")
+    .slice(0, 16);
+}
+
+export function selectPortalDemoProspects(input: {
+  players: readonly RawFullRosterPlayer[];
+  memberByTeamName: ReadonlyMap<string, { teamKey: number; teamName: string; coachName: string }>;
+  teamNameByKey: ReadonlyMap<number, string>;
+  periodKey: string;
+  periodLabel?: string;
+}): { prospects: PortalProspect[]; demoKind: PortalDemoKind } {
+  if (input.players.length > 0) {
+    return { prospects: buildSimulatedPortalProspects(input), demoKind: "simulated_real" };
+  }
+  return { prospects: buildDemoPortalProspects(input.memberByTeamName), demoKind: "sample" };
+}
+
 export interface LoadPortalScoutBoardInput {
   requestedSource?: string | null;
   upsideWeight?: number;
@@ -569,6 +599,8 @@ export async function loadPortalScoutBoard(
   const rosterPeriodLabel = fullRosterBundle.periodKey;
 
   let prospects: PortalProspect[];
+  let demoKind: PortalDemoKind | undefined;
+  let demoPeriodLabel: string | undefined;
   if (sourceMode === "portal") {
     prospects = rawTransfers.map((r) =>
       normalizeRawRecruit(
@@ -590,7 +622,21 @@ export async function loadPortalScoutBoard(
       ),
     );
   } else {
-    prospects = buildDemoPortalProspects(memberByTeamName);
+    if (fullRosterBundle.players.length > 0) {
+      demoPeriodLabel =
+        typeof fullRosterBundle.weekIndex === "number"
+          ? formatInGameWeekLabel(fullRosterBundle.weekIndex)
+          : fullRosterBundle.periodKey ?? undefined;
+    }
+    const demo = selectPortalDemoProspects({
+      players: fullRosterBundle.players,
+      memberByTeamName,
+      teamNameByKey,
+      periodKey: fullRosterBundle.periodKey || snapshotBundle.periodKey,
+      periodLabel: demoPeriodLabel,
+    });
+    prospects = demo.prospects;
+    demoKind = demo.demoKind;
   }
 
   const rosterMatchCount = prospects.filter((p) => p.rosterMatched).length;
@@ -693,7 +739,7 @@ export async function loadPortalScoutBoard(
             discordUserId: coach.discordUserId,
             mode,
             sourceMode,
-            filtersHash: hashFiltersForCache({}),
+            filtersHash: aiCacheHashForDemo(hashFiltersForCache({}), demoKind, prospects),
           })
           .catch(() => null),
       ]);
@@ -709,6 +755,8 @@ export async function loadPortalScoutBoard(
 
   return {
     sourceMode,
+    ...(demoKind ? { demoKind } : {}),
+    ...(demoPeriodLabel ? { demoPeriodLabel } : {}),
     availableModes,
     portalOpen,
     portalCount: rawTransfers.length,
@@ -769,14 +817,14 @@ export async function runScoutForMe(input: {
     },
   });
 
-  const filtersHash = hashFiltersForCache({
+  const filtersHash = aiCacheHashForDemo(hashFiltersForCache({
     position: input.filters?.position,
     archetype: input.filters?.archetype,
     minStars: input.filters?.minStars,
     classYear: input.filters?.classYear,
     devTrait: input.filters?.devTrait,
     leaderboard: input.filters?.leaderboard,
-  });
+  }), board.demoKind, board.prospects);
 
   const store = getPortalScoutStore();
   if (store && !input.forceRefresh) {
@@ -824,6 +872,7 @@ export async function runScoutForMe(input: {
         mode,
         upsideWeight,
         sourceMode: board.sourceMode,
+        demoKind: board.demoKind,
         positionNeeds: board.positionNeeds,
         candidates,
         fitByKey: board.fitByProspectKey,

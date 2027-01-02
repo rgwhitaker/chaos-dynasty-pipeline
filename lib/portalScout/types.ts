@@ -1,6 +1,7 @@
 export type PortalScoutMode = "win_now" | "balanced" | "development";
 
 export type PortalDataSourceMode = "portal" | "hs_fallback" | "demo";
+export type PortalDemoKind = "simulated_real" | "sample";
 
 export type CompatibilityTier =
   | "great_fit"
@@ -199,6 +200,8 @@ export interface PortalCoachSummary {
 
 export interface PortalScoutBoardPayload {
   sourceMode: PortalDataSourceMode;
+  demoKind?: PortalDemoKind;
+  demoPeriodLabel?: string;
   availableModes: PortalDataSourceMode[];
   portalOpen: boolean;
   portalCount: number;
