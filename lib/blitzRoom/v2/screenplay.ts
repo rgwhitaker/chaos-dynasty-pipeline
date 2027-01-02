@@ -78,6 +78,7 @@ export function parseScreenplay(raw: string): ScreenplayParseResult {
   const unknownSpeakers: string[] = [];
   let segment: BlitzSegment = "rounds";
   let topic: BlitzV2Topic = "other";
+  let sectionKey: string | undefined;
   let title = "";
   let sawMarker = false;
 
@@ -95,6 +96,10 @@ export function parseScreenplay(raw: string): ScreenplayParseResult {
       if (sec) {
         segment = sec.segment;
         topic = sec.topic;
+        sectionKey = sec.topic;
+        if (sec.topic === "other" && marker.trim().toUpperCase().startsWith("BIT")) {
+          sectionKey = "bit:" + marker.trim().slice(3).replace(/^[:\s]+/, "").trim().toLowerCase().replace(/[\s_]+/g, " ");
+        }
         sawMarker = true;
         continue;
       }
@@ -115,7 +120,7 @@ export function parseScreenplay(raw: string): ScreenplayParseResult {
     }
     const body = sp[2].replace(/\*\*/g, "").trim();
     if (!body) continue;
-    turns.push({ speaker, text: body, segment });
+    turns.push({ speaker, text: body, segment, ...(sectionKey ? { sectionKey } : {}) });
     topics.push(topic);
   }
 

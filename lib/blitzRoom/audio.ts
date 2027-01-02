@@ -23,9 +23,9 @@ export const SPEECH_ENCODE_ARGS: readonly string[] = Object.freeze([
   "40k",
 ]);
 export const INTRO_DELAY_MS = 5500;
-export const DEFAULT_SPEAKER_CHANGE_PAUSE_MS = 150;
-export const DEFAULT_SAME_SPEAKER_PAUSE_MS = 150;
-export const DEFAULT_SEGMENT_TRANSITION_PAUSE_MS = 400;
+export const DEFAULT_SPEAKER_CHANGE_PAUSE_MS = 350;
+export const DEFAULT_SAME_SPEAKER_PAUSE_MS = 300;
+export const DEFAULT_SEGMENT_TRANSITION_PAUSE_MS = 600;
 /** Realistic beat while Dev pulls something up in the booth before answering a lookup. */
 export const DEV_LOOKUP_PAUSE_MS = 1_050;
 /** Clean silence pad after the preceding speaker finishes before the transition sting starts. */
@@ -65,6 +65,32 @@ export function computeStingWindow(
 export interface PauseTurnRef {
   speaker: BlitzSpeaker;
   segment?: BlitzSegment;
+  sectionKey?: string;
+}
+
+function segmentKeyOf(turn: PauseTurnRef): string | undefined {
+  if (turn.segment === "disclosure") return "disclosure";
+  return turn.sectionKey ?? turn.segment;
+}
+
+function changesSegment(turn: PauseTurnRef, next: PauseTurnRef): boolean {
+  const before = segmentKeyOf(turn);
+  const after = segmentKeyOf(next);
+  return Boolean(before && after && before !== after);
+}
+
+/** True when moving into a deep dive, preview, bit, Vinny or close segment. */
+export function isStingTransition(turn: PauseTurnRef, next: PauseTurnRef): boolean {
+  if (!changesSegment(turn, next)) return false;
+  const key = segmentKeyOf(next);
+  return (
+    key === "pvp_deep_dive" ||
+    key === "pvp_preview" ||
+    key === "vinny" ||
+    key === "close" ||
+    key === "rounds" ||
+    Boolean(key && key.startsWith("bit:"))
+  );
 }
 
 /**
@@ -81,7 +107,7 @@ export function pauseBetweenTurnsMs(
   if (next.speaker === "dev" && turn.speaker !== "dev") {
     return DEV_LOOKUP_PAUSE_MS;
   }
-  if (turn.segment && next.segment && turn.segment !== next.segment) {
+  if (changesSegment(turn, next)) {
     return DEFAULT_SEGMENT_TRANSITION_PAUSE_MS;
   }
   if (turn.speaker !== next.speaker) {
@@ -220,6 +246,8 @@ export interface MixFilterGraphInput {
   vinnyStartMs: number | null;
   /** Exact sting start time relative to the voice track; defaults to vinnyStartMs when omitted. */
   stingStartMs?: number | null;
+  /** All sting start times relative to the voice track. */
+  stingStartsMs?: readonly number[];
   introDelayMs?: number;
 }
 
@@ -229,7 +257,10 @@ export function buildMixFilterGraph(input: MixFilterGraphInput): {
 } {
   const introDelayMs = input.introDelayMs ?? INTRO_DELAY_MS;
   const effectiveStingStartMs = input.stingStartMs ?? input.vinnyStartMs;
-  const applySting = input.hasSting && effectiveStingStartMs !== null && effectiveStingStartMs >= 0;
+  const effectiveStarts = (
+    input.stingStartsMs ?? (effectiveStingStartMs !== null ? [effectiveStingStartMs] : [])
+  ).filter((start) => Number.isFinite(start) && start >= 0);
+  const applySting = input.hasSting && effectiveStarts.length > 0;
 
   if (!input.hasIntro && !applySting) {
     return { filterComplex: null, outputLabel: "0:a" };
@@ -249,10 +280,25 @@ export function buildMixFilterGraph(input: MixFilterGraphInput): {
 
   if (applySting) {
     const stingInputIdx = input.hasIntro ? 2 : 1;
-    const stingDelayMs = Math.max(0, Math.round((effectiveStingStartMs ?? 0) + (input.hasIntro ? introDelayMs : 0)));
+    let combinedSting = "[sting_delayed]";
+    if (effectiveStarts.length === 1) {
+      const stingDelayMs = Math.max(0, Math.round(effectiveStarts[0] + (input.hasIntro ? introDelayMs : 0)));
+      stages.push("[" + stingInputIdx + ":a]adelay=" + stingDelayMs + ":all=1[sting_delayed]");
+    } else {
+      const count = effectiveStarts.length;
+      const splitLabels = effectiveStarts.map((_, i) => "[sting_split_" + i + "]");
+      stages.push("[" + stingInputIdx + ":a]asplit=" + count + splitLabels.join(""));
+      const delayedLabels = effectiveStarts.map((start, i) => {
+        const stingDelayMs = Math.max(0, Math.round(start + (input.hasIntro ? introDelayMs : 0)));
+        const label = "[sting_delayed_" + i + "]";
+        stages.push(splitLabels[i] + "adelay=" + stingDelayMs + ":all=1" + label);
+        return label;
+      });
+      stages.push(delayedLabels.join("") + "amix=inputs=" + count + ":normalize=0:duration=longest[stings_combined]");
+      combinedSting = "[stings_combined]";
+    }
     stages.push(
-      "[" + stingInputIdx + ":a]adelay=" + stingDelayMs + ":all=1[sting_delayed]",
-      "[" + currentVoiceLabel + "][sting_delayed]amix=inputs=2:normalize=0:duration=longest[mixed_final]",
+      "[" + currentVoiceLabel + "]" + combinedSting + "amix=inputs=2:normalize=0:duration=longest[mixed_final]",
     );
     currentVoiceLabel = "mixed_final";
   }
@@ -327,6 +373,7 @@ async function probeDurationSec(filePath: string, ffprobePath: string): Promise<
 export interface StitchTurnAudioInput {
   speaker: BlitzSpeaker;
   segment?: BlitzSegment;
+  sectionKey?: string;
   pauseAfterMs?: number;
   mp3Buffer: Buffer;
 }
@@ -349,6 +396,7 @@ export interface StitchBlitzAudioResult {
   usedSting: boolean;
   vinnyStartMs: number | null;
   stingStartMs?: number | null;
+  stingStartsMs?: number[];
 }
 
 export async function stitchBlitzAudio(
@@ -366,20 +414,31 @@ export async function stitchBlitzAudio(
     const assets = await resolveMusicAssets(publicDir, options.musicEnabled);
     const speakerChangePauseMs = options.speakerChangePauseMs ?? DEFAULT_SPEAKER_CHANGE_PAUSE_MS;
 
-    const firstVinnyIdx = options.turns.findIndex((t) => t.segment === "vinny");
+    const stingIndexes = new Set<number>();
+    if (options.turns[0].segment === "vinny") stingIndexes.add(0);
+    for (let i = 1; i < options.turns.length; i += 1) {
+      const prev = options.turns[i - 1];
+      const next = options.turns[i];
+      if (
+        isStingTransition(prev, next) ||
+        (next.segment === "vinny" && !segmentKeyOf(prev))
+      ) {
+        stingIndexes.add(i);
+      }
+    }
     const stingDurationMs =
-      assets.stingPath && firstVinnyIdx >= 0
+      assets.stingPath && stingIndexes.size > 0
         ? Math.round((await probeDurationSec(assets.stingPath, ffprobePath).catch(() => 0)) * 1000)
         : null;
 
     const concatEntries: string[] = [];
     let elapsedMs = 0;
     let vinnyStartMs: number | null = null;
-    let stingStartMs: number | null = null;
+    const stingStartsMs: number[] = [];
 
-    if (firstVinnyIdx === 0 && assets.stingPath && stingDurationMs !== null) {
+    if (stingIndexes.has(0) && assets.stingPath && stingDurationMs !== null) {
       const win = computeStingWindow(0, stingDurationMs);
-      stingStartMs = win.stingStartMs;
+      stingStartsMs.push(win.stingStartMs);
       const leadSilencePath = join(tempDir, "pause-sting-lead.wav");
       await execFileAsync(ffmpegPath, [
         "-y",
@@ -429,9 +488,9 @@ export async function stitchBlitzAudio(
       if (i < options.turns.length - 1) {
         const next = options.turns[i + 1];
         let pauseMs = pauseBetweenTurnsMs(turn, next, speakerChangePauseMs);
-        if (i + 1 === firstVinnyIdx && assets.stingPath && stingDurationMs !== null && stingStartMs === null) {
+        if (stingIndexes.has(i + 1) && assets.stingPath && stingDurationMs !== null) {
           const win = computeStingWindow(elapsedMs, stingDurationMs);
-          stingStartMs = win.stingStartMs;
+          stingStartsMs.push(win.stingStartMs);
           pauseMs = win.totalGapMs;
         }
 
@@ -475,7 +534,7 @@ export async function stitchBlitzAudio(
     ]);
 
     let usedIntro = Boolean(assets.introPath);
-    let usedSting = Boolean(assets.stingPath && vinnyStartMs !== null);
+    let usedSting = Boolean(assets.stingPath && stingStartsMs.length > 0);
     let mixedPath = voiceTrackPath;
 
     if (usedIntro || usedSting) {
@@ -484,7 +543,7 @@ export async function stitchBlitzAudio(
         hasIntro: usedIntro,
         hasSting: usedSting,
         vinnyStartMs,
-        stingStartMs,
+        stingStartsMs,
       });
       const mixArgs: string[] = ["-y", "-i", voiceTrackPath];
       if (usedIntro && assets.introPath) mixArgs.push("-i", assets.introPath);
@@ -558,7 +617,8 @@ export async function stitchBlitzAudio(
       usedIntro,
       usedSting,
       vinnyStartMs,
-      stingStartMs: usedSting ? stingStartMs : null,
+      stingStartMs: usedSting ? stingStartsMs[0] : null,
+      stingStartsMs: usedSting ? stingStartsMs : [],
     };
   } finally {
     await rm(tempDir, { recursive: true, force: true });

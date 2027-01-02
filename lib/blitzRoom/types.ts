@@ -247,6 +247,8 @@ export interface BlitzScriptTurn {
   pause_after_ms?: number;
   segment?: BlitzSegment;
   agendaSegmentId?: string;
+  /** Detailed screenplay section, distinguishing deep dives, previews and individual bits. */
+  sectionKey?: string;
 }
 
 export interface BlitzScript {
