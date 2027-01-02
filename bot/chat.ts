@@ -145,15 +145,49 @@ async function rememberConversation(message: Message<true>, prompt: string, resp
   }
 }
 
+export function isBotMentioned({
+  userMentionIds,
+  roleMentionIds,
+  botUserId,
+  botRoleId,
+}: {
+  userMentionIds: Iterable<string>;
+  roleMentionIds: Iterable<string>;
+  botUserId: string;
+  botRoleId: string | null;
+}): boolean {
+  for (const id of userMentionIds) {
+    if (id === botUserId) return true;
+  }
+  if (botRoleId) {
+    for (const id of roleMentionIds) {
+      if (id === botRoleId) return true;
+    }
+  }
+  return false;
+}
+
+export function stripBotMentions(content: string, botUserId: string, botRoleId: string | null): string {
+  const userMention = "<@!?" + botUserId + ">";
+  const pattern = botRoleId ? "(?:" + userMention + "|<@&" + botRoleId + ">)" : userMention;
+  return content.replace(new RegExp(pattern, "g"), "").trim();
+}
+
 /** Reply publicly to messages that explicitly mention this bot. */
 export async function handleBotMention(message: Message): Promise<void> {
   const botUserId = message.client.user?.id;
+  const botRoleId = message.guild?.members.me?.roles.botRole?.id ?? null;
   if (
     !botUserId ||
     message.author.bot ||
     message.system ||
     !message.inGuild() ||
-    !message.mentions.users.has(botUserId)
+    !isBotMentioned({
+      userMentionIds: message.mentions.users.keys(),
+      roleMentionIds: message.mentions.roles?.keys() ?? [],
+      botUserId,
+      botRoleId,
+    })
   ) {
     return;
   }
@@ -163,7 +197,7 @@ export async function handleBotMention(message: Message): Promise<void> {
     return;
   }
 
-  const prompt = message.content.replace(new RegExp(`<@!?${botUserId}>`, "g"), "").trim();
+  const prompt = stripBotMentions(message.content, botUserId, botRoleId);
   if (await handleFeedbackIntake(message, prompt)) return;
   if (!prompt) {
     await replyWithoutMentions(
