@@ -38,10 +38,10 @@ export const BLITZ_VOICE_IDS = Object.freeze({
 } as const);
 
 export const BLITZ_VOICE_SPEEDS: Readonly<Record<BlitzSpeaker, number>> = Object.freeze({
-  moe: 1.0,
-  ice: 0.98,
-  vinny: 1.0,
-  dev: 1.08,
+  moe: 0.92,
+  ice: 0.92,
+  vinny: 0.90,
+  dev: 0.98,
 });
 
 export function voiceFor(provider: BlitzTtsProviderId, speaker: BlitzSpeaker): string {

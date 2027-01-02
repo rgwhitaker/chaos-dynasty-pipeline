@@ -20,6 +20,7 @@ import {
   type SourceError,
 } from "./readOnlySources";
 import { parseScreenplay } from "./screenplay";
+import { splitLongTurn } from "./splitLongTurns";
 import { extractRushmoreWinner, RUSHMORE_BIT, type RushmoreHost } from "./liveBits";
 import { numberToSpoken } from "./talkingPoints";
 import type { FactSheet, ModelCallLog } from "./types";
@@ -190,7 +191,8 @@ function cleanScript(raw: BlitzScript, sheet: FactSheet): BlitzScript {
   const turns = cleaned.turns
     .map((t) => ({ ...t, text: spoken(t.text) }))
     .filter((t) => t.text.length > 0)
-    .flatMap(splitTurn);
+    .flatMap(splitTurn)
+    .flatMap(splitLongTurn);
   return finalizeWithDisclosure({
     ...cleaned,
     title: spoken(cleaned.title),

@@ -147,6 +147,7 @@ async function synthesizeAndStitchEpisode(
     turns: script.turns.map((turn, idx) => ({
       speaker: turn.speaker,
       segment: turn.segment,
+      ...(turn.sectionKey ? { sectionKey: turn.sectionKey } : {}),
       pauseAfterMs: turn.pause_after_ms,
       mp3Buffer: turnBuffers[idx],
     })),
