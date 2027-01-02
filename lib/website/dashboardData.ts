@@ -1,230 +1,4 @@
-import { filterActiveRecords } from "@/lib/records/types";
-import type {
-  Game,
-  League,
-  Recruit,
-  RecruitingClass,
-  RosterPlayer,
-  Standing,
-} from "cfb27-dynasty";
-import { getLeagueConfig } from "@/bot/config";
-import { getDynastyApiClient, getDynastyStatusSnapshot } from "@/bot/dynastyStatus";
-import { getSeasonContextService } from "@/bot/seasonContext";
-import { isSeasonContextReadsEnabled } from "@/lib/season";
-import { getApiPeriodKey } from "@/bot/dynastyWeekSync";
-import { resolveEffectiveDeadline } from "@/bot/effectiveDeadline";
-import { getBlitzRoomStore } from "@/bot/store/blitzRoomStore";
-import { getDynastyAdvanceStore } from "@/bot/store/dynastyAdvanceStore";
-import { getEloStore } from "@/bot/store/eloStore";
-import { getMatchupPreviewStore, type MatchupPreviewMetadata } from "@/bot/store/matchupPreviewStore";
-import { getNewsletterEditionStore, type NewsletterEdition } from "@/bot/store/newsletterEditionStore";
-import { getReadyStore } from "@/bot/store/readyStore";
-import { getRecordBookStore } from "@/bot/store/recordBookStore";
-import { getRecruitingNewsStore, type RecruitingNewsState } from "@/bot/store/recruitingNewsStore";
-import { teamLogoSlug } from "@/bot/ui/teamLogos";
-import type { BlitzEpisodeRow } from "@/lib/blitzRoom/types";
-import type { EloHistoryEntry } from "@/lib/elo";
-import type { LeagueRecordEventRow, LeagueRecordRow } from "@/lib/records/types";
-import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
-import { parseSeasonScopeParam } from "@/lib/season/scope";
-import type { SeasonSummary } from "@/lib/season/types";
-import {
-  buildCoachNameAliases,
-  buildXpostFeedItems,
-  buildXpostSeasonOptions,
-  emptyXpostFeedCopy,
-  loadXpostFeedRows,
-  resolveXpostSeasonScope,
-  type XpostFeedData,
-  type XpostFeedQueryClient,
-} from "./xpostFeed";
-import { getWeekName } from "@/lib/weekSchedule";
-import {
-  buildCoachPowerRows,
-  buildDataFeedStatuses,
-  formatEtDeadline,
-  formatEtTimestamp,
-  formatInGameWeekLabel,
-  isSyncAccount,
-  teamAccentColor,
-  type CoachPowerRow,
-  type DataFeedStatus,
-} from "./dashboardHelpers";
-
-import {
-  buildHeadToHeadMatrix,
-  type H2hCell,
-  type RawH2hGame,
-} from "./compareHelpers";
-
-export * from "./dashboardHelpers";
-export * from "./compareHelpers";
-
-export const BLITZ_COVER_URL =
-  "https://lgggkmoxyivodsbztcvm.supabase.co/storage/v1/object/public/chaos-blitz-room-episodes/assets/cbr-cover.png";
-
-export interface NavMeta {
-  weekLabel: string;
-  syncKind: "Light" | "Weekly";
-  leagueName: string;
-  seasonYear: number;
-}
-
-export interface AdvanceClockInfo {
-  leagueName: string;
-  seasonYear: number;
-  weekLabel: string;
-  nextWeekLabel: string;
-  deadlineText?: string;
-  deadlinePaused: boolean;
-  deadlineSource: "commissioner" | "early_advance" | "calendar" | "none";
-  readyCount: number;
-  totalCoaches: number;
-  notReadyNames: string[];
-}
-
-export interface DashboardPageData {
-  nav: NavMeta;
-  clock: AdvanceClockInfo;
-  coaches: CoachPowerRow[];
-  latestEpisode?: BlitzEpisodeRow;
-  latestNewsletter?: NewsletterEdition;
-  recentRecords: LeagueRecordRow[];
-  recentRecordEvents: LeagueRecordEventRow[];
-  lastSyncAtText?: string;
-  syncKind: "Light" | "Weekly";
-  feeds: DataFeedStatus[];
-  apiAvailable: boolean;
-  xpostFeed: XpostFeedData;
-}
-
-export interface StandingsPageData {
-  nav: NavMeta;
-  coaches: CoachPowerRow[];
-  conferences: string[];
-  topElo: number;
-  highestApCoach?: CoachPowerRow;
-  biggestRiser?: { coachName: string; teamName: string; delta: number; logoSlug?: string };
-  avgOverall: number;
-  highestOvrCoach?: CoachPowerRow;
-  eloHistory: EloHistoryEntry[];
-  hasPlayedGames: boolean;
-}
-
-export interface ScheduleGameItem {
-  key: number;
-  season: number;
-  weekLabel: string;
-  played: boolean;
-  isUserVsUser: boolean;
-  isRanked: boolean;
-  homeTeam: string;
-  homeCoach?: string;
-  homeLogoSlug?: string;
-  homeAccent: string;
-  homeRank?: number;
-  homeScore?: number;
-  awayTeam: string;
-  awayCoach?: string;
-  awayLogoSlug?: string;
-  awayAccent: string;
-  awayRank?: number;
-  awayScore?: number;
-  preview?: MatchupPreviewMetadata;
-}
-
-export interface SchedulePageData {
-  nav: NavMeta;
-  coaches: CoachPowerRow[];
-  games: ScheduleGameItem[];
-  weeks: string[];
-  synced: boolean;
-}
-
-export interface RosterPlayerItem {
-  playerKey: number;
-  teamKey: number;
-  teamName: string;
-  coachName: string;
-  teamLogoSlug?: string;
-  name: string;
-  jersey: number;
-  position: string;
-  archetype: string;
-  overall: number;
-  classYear: string;
-  redshirted: boolean;
-  devTrait: string;
-}
-
-export interface RostersPageData {
-  nav: NavMeta;
-  coaches: CoachPowerRow[];
-  players: RosterPlayerItem[];
-  synced: boolean;
-}
-
-export interface RecruitingClassItem {
-  rank: number;
-  conferenceRank: number;
-  teamKey: number;
-  teamName: string;
-  coachName?: string;
-  logoSlug?: string;
-  accentColor: string;
-  conference: string;
-  points: number;
-  totalCommits: number;
-  fiveStars: number;
-  fourStars: number;
-  threeStars: number;
-  isUserTeam: boolean;
-}
-
-export interface RecruitWireItem {
-  prospectKey: number;
-  name: string;
-  position: string;
-  stars: number;
-  nationalRank: number;
-  stage: string;
-  schoolName?: string;
-  schoolLogoSlug?: string;
-  transfer: boolean;
-}
-
-export interface RecruitingPageData {
-  nav: NavMeta;
-  classes: RecruitingClassItem[];
-  recruits: RecruitWireItem[];
-  newsState?: RecruitingNewsState;
-  synced: boolean;
-}
-
-export interface RecordsPageData {
-  nav: NavMeta;
-  records: LeagueRecordRow[];
-  recentEvents: LeagueRecordEventRow[];
-}
-
-async function safe<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await fn();
-  } catch {
-    return fallback;
-  }
-}
-
-interface CoreLeagueBundle {
-  league?: League;
-  leagueId: number;
-  seasonYear: number;
-  weekLabel: string;
-  nextWeekLabel: string;
-  periodKey?: string;
-  coaches: CoachPowerRow[];
-  standings: Standing[];
-  eloHistory: EloHistoryEntry[];
+[... earlier output omitted: 221 lines, 5913 characters dropped from the start ...]
   lastSyncAtText?: string;
   syncKind: "Light" | "Weekly";
   deadlineText?: string;
@@ -233,19 +7,23 @@ interface CoreLeagueBundle {
   apiAvailable: boolean;
 }
 
-async function loadCoreLeagueBundle(): Promise<CoreLeagueBundle> {
-  const [snapshot, leagueResp, standingsResp] = await Promise.all([
-    safe(() => getDynastyStatusSnapshot({ cacheMaxAgeMs: 15_000, timeoutMs: 8_000 }), undefined),
+/** Per request status snapshot shared by the core bundle and the X post feed. */
+export const loadStatusSnapshot = cache(() =>
+  getDynastyStatusSnapshot({ cacheMaxAgeMs: 15_000, timeoutMs: 8_000 }),
+);
+
+const loadCoreLeagueBundle = cache(async function loadCoreLeagueBundle(): Promise<CoreLeagueBundle> {
+  const supaReady = hasSupabaseServiceCredentials();
+  const [snapshot, leagueResp, standingsResp, seasonCtx] = await Promise.all([
+    safe(() => loadStatusSnapshot(), undefined),
     safe(() => getDynastyApiClient().getLeague({ timeoutMs: 8_000 }), undefined),
     safe(() => getDynastyApiClient().listStandings(undefined, { timeoutMs: 8_000 }), undefined),
+    supaReady && isSeasonContextReadsEnabled()
+      ? safe(() => getSeasonContextService().getActiveSeasonContext(getLeagueConfig().dynastyId), undefined)
+      : Promise.resolve(undefined),
   ]);
 
   const league = leagueResp?.data;
-  const supaReady = hasSupabaseServiceCredentials();
-  const seasonCtx =
-    supaReady && isSeasonContextReadsEnabled()
-      ? await safe(() => getSeasonContextService().getActiveSeasonContext(getLeagueConfig().dynastyId), undefined)
-      : undefined;
   const leagueId = seasonCtx?.leagueId ?? snapshot?.response.league_id ?? league?.league_id ?? 0;
   const seasonYear =
     seasonCtx?.seasonYear ??
@@ -333,6 +111,12 @@ async function loadCoreLeagueBundle(): Promise<CoreLeagueBundle> {
     deadlineSource,
     apiAvailable: Boolean(snapshot || league),
   };
+});
+
+/** Period key for the in process cache, read from the per request core bundle. */
+export async function loadCurrentPeriodKey(): Promise<string | undefined> {
+  const core = await loadCoreLeagueBundle();
+  return core.periodKey;
 }
 
 export async function loadNavMeta(): Promise<NavMeta> {
@@ -345,19 +129,19 @@ export async function loadNavMeta(): Promise<NavMeta> {
   };
 }
 
-export interface LoadDashboardDataOptions {
-  /** Raw ?season= query value: undefined (active), a 4 digit season year, or "all". */
-  seasonParam?: string;
-}
-
 async function loadXpostFeedForDashboard(
   core: CoreLeagueBundle,
   seasonParam: string | undefined,
 ): Promise<XpostFeedData> {
   const supaReady = hasSupabaseServiceCredentials();
-  const seasons: SeasonSummary[] = supaReady
-    ? await safe(() => getSeasonContextService().listSeasons(getLeagueConfig().dynastyId), [])
-    : [];
+  const [seasons, snapshot] = await Promise.all([
+    supaReady
+      ? safe(() => getSeasonContextService().listSeasons(getLeagueConfig().dynastyId), [] as SeasonSummary[])
+      : Promise.resolve([] as SeasonSummary[]),
+    supaReady
+      ? safe(() => loadStatusSnapshot(), undefined)
+      : Promise.resolve(undefined),
+  ]);
   const parsed = parseSeasonScopeParam(seasonParam, seasons);
   const rawParam = (seasonParam ?? "").trim();
   const explicitYearFallback =
@@ -380,10 +164,6 @@ async function loadXpostFeedForDashboard(
           seasonYears: resolved.seasonYears,
         }),
       { blitzRows: [], recordBookRows: [], rumorMillRows: [] },
-    );
-    const snapshot = await safe(
-      () => getDynastyStatusSnapshot({ cacheMaxAgeMs: 15_000, timeoutMs: 8_000 }),
-      undefined,
     );
     const aliases = buildCoachNameAliases(snapshot?.response.data ?? [], snapshot?.links ?? []);
     items = buildXpostFeedItems({
@@ -408,13 +188,72 @@ async function loadXpostFeedForDashboard(
   };
 }
 
+export interface LoadDashboardDataOptions {
+  /** Raw ?season= query value: undefined (active), a 4 digit season year, or "all". */
+  seasonParam?: string;
+  /** Skip the X post feed so the home shell can stream it separately. */
+  deferXpostFeed?: boolean;
+}
+
+const EMPTY_XPOST_FEED: XpostFeedData = {
+  items: [],
+  scopeMode: "active",
+  scopeLabel: "",
+  seasonOptions: [],
+  allTimeHref: "/?season=all",
+  allTimeSelected: false,
+  activeHref: "/",
+  emptyTitle: "",
+  emptyDetail: "",
+};
+
+/** X post feed for the home page, loaded on its own so it can stream in. */
+export async function loadHomeXpostFeed(seasonParam: string | undefined): Promise<XpostFeedData> {
+  const core = await loadCoreLeagueBundle();
+  return loadXpostFeedForDashboard(core, seasonParam);
+}
+
+interface FeedBadgeFlags {
+  hasSchedule: boolean;
+  hasRosters: boolean;
+  hasRecruits: boolean;
+  scheduleOk: boolean;
+  rostersOk: boolean;
+  recruitsOk: boolean;
+}
+
+async function loadFeedBadgeFlags(seasonYear: number): Promise<FeedBadgeFlags> {
+  const [scheduleCheck, rostersCheck, recruitsCheck] = await Promise.all([
+    getDynastyApiClient().listSchedule({ season: seasonYear }, { timeoutMs: 4_000 }).then(
+      (r) => ({ ok: true, n: r?.data?.length ?? 0 }),
+      () => ({ ok: false, n: 0 }),
+    ),
+    getDynastyApiClient().listRosters({ scope: "user" }, { timeoutMs: 4_000 }).then(
+      (r) => ({ ok: true, n: r?.data?.length ?? 0 }),
+      () => ({ ok: false, n: 0 }),
+    ),
+    getDynastyApiClient().listRecruitingClasses(undefined, { timeoutMs: 4_000 }).then(
+      (r) => ({ ok: true, n: r?.data?.length ?? 0 }),
+      () => ({ ok: false, n: 0 }),
+    ),
+  ]);
+  return {
+    hasSchedule: scheduleCheck.n > 0,
+    hasRosters: rostersCheck.n > 0,
+    hasRecruits: recruitsCheck.n > 0,
+    scheduleOk: scheduleCheck.ok,
+    rostersOk: rostersCheck.ok,
+    recruitsOk: recruitsCheck.ok,
+  };
+}
+
 export async function loadDashboardData(
   options: LoadDashboardDataOptions = {},
 ): Promise<DashboardPageData> {
   const core = await loadCoreLeagueBundle();
   const supaReady = hasSupabaseServiceCredentials();
 
-  const [episodes, latestNewsletter, records, recordEvents, scheduleCheck, rostersCheck, recruitsCheck, xpostFeed] =
+  const [episodes, latestNewsletter, records, recordEvents, feedFlags, xpostFeed] =
     await Promise.all([
       supaReady
         ? safe(() => getBlitzRoomStore().listDeliveredEpisodes({ limit: 1 }), [])
@@ -428,10 +267,10 @@ export async function loadDashboardData(
       supaReady
         ? safe(() => getRecordBookStore().listRecentEvents(core.leagueId, 5).then(filterActiveRecords), [])
         : Promise.resolve([]),
-      safe(() => getDynastyApiClient().listSchedule({ season: core.seasonYear }, { timeoutMs: 4_000 }), undefined),
-      safe(() => getDynastyApiClient().listRosters({ scope: "user" }, { timeoutMs: 4_000 }), undefined),
-      safe(() => getDynastyApiClient().listRecruitingClasses(undefined, { timeoutMs: 4_000 }), undefined),
-      loadXpostFeedForDashboard(core, options.seasonParam),
+      getOrLoad("feedBadges", core.periodKey, () => loadFeedBadgeFlags(core.seasonYear), (f) => !(f.scheduleOk && f.rostersOk && f.recruitsOk)),
+      options.deferXpostFeed
+        ? Promise.resolve(null)
+        : loadXpostFeedForDashboard(core, options.seasonParam),
     ]);
 
   const readyCount = core.coaches.filter((c) => c.readyStatus === "ready").length;
@@ -439,9 +278,9 @@ export async function loadDashboardData(
     .filter((c) => c.readyStatus !== "ready")
     .map((c) => c.coachName);
 
-  const hasRosters = (rostersCheck?.data?.length ?? 0) > 0;
-  const hasSchedule = (scheduleCheck?.data?.length ?? 0) > 0;
-  const hasRecruits = (recruitsCheck?.data?.length ?? 0) > 0;
+  const hasRosters = feedFlags.value.hasRosters;
+  const hasSchedule = feedFlags.value.hasSchedule;
+  const hasRecruits = feedFlags.value.hasRecruits;
   const syncKind: "Light" | "Weekly" = hasRosters || hasSchedule || hasRecruits ? "Weekly" : core.syncKind;
 
   const nav: NavMeta = {
@@ -484,7 +323,7 @@ export async function loadDashboardData(
       hasRecords: records.length > 0,
     }),
     apiAvailable: core.apiAvailable,
-    xpostFeed,
+    xpostFeed: xpostFeed ?? EMPTY_XPOST_FEED,
   };
 }
 
@@ -533,15 +372,24 @@ export async function loadStandingsData(): Promise<StandingsPageData> {
   };
 }
 
-export async function loadScheduleData(): Promise<SchedulePageData> {
-  const core = await loadCoreLeagueBundle();
+interface ScheduleListResult {
+  rawCount: number;
+  ok: boolean;
+  games: ScheduleGameItem[];
+  weeks: string[];
+}
+
+async function loadScheduleList(core: CoreLeagueBundle): Promise<ScheduleListResult> {
   const coachByTeamKey = new Map(core.coaches.map((c) => [c.teamKey, c]));
   const coachByMemberId = new Map(core.coaches.map((c) => [c.memberUserId, c]));
 
-  const scheduleResp = await safe(
-    () => getDynastyApiClient().listSchedule({ season: core.seasonYear }, { timeoutMs: 6_000 }),
-    undefined,
-  );
+  let scheduleOk = true;
+  const scheduleResp = await getDynastyApiClient()
+    .listSchedule({ season: core.seasonYear }, { timeoutMs: 6_000 })
+    .catch(() => {
+      scheduleOk = false;
+      return undefined;
+    });
   const rawGames: Game[] = scheduleResp?.data ?? [];
 
   const supaReady = hasSupabaseServiceCredentials();
@@ -592,62 +440,114 @@ export async function loadScheduleData(): Promise<SchedulePageData> {
     });
 
   const weeks = Array.from(new Set(games.map((g) => g.weekLabel)));
+  return { rawCount: rawGames.length, ok: scheduleOk, games, weeks };
+}
+
+const loadScheduleDataCached = cache(async function loadScheduleData(): Promise<SchedulePageData> {
+  const core = await loadCoreLeagueBundle();
+  const cached = await getOrLoad(
+    "schedule",
+    core.periodKey,
+    () => loadScheduleList(core),
+    (result) => !result.ok,
+  );
+  const list = cached.value;
 
   return {
     nav: {
       weekLabel: core.weekLabel,
-      syncKind: rawGames.length > 0 ? "Weekly" : core.syncKind,
+      syncKind: list.rawCount > 0 ? "Weekly" : core.syncKind,
       leagueName: core.league?.name ?? "ChaosTwo",
       seasonYear: core.seasonYear,
     },
     coaches: core.coaches,
-    games,
-    weeks,
-    synced: rawGames.length > 0,
+    games: list.games,
+    weeks: list.weeks,
+    synced: list.rawCount > 0,
   };
+});
+
+export async function loadScheduleData(): Promise<SchedulePageData> {
+  return loadScheduleDataCached();
+}
+
+/** Slim schedule rows for the home My Team strip, which only matches the current week by team name. */
+export interface MyTeamScheduleGame {
+  weekLabel: string;
+  homeTeam: string;
+  awayTeam: string;
+}
+
+export async function loadMyTeamScheduleGames(): Promise<MyTeamScheduleGame[]> {
+  const schedule = await loadScheduleData();
+  return schedule.games.map((g) => ({ weekLabel: g.weekLabel, homeTeam: g.homeTeam, awayTeam: g.awayTeam }));
+}
+
+export interface RostersPageData {
+  nav: NavMeta;
+  coaches: CoachPowerRow[];
+  players: RosterPlayerItem[];
+  synced: boolean;
+  /** True when roster data could not be loaded and no cached value exists for this period. */
+  loadFailed?: boolean;
+  /** True when the live roster call failed and the last good value for this period is shown. */
+  stale?: boolean;
 }
 
 export async function loadRostersData(): Promise<RostersPageData> {
+  const rostersPromise = getDynastyApiClient()
+    .listRosters({ scope: "user" }, { timeoutMs: 7_000 })
+    .then(
+      (resp) => ({ ok: true, data: resp?.data ?? [] }),
+      () => ({ ok: false, data: [] as RosterPlayer[] }),
+    );
   const core = await loadCoreLeagueBundle();
-  const coachByTeamKey = new Map(core.coaches.map((c) => [c.teamKey, c]));
-  const rostersResp = await safe(
-    () => getDynastyApiClient().listRosters({ scope: "user" }, { timeoutMs: 7_000 }),
-    undefined,
+  const cached = await getOrLoad(
+    "rosters",
+    core.periodKey,
+    async () => {
+      const coachByTeamKey = new Map(core.coaches.map((c) => [c.teamKey, c]));
+      const resp = await rostersPromise;
+      const rawPlayers: RosterPlayer[] = resp.data;
+      const players: RosterPlayerItem[] = rawPlayers
+        .filter((p) => coachByTeamKey.has(p.team_key))
+        .map((p) => {
+          const coach = coachByTeamKey.get(p.team_key)!;
+          return {
+            playerKey: p.player_key,
+            teamName: coach.teamName,
+            coachName: coach.coachName,
+            teamLogoSlug: coach.logoSlug,
+            name: p.name,
+            jersey: p.jersey,
+            position: p.position,
+            archetype: p.archetype,
+            overall: p.overall,
+            classYear: p.class_year,
+            redshirted: p.redshirted,
+            devTrait: p.dev_trait,
+          };
+        })
+        .sort((a, b) => b.overall - a.overall || a.name.localeCompare(b.name));
+      return { ok: resp.ok, rawCount: rawPlayers.length, players };
+    },
+    (result) => !result.ok,
   );
-  const rawPlayers: RosterPlayer[] = rostersResp?.data ?? [];
-
-  const players: RosterPlayerItem[] = rawPlayers
-    .filter((p) => coachByTeamKey.has(p.team_key))
-    .map((p) => {
-      const coach = coachByTeamKey.get(p.team_key)!;
-      return {
-        playerKey: p.player_key,
-        teamKey: p.team_key,
-        teamName: coach.teamName,
-        coachName: coach.coachName,
-        teamLogoSlug: coach.logoSlug,
-        name: p.name,
-        jersey: p.jersey,
-        position: p.position,
-        archetype: p.archetype,
-        overall: p.overall,
-        classYear: p.class_year,
-        redshirted: p.redshirted,
-        devTrait: p.dev_trait,
-      };
-    })
-    .sort((a, b) => b.overall - a.overall || a.name.localeCompare(b.name));
+  const list = cached.value;
+  const loadFailed = !list.ok && !cached.stale;
 
   return {
     nav: {
       weekLabel: core.weekLabel,
-      syncKind: rawPlayers.length > 0 ? "Weekly" : core.syncKind,
+      syncKind: list.rawCount > 0 ? "Weekly" : core.syncKind,
       leagueName: core.league?.name ?? "ChaosTwo",
       seasonYear: core.seasonYear,
     },
     coaches: core.coaches,
-    players,
-    synced: rawPlayers.length > 0,
+    players: list.players,
+    synced: list.rawCount > 0,
+    loadFailed,
+    stale: cached.stale,
   };
 }
 
@@ -1040,4 +940,61 @@ export async function loadCompareData(): Promise<ComparePageData> {
     matrix,
     totalMeetings,
   };
+}
+
+/**
+ * Compact roster payload for the Rosters page. Repeated team, coach and logo
+ * strings move into a small team dictionary, and each player becomes a tuple.
+ * Every player is kept so the team and position filters still see the full list.
+ */
+export interface CompactRosterTeam {
+  teamName: string;
+  coachName: string;
+  teamLogoSlug?: string;
+}
+
+export type CompactRosterPlayer = [
+  playerKey: number,
+  teamIndex: number,
+  name: string,
+  jersey: number,
+  position: string,
+  archetype: string,
+  overall: number,
+  classYear: string,
+  redshirted: 0 | 1,
+  devTrait: string,
+];
+
+export interface CompactRosters {
+  teams: CompactRosterTeam[];
+  players: CompactRosterPlayer[];
+}
+
+export function compactRosters(players: readonly RosterPlayerItem[]): CompactRosters {
+  const teams: CompactRosterTeam[] = [];
+  const index = new Map<string, number>();
+  const out: CompactRosterPlayer[] = [];
+  for (const p of players) {
+    const key = p.teamName + "|" + p.coachName + "|" + (p.teamLogoSlug ?? "");
+    let i = index.get(key);
+    if (i === undefined) {
+      i = teams.length;
+      index.set(key, i);
+      teams.push({ teamName: p.teamName, coachName: p.coachName, teamLogoSlug: p.teamLogoSlug });
+    }
+    out.push([
+      p.playerKey,
+      i,
+      p.name,
+      p.jersey,
+      p.position,
+      p.archetype,
+      p.overall,
+      p.classYear,
+      p.redshirted ? 1 : 0,
+      p.devTrait,
+    ]);
+  }
+  return { teams, players: out };
 }

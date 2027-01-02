@@ -62,9 +62,27 @@ export async function syncDynastyWeekFromSnapshot(
   if (!result.changed) {
     return;
   }
+  bumpWebsitePeriodCache();
 
   logBot(
     `Dynasty API period changed to "${response.period.season_text}"; ` +
       `synchronized the calendar to ${result.weekState.weekName}.`,
   );
+}
+
+/*
+ * Bumps the website period cache generation without importing the website
+ * module, because several bot test loaders reject new static dependencies.
+ * Mirrors bumpPeriodCacheGeneration in lib/website/periodCache.ts.
+ */
+function bumpWebsitePeriodCache(): void {
+  const g = globalThis as typeof globalThis & {
+    chaosPeriodCache?: { generation: number; entries: Map<string, unknown>; lastGood: Map<string, unknown> };
+  };
+  if (!g.chaosPeriodCache) {
+    g.chaosPeriodCache = { generation: 1, entries: new Map(), lastGood: new Map() };
+    return;
+  }
+  g.chaosPeriodCache.generation += 1;
+  g.chaosPeriodCache.entries.clear();
 }

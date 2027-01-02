@@ -3,6 +3,8 @@ export interface TeamMedallionProps {
   slug?: string;
   teamName: string;
   size?: number;
+  loading?: "lazy" | "eager";
+  decoding?: "async" | "sync" | "auto";
 }
 
 function teamInitials(name: string): string {
@@ -12,7 +14,7 @@ function teamInitials(name: string): string {
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
-export function TeamMedallion({ slug, teamName, size = 38 }: TeamMedallionProps) {
+export function TeamMedallion({ slug, teamName, size = 38, loading, decoding }: TeamMedallionProps) {
   const inner = Math.max(18, size - 10);
   return (
     <div
@@ -23,6 +25,8 @@ export function TeamMedallion({ slug, teamName, size = 38 }: TeamMedallionProps)
         <img
           src={`/api/team-logo/${slug}`}
           alt={teamName}
+          loading={loading}
+          decoding={decoding}
           width={inner}
           height={inner}
           className="object-contain"

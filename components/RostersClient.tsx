@@ -1,16 +1,38 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { RosterPlayerItem } from "@/lib/website/dashboardData";
+import type { CompactRosters, RosterPlayerItem } from "@/lib/website/dashboardData";
 import { TeamMedallion } from "./TeamMedallion";
 import { isViewerTeam, useViewerCoach, YouBadge } from "./ViewerCoachProvider";
 
 export interface RostersClientProps {
-  players: RosterPlayerItem[];
+  roster: CompactRosters;
   synced: boolean;
+  loadFailed?: boolean;
 }
 
-export function RostersClient({ players, synced }: RostersClientProps) {
+export function RostersClient({ roster, synced, loadFailed = false }: RostersClientProps) {
+  const players = useMemo<RosterPlayerItem[]>(
+    () =>
+      roster.players.map(([playerKey, teamIndex, name, jersey, position, archetype, overall, classYear, redshirted, devTrait]) => {
+        const team = roster.teams[teamIndex];
+        return {
+          playerKey,
+          teamName: team?.teamName ?? "",
+          coachName: team?.coachName ?? "",
+          teamLogoSlug: team?.teamLogoSlug,
+          name,
+          jersey,
+          position,
+          archetype,
+          overall,
+          classYear,
+          redshirted: redshirted === 1,
+          devTrait,
+        };
+      }),
+    [roster],
+  );
   const viewer = useViewerCoach();
   const [teamFilter, setTeamFilter] = useState<string>("All Teams");
   const [posFilter, setPosFilter] = useState<string>("All Positions");
@@ -23,6 +45,24 @@ export function RostersClient({ players, synced }: RostersClientProps) {
     () => ["All Positions", ...Array.from(new Set(players.map((p) => p.position))).sort()],
     [players],
   );
+
+  if (loadFailed) {
+    return (
+      <section className="cd-card p-8 text-center" role="alert">
+        <div className="mx-auto max-w-xl space-y-3">
+          <span className="inline-flex rounded-full bg-[var(--bg-elevated)] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--status-discord)]">
+            Load Failed
+          </span>
+          <h2 className="font-display text-2xl font-extrabold uppercase tracking-wide text-[var(--text-primary)]">
+            Roster data could not be loaded, try again
+          </h2>
+          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+            The Dynasty API did not answer in time. Refresh this page in a moment.
+          </p>
+        </div>
+      </section>
+    );
+  }
 
   if (!synced || players.length === 0) {
     return (
@@ -52,7 +92,7 @@ export function RostersClient({ players, synced }: RostersClientProps) {
   return (
     <section className="cd-card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-main)] px-4 py-3">
-        <div className="flex items-center gap-2">
+        <div className="rt-team">
           <span className="h-4 w-[3px] rounded-sm bg-[var(--accent-primary)]" />
           <h2 className="font-display text-xl font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
             Player Roster Table ({visible.length})
@@ -87,16 +127,16 @@ export function RostersClient({ players, synced }: RostersClientProps) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[760px] border-collapse text-left">
+        <table className="rt-table">
           <thead>
-            <tr className="border-b border-[var(--border-main)] bg-[var(--bg-elevated)] text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--text-muted)]">
-              <th className="px-4 py-2.5">Player</th>
-              <th className="px-3 py-2.5">Team / Coach</th>
-              <th className="px-3 py-2.5 text-center">Pos</th>
-              <th className="px-3 py-2.5">Archetype</th>
-              <th className="px-3 py-2.5 text-center">Class</th>
-              <th className="px-3 py-2.5 text-center">OVR</th>
-              <th className="px-4 py-2.5 text-center">Dev Trait</th>
+            <tr className="rt-head">
+              <th>Player</th>
+              <th>Team / Coach</th>
+              <th className="rt-c">Pos</th>
+              <th>Archetype</th>
+              <th className="rt-c">Class</th>
+              <th className="rt-c">OVR</th>
+              <th className="rt-c">Dev Trait</th>
             </tr>
           </thead>
           <tbody>
@@ -105,42 +145,35 @@ export function RostersClient({ players, synced }: RostersClientProps) {
               return (
               <tr
                 key={p.playerKey}
-                style={isYou ? { borderLeft: "4px solid var(--accent-stroke)" } : undefined}
-                className={`border-b border-[var(--border-main)] last:border-b-0 ${
-                  isYou
-                    ? "bg-[var(--accent-tint)]/35"
-                    : idx % 2 === 1
-                      ? "bg-[var(--bg-row-alt)]"
-                      : ""
-                }`}
+                className={isYou ? "rt-row rt-you" : idx % 2 === 1 ? "rt-row rt-alt" : "rt-row"}
               >
-                <td className="px-4 py-2.5">
-                  <span className="font-mono-tabular mr-2 text-xs text-[var(--text-muted)]">
+                <td>
+                  <span className="rt-jersey">
                     #{p.jersey}
                   </span>
-                  <span className="text-sm font-bold text-[var(--text-primary)]">{p.name}</span>
+                  <span className="rt-name">{p.name}</span>
                 </td>
-                <td className="px-3 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <TeamMedallion slug={p.teamLogoSlug} teamName={p.teamName} size={26} />
-                    <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                <td>
+                  <div className="rt-team">
+                    <TeamMedallion slug={p.teamLogoSlug} teamName={p.teamName} size={26} loading="lazy" decoding="async" />
+                    <span className="rt-team-name">
                       {p.teamName} ({p.coachName})
                     </span>
                     {isYou ? <YouBadge /> : null}
                   </div>
                 </td>
-                <td className="px-3 py-2.5 text-center font-mono-tabular text-xs font-bold text-[var(--accent-secondary)]">
+                <td className="rt-pos">
                   {p.position}
                 </td>
-                <td className="px-3 py-2.5 text-xs text-[var(--text-secondary)]">{p.archetype}</td>
-                <td className="px-3 py-2.5 text-center font-mono-tabular text-xs text-[var(--text-secondary)]">
+                <td className="rt-muted">{p.archetype}</td>
+                <td className="rt-class">
                   {p.classYear}
                   {p.redshirted ? " (RS)" : ""}
                 </td>
-                <td className="px-3 py-2.5 text-center font-mono-tabular text-sm font-bold text-[var(--text-primary)]">
+                <td className="rt-ovr">
                   {p.overall}
                 </td>
-                <td className="px-4 py-2.5 text-center text-xs font-semibold text-[var(--accent-primary)]">
+                <td className="rt-dev">
                   {p.devTrait}
                 </td>
               </tr>

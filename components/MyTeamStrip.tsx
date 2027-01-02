@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { CoachPowerRow, ScheduleGameItem } from "@/lib/website/dashboardData";
+import type { CoachPowerRow, MyTeamScheduleGame } from "@/lib/website/dashboardData";
 import { StatusPill } from "./StatusPill";
 import { TeamMedallion } from "./TeamMedallion";
 import { isViewerTeam, useViewerCoach } from "./ViewerCoachProvider";
@@ -9,7 +9,7 @@ import { isViewerTeam, useViewerCoach } from "./ViewerCoachProvider";
 export interface MyTeamStripProps {
   weekLabel: string;
   coaches: CoachPowerRow[];
-  scheduleGames: ScheduleGameItem[];
+  scheduleGames: MyTeamScheduleGame[];
 }
 
 export function MyTeamStrip({ weekLabel, coaches, scheduleGames }: MyTeamStripProps) {

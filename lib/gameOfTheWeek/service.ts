@@ -1,4 +1,5 @@
 import { filterActiveRecords } from "@/lib/records/types";
+import { cache } from "react";
 import { gunzipSync } from "node:zlib";
 import type { Game, Standing } from "cfb27-dynasty";
 import { getLeagueConfig } from "@/bot/config";
@@ -12,7 +13,8 @@ import { teamLogoSlug } from "@/bot/ui/teamLogos";
 import { isSeasonContextReadsEnabled } from "@/lib/season";
 import { FULL_ROSTER_ENDPOINT, FULL_ROSTER_SCOPE } from "@/lib/season/fullRosterStorage";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
-import { loadScheduleData, teamAccentColor, type NavMeta } from "@/lib/website/dashboardData";
+import { loadCurrentPeriodKey, loadScheduleData, teamAccentColor, type NavMeta } from "@/lib/website/dashboardData";
+import { getOrLoad } from "@/lib/website/periodCache";
 import { loadSportsbookPageData } from "@/lib/website/sportsbookSources";
 import {
   classifyTier,
@@ -110,7 +112,7 @@ function top25(rank: unknown): number | null {
   return typeof rank === "number" && rank >= 1 && rank <= 25 ? rank : null;
 }
 
-export async function loadGotwLeagueData(): Promise<GotwLeagueData> {
+export async function loadGotwLeagueData(options: { includeSportsbook?: boolean } = {}): Promise<GotwLeagueData> {
   const cfg = getLeagueConfig();
   const dynastyId = cfg.dynastyId || "default";
   const supaReady = hasSupabaseServiceCredentials();
@@ -150,7 +152,7 @@ export async function loadGotwLeagueData(): Promise<GotwLeagueData> {
   );
 
   const lines = new Map<number, { spreadHome: number; overUnder: number | null }>();
-  const book = await safe(() => loadSportsbookPageData(undefined), null);
+  const book = options.includeSportsbook === false ? null : await safe(() => loadSportsbookPageData(undefined), null);
   if (book?.board) {
     for (const line of [...book.board.pvpHeadlineBoard, ...book.board.weeklyLines, ...book.board.lookaheadLines]) {
       const key = Number(line.gameId);
@@ -675,3 +677,77 @@ export async function getStoredGameOfTheWeekKey(seasonYear: number, weekIndex: n
   const row = await safe(() => store.get(getLeagueConfig().dynastyId || "default", seasonYear, weekIndex), null);
   return row?.gameKey ?? null;
 }
+
+/**
+ * Light Game of the Week read for the home card.
+ * Reads the stored rows once, picks the current week row with the same fallback
+ * as the full page, and builds only that view. It never writes, never builds
+ * archive views, and loads the sportsbook only when the current week has no
+ * stored row and the automatic pick has to be computed in memory.
+ */
+async function computeLightGameOfTheWeek(): Promise<GotwGameView | null> {
+  const store = getGameOfTheWeekStore();
+  const schedule = await loadScheduleData();
+  const stored = store
+    ? await safe(() => store.listSeason(getLeagueConfig().dynastyId || "default", schedule.nav.seasonYear), [])
+    : [];
+  const probe = await loadGotwLeagueData({ includeSportsbook: false });
+  const current = probe.currentWeekIndex;
+  const rows = stored.filter((r) => r.weekIndex <= current);
+  const hasCurrent = rows.some((r) => r.weekIndex === current);
+  const data = hasCurrent || !store ? probe : await loadGotwLeagueData();
+
+  const effective: GameOfTheWeekRow[] = [...rows];
+  if (store) {
+    const weeks = [...new Set(data.games.filter((g) => g.kind !== "cpu_vs_cpu" && g.week <= current).map((g) => g.week))];
+    for (const wk of weeks.sort((a, b) => a - b)) {
+      if (effective.some((r) => r.weekIndex === wk)) continue;
+      const candidates = buildWeekCandidates(data, wk);
+      const auto = selectGameOfTheWeek(candidates.map((c) => c.input));
+      if (!auto) continue;
+      const next = nextAutoState(null, auto);
+      effective.push({
+        dynastyId: data.dynastyId,
+        seasonYear: data.seasonYear,
+        weekIndex: wk,
+        gameKey: next.gameKey,
+        autoGameKey: next.autoGameKey,
+        tier: auto.tier,
+        reason: auto.reason,
+        commissionerOverride: false,
+        overriddenBy: null,
+        overriddenAt: null,
+        updatedAt: "",
+      });
+    }
+  }
+  effective.sort((a, b) => b.weekIndex - a.weekIndex);
+
+  const roster = await loadRosterSnapshot();
+  const build = async (row: GameOfTheWeekRow) => {
+    const keys = await pickemKeysForWeek(data, row.weekIndex);
+    return buildGameView(data, row, roster, keys);
+  };
+  const currentRow = effective.find((r) => r.weekIndex === current);
+  if (currentRow) {
+    const view = await build(currentRow);
+    if (view) return view;
+  }
+  for (const row of effective) {
+    if (row === currentRow) continue;
+    const view = await build(row);
+    if (view) return view;
+  }
+  return null;
+}
+
+const loadLightCached = cache(async (): Promise<GotwGameView | null> => {
+  const periodKey = await loadCurrentPeriodKey().catch(() => undefined);
+  const result = await getOrLoad("gotwLight", periodKey, () => computeLightGameOfTheWeek(), undefined);
+  return result.value;
+});
+
+export async function loadCurrentGameOfTheWeekLight(): Promise<GotwGameView | null> {
+  return loadLightCached();
+}
+

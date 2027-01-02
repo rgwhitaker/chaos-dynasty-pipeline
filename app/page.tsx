@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
+import { Suspense } from "react";
 import { SiteNav } from "@/components/SiteNav";
 import { StatusPill } from "@/components/StatusPill";
 import { GameOfTheWeekCard } from "@/components/GameOfTheWeekCard";
@@ -11,24 +12,42 @@ import {
   formatDurationSeconds,
   formatEtTimestamp,
   loadDashboardData,
-  loadScheduleData,
+  loadHomeXpostFeed,
+  loadMyTeamScheduleGames,
   resolveSeasonPhase,
 } from "@/lib/website/dashboardData";
 import { buildGranularWeekStrip } from "@/lib/website/granularWeekStrip";
-import { loadCurrentGameOfTheWeek } from "@/lib/gameOfTheWeek/service";
+import { loadCurrentGameOfTheWeekLight } from "@/lib/gameOfTheWeek/service";
 
 export const dynamic = "force-dynamic";
+
+function HomeSectionSkeleton({ label }: { label: string }) {
+  return (
+    <section className="cd-card px-4 py-6" aria-busy="true" aria-label={label}>
+      <div className="h-4 w-40 animate-pulse rounded bg-[var(--bg-elevated)]" />
+      <div className="mt-3 h-16 animate-pulse rounded bg-[var(--bg-elevated)]" />
+    </section>
+  );
+}
+
+async function HomeGameOfTheWeek() {
+  const game = await loadCurrentGameOfTheWeekLight().catch(() => null);
+  return game ? <GameOfTheWeekCard game={game} compact /> : null;
+}
+
+async function HomeXpostFeed({ seasonParam }: { seasonParam?: string }) {
+  const feed = await loadHomeXpostFeed(seasonParam);
+  return <XpostFeed feed={feed} />;
+}
 
 export default async function DashboardPage(props: {
   searchParams: Promise<{ season?: string }>;
 }) {
   const searchParams = await props.searchParams;
-  const [data, scheduleData, gameOfTheWeek] = await Promise.all([
-    loadDashboardData({ seasonParam: searchParams.season }),
-    loadScheduleData().catch(() => null),
-    loadCurrentGameOfTheWeek().catch(() => null),
+  const [data, scheduleGames] = await Promise.all([
+    loadDashboardData({ seasonParam: searchParams.season, deferXpostFeed: true }),
+    loadMyTeamScheduleGames().catch(() => []),
   ]);
-  const scheduleGames = scheduleData?.games ?? [];
   const { nav, clock, coaches, latestEpisode, latestNewsletter, recentRecords, feeds } = data;
 
   const currentPhase = resolveSeasonPhase(clock.weekLabel);
@@ -188,7 +207,9 @@ export default async function DashboardPage(props: {
           </div>
         </section>
 
-        {gameOfTheWeek ? <GameOfTheWeekCard game={gameOfTheWeek} compact /> : null}
+        <Suspense fallback={<HomeSectionSkeleton label="Game of the Week" />}>
+          <HomeGameOfTheWeek />
+        </Suspense>
 
         {/* Main 2-Column Layout */}
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[62fr_38fr]">
@@ -394,7 +415,9 @@ export default async function DashboardPage(props: {
           </div>
         </div>
         {/* Chaos Dynasty X-Post Feed */}
-        <XpostFeed feed={data.xpostFeed} />
+        <Suspense fallback={<HomeSectionSkeleton label="Chaos Dynasty X Post Feed" />}>
+          <HomeXpostFeed seasonParam={searchParams.season} />
+        </Suspense>
       </main>
     </div>
   );

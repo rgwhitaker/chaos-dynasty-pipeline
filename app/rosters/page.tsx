@@ -1,13 +1,13 @@
 import { RosterProgramCards } from "@/components/RosterProgramCards";
 import { RostersClient } from "@/components/RostersClient";
 import { SiteNav } from "@/components/SiteNav";
-import { loadRostersData } from "@/lib/website/dashboardData";
+import { compactRosters, loadRostersData } from "@/lib/website/dashboardData";
 
 export const dynamic = "force-dynamic";
 
 export default async function RostersPage() {
   const data = await loadRostersData();
-  const { nav, coaches, players, synced } = data;
+  const { nav, coaches, players, synced, loadFailed, stale } = data;
 
   const sortedByOvr = [...coaches].sort((a, b) => (b.overall ?? 0) - (a.overall ?? 0));
 
@@ -27,7 +27,12 @@ export default async function RostersPage() {
 
         <RosterProgramCards coaches={sortedByOvr} />
 
-        <RostersClient players={players} synced={synced} />
+        {stale ? (
+          <p className="text-xs font-semibold text-[var(--text-muted)]" role="status">
+            Showing the last roster data loaded for this week. The latest refresh did not load.
+          </p>
+        ) : null}
+        <RostersClient roster={compactRosters(players)} synced={synced} loadFailed={loadFailed} />
       </main>
     </div>
   );

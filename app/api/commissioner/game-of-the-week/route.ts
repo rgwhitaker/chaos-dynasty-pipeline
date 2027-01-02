@@ -63,5 +63,23 @@ export async function POST(request: Request) {
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status, headers: NO_STORE });
   }
+  bumpWebsitePeriodCache();
   return NextResponse.json({ ok: true, row: result.row }, { status: 200, headers: NO_STORE });
+}
+
+/*
+ * Bumps the website period cache generation without importing the website
+ * module, because several bot test loaders reject new static dependencies.
+ * Mirrors bumpPeriodCacheGeneration in lib/website/periodCache.ts.
+ */
+function bumpWebsitePeriodCache(): void {
+  const g = globalThis as typeof globalThis & {
+    chaosPeriodCache?: { generation: number; entries: Map<string, unknown>; lastGood: Map<string, unknown> };
+  };
+  if (!g.chaosPeriodCache) {
+    g.chaosPeriodCache = { generation: 1, entries: new Map(), lastGood: new Map() };
+    return;
+  }
+  g.chaosPeriodCache.generation += 1;
+  g.chaosPeriodCache.entries.clear();
 }

@@ -113,3 +113,25 @@ body {
   background: var(--bg-elevated);
   border: 1px solid var(--border-main);
 }
+
+/* Rosters table. Short class names keep the server rendered rows small. */
+.rt-table { width: 100%; min-width: 760px; border-collapse: collapse; text-align: left; }
+.rt-table th { padding: 0.625rem 0.75rem; }
+.rt-table th:first-child, .rt-table td:first-child { padding-left: 1rem; padding-right: 1rem; }
+.rt-table th:last-child, .rt-table td:last-child { padding-left: 1rem; padding-right: 1rem; }
+.rt-head { border-bottom: 1px solid var(--border-main); background: var(--bg-elevated); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-muted); }
+.rt-row { border-bottom: 1px solid var(--border-main); }
+.rt-row:last-child { border-bottom: 0; }
+.rt-row td { padding: 0.625rem 0.75rem; }
+.rt-alt { background: var(--bg-row-alt); }
+.rt-you { background: color-mix(in srgb, var(--accent-tint) 35%, transparent); border-left: 4px solid var(--accent-stroke); }
+.rt-c { text-align: center; }
+.rt-jersey { font-family: var(--font-mono); margin-right: 0.5rem; font-size: 0.75rem; color: var(--text-muted); }
+.rt-name { font-size: 0.875rem; font-weight: 700; color: var(--text-primary); }
+.rt-team { display: flex; align-items: center; gap: 0.5rem; }
+.rt-team-name { font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); }
+.rt-pos { font-family: var(--font-mono); text-align: center; font-size: 0.75rem; font-weight: 700; color: var(--accent-secondary); }
+.rt-muted { font-size: 0.75rem; color: var(--text-secondary); }
+.rt-class { font-family: var(--font-mono); text-align: center; font-size: 0.75rem; color: var(--text-secondary); }
+.rt-ovr { font-family: var(--font-mono); text-align: center; font-size: 0.875rem; font-weight: 700; color: var(--text-primary); }
+.rt-dev { text-align: center; font-size: 0.75rem; font-weight: 600; color: var(--accent-primary); }
