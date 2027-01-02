@@ -10,7 +10,7 @@ export async function generateRosterTalentImage(
 ): Promise<Buffer> {
   const leaders = teams.slice(0, 3);
   if (!leaders.length) throw new Error("No roster data is available to illustrate.");
-  const image = await generateImage([
+  const image = await generateImage({ feature: "roster_talent" }, [
     `A dramatic widescreen college football broadcast graphic titled "${report.season} ${subject.toUpperCase()}".`,
     "It shows a podium in a packed stadium at night, with these teams in order and no others:",
     ...leaders.map((team, index) => `${index + 1}. "${team.teamName}"`),

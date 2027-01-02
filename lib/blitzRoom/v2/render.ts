@@ -65,6 +65,7 @@ export async function renderOfflineEpisodeAudio(
     const buf = await tts.synthesizeTurn({
       speaker: turn.speaker,
       text: preparedTexts[i],
+      usage: { feature: "blitz_tts" },
     });
     turnBuffers.push(buf);
   }

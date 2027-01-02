@@ -1,3 +1,4 @@
+import { meteredFetch } from "@/lib/ai/metering";
 import { speedFor, voiceFor } from "../voices";
 import type { TtsProvider, TtsTurnInput } from "./types";
 
@@ -25,7 +26,16 @@ export function createGoogleChirp3TtsProvider(options: GoogleChirp3Options = {})
         throw new Error("GOOGLE_TTS_API_KEY is required for Google Cloud Chirp 3 HD HTTP synthesis.");
       }
       const voiceName = voiceFor("google_chirp3", input.speaker);
-      const response = await fetchFn(GOOGLE_TTS_URL + "?key=" + encodeURIComponent(apiKey), {
+      const response = await meteredFetch(
+        input.usage,
+        {
+          kind: "tts",
+          provider: "google_chirp3",
+          requestedModel: "google_chirp3",
+          voice: voiceName,
+          characters: input.text.length,
+        },
+        () => fetchFn(GOOGLE_TTS_URL + "?key=" + encodeURIComponent(apiKey), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -40,7 +50,8 @@ export function createGoogleChirp3TtsProvider(options: GoogleChirp3Options = {})
           },
         }),
         signal: AbortSignal.timeout(timeoutMs),
-      });
+        }),
+      );
       if (!response.ok) {
         const errText = await response.text().catch(() => "");
         throw new Error("Google Chirp 3 TTS HTTP " + response.status + ": " + errText.slice(0, 200));

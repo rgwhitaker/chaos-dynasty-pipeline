@@ -32,6 +32,7 @@ export async function fixScriptFacts(
     ];
     const response = await Promise.race([
       client.complete({
+      usage: { feature: "blitz_factfix" },
         purpose: "fact_check",
         model: resolveV2ModelConfig().factCheckModel,
         system: SYSTEM_PROMPT,

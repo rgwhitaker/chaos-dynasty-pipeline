@@ -1,3 +1,4 @@
+import { withAiUsageScope } from "@/lib/ai/metering";
 import { generateNarrative } from "@/lib/grok/client";
 import type { NewsletterPacket, NewsletterSectionId } from "@/lib/newsletter/packet";
 import { buildFallbackEditorial, type NewsletterEditorial } from "@/lib/newsletter/render";
@@ -209,8 +210,14 @@ export function parseNewspaperContent(raw: string): NewspaperContent {
 export async function generateNewspaper(
   context: NewspaperGenerationContext,
 ): Promise<GeneratedNewspaperResult> {
+  return withAiUsageScope({ dynastyId: context.dynastyId }, () => generateNewspaperInner(context));
+}
+
+async function generateNewspaperInner(
+  context: NewspaperGenerationContext,
+): Promise<GeneratedNewspaperResult> {
   const prompt = buildPrompt(context);
-  const raw = await generateNarrative(prompt, SYSTEM_PROMPT);
+  const raw = await generateNarrative({ feature: "daily_drive" }, prompt, SYSTEM_PROMPT);
   return { content: parseNewspaperContent(raw), model: textModel() };
 }
 
@@ -666,7 +673,7 @@ async function callGrokWithTimeout(
       }, timeoutMs);
     });
     return await Promise.race([
-      generateNarrative(prompt, DAILY_DRIVE_SYSTEM_PROMPT, {
+      generateNarrative({ feature: "daily_drive" }, prompt, DAILY_DRIVE_SYSTEM_PROMPT, {
         temperature: 0.6,
         timeoutMs,
         signal: controller.signal,
@@ -679,6 +686,14 @@ async function callGrokWithTimeout(
 }
 
 export async function generateNewsletterEditorial(
+  packet: NewsletterPacket,
+  options?: { memoryContext?: string[]; timeoutMs?: number },
+): Promise<{ editorial: NewsletterEditorial; model: string }> {
+  const periodKey = `${packet.leagueId}:${packet.season}:${packet.periodId}`;
+  return withAiUsageScope({ periodKey }, () => generateNewsletterEditorialInner(packet, options));
+}
+
+async function generateNewsletterEditorialInner(
   packet: NewsletterPacket,
   options?: { memoryContext?: string[]; timeoutMs?: number },
 ): Promise<{ editorial: NewsletterEditorial; model: string }> {

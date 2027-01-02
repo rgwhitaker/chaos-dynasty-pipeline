@@ -166,6 +166,7 @@ export async function runFactCheck(
 ): Promise<FactCheckResult> {
   const { system, user } = buildFactCheckPrompts(input.sheet, input.script, input.topics);
   const response = await client.complete({
+      usage: { feature: "blitz_factfix" },
     purpose: "fact_check",
     model: input.model,
     system,

@@ -1,3 +1,8 @@
+const aiUsageMeteringStub = {
+  meteredFetch: async (_usage, _info, send) => send(),
+  withMeteredStream: async (_usage, _info, run) => run({ capture() {}, fail() {} }),
+  withAiUsageScope: (_scope, fn) => fn(),
+};
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -12,6 +17,7 @@ function load(path, deps = {}, globals = {}) {
   const exports = {};
   vm.runInNewContext(`(function(exports, require) {${compiled}\n})`, { console, ...globals })(exports, (name) => {
     if (name in deps) return deps[name];
+    if (name === "@/lib/ai/metering") return aiUsageMeteringStub;
     throw new Error(`Unexpected dependency: ${name}`);
   });
   return exports;
@@ -156,7 +162,7 @@ test("image generation uses Grok Imagine for defaults and retired configuration"
         return { ok: true, json: async () => ({ data: [{ b64_json: Buffer.from("poster").toString("base64") }] }) };
       },
     });
-    const result = await client.generateImage("test poster prompt");
+    const result = await client.generateImage({ feature: "matchup_posters" }, "test poster prompt");
     assert.equal(requestBody.model, configuredModel === "custom-image-model" ? configuredModel : "grok-imagine-image");
     assert.equal(requestBody.response_format, "b64_json");
     assert.equal(result.buffer.toString(), "poster");

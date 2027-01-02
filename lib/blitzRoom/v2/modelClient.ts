@@ -1,3 +1,4 @@
+import { withMeteredStream, type AiUsageContext } from "@/lib/ai/metering";
 import { computeModelCallCostUsd } from "./costGuard";
 import type { ModelCallLog } from "./types";
 
@@ -18,6 +19,7 @@ export interface V2ChatCompletionRequest {
   responseFormatJson?: boolean;
   maxTokens?: number;
   noRetry?: boolean;
+  usage: AiUsageContext;
 }
 
 export interface V2ChatCompletionResponse {
@@ -118,6 +120,16 @@ export function createV2XaiModelClient(options?: {
         }
 
         try {
+          const attemptResult = await withMeteredStream(
+            req.usage,
+            {
+              kind: "text",
+              provider: "xai",
+              requestedModel: req.model,
+              attempt: attempt + 1,
+              purpose: String(req.purpose),
+            },
+            async (meter) => {
           const res = await fetchFn(baseUrl, {
             method: "POST",
             headers: {
@@ -135,7 +147,27 @@ export function createV2XaiModelClient(options?: {
             let buffer = "";
             let content = "";
             let resolvedModel = req.model;
-            let usage: RawXaiResponse["usage"] = undefined;
+            const usageBox: { current: RawXaiResponse["usage"] } = { current: undefined };
+            const consumeLine = (line: string) => {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith("data:") || trimmed === "data: [DONE]") return;
+              try {
+                const chunk = JSON.parse(trimmed.slice(5).trim()) as {
+                  model?: string;
+                  choices?: Array<{ delta?: { content?: string } }>;
+                  usage?: RawXaiResponse["usage"];
+                };
+                if (typeof chunk.model === "string" && chunk.model) resolvedModel = chunk.model;
+                const deltaContent = chunk.choices?.[0]?.delta?.content;
+                if (typeof deltaContent === "string") content += deltaContent;
+                if (chunk.usage) {
+                  usageBox.current = chunk.usage;
+                  meter.capture({ model: resolvedModel, usage: chunk.usage });
+                }
+              } catch {
+                // Ignore partial SSE comment frames
+              }
+            };
             while (true) {
               const { value, done } = await reader.read();
               if (done) break;
@@ -143,26 +175,15 @@ export function createV2XaiModelClient(options?: {
               const lines = buffer.split("\n");
               buffer = lines.pop() ?? "";
               for (const line of lines) {
-                const trimmed = line.trim();
-                if (!trimmed.startsWith("data:") || trimmed === "data: [DONE]") continue;
-                try {
-                  const chunk = JSON.parse(trimmed.slice(5).trim()) as {
-                    model?: string;
-                    choices?: Array<{ delta?: { content?: string } }>;
-                    usage?: RawXaiResponse["usage"];
-                  };
-                  if (typeof chunk.model === "string" && chunk.model) resolvedModel = chunk.model;
-                  const deltaContent = chunk.choices?.[0]?.delta?.content;
-                  if (typeof deltaContent === "string") content += deltaContent;
-                  if (chunk.usage) usage = chunk.usage;
-                } catch {
-                  // Ignore partial SSE comment frames
-                }
+                consumeLine(line);
               }
             }
-            const promptTokens = Number(usage?.prompt_tokens ?? 0);
-            const completionTokens = Number(usage?.completion_tokens ?? 0);
-            const reasoningTokensRaw = usage?.completion_tokens_details?.reasoning_tokens;
+            buffer += decoder.decode();
+            if (buffer.trim()) consumeLine(buffer);
+            if (!usageBox.current) meter.fail("timeout");
+            const promptTokens = Number(usageBox.current?.prompt_tokens ?? 0);
+            const completionTokens = Number(usageBox.current?.completion_tokens ?? 0);
+            const reasoningTokensRaw = usageBox.current?.completion_tokens_details?.reasoning_tokens;
             const reasoningTokens =
               typeof reasoningTokensRaw === "number" && Number.isFinite(reasoningTokensRaw)
                 ? reasoningTokensRaw
@@ -171,7 +192,7 @@ export function createV2XaiModelClient(options?: {
               resolvedModel,
               promptTokens,
               completionTokens,
-              extractApiCostUsd(usage),
+              extractApiCostUsd(usageBox.current),
             );
             return {
               content,
@@ -195,10 +216,9 @@ export function createV2XaiModelClient(options?: {
 
           const rawText = await res.text();
           if (!res.ok) {
+            meter.fail("error");
             if (attempt === 0 && !req.noRetry && includeReasoning && req.reasoningEffort !== "none" && isReasoningParamRejected(res.status, rawText)) {
-              includeReasoning = false;
-              reasoningRetriedWithout = true;
-              continue;
+              return { retry: true as const };
             }
             const call: ModelCallLog = {
               purpose: req.purpose,
@@ -219,6 +239,7 @@ export function createV2XaiModelClient(options?: {
           }
 
           const parsed = JSON.parse(rawText) as RawXaiResponse;
+          meter.capture(parsed);
           const content = String(parsed.choices?.[0]?.message?.content ?? "");
           const resolvedModel = typeof parsed.model === "string" ? parsed.model : req.model;
           const promptTokens = Number(parsed.usage?.prompt_tokens ?? 0);
@@ -251,6 +272,14 @@ export function createV2XaiModelClient(options?: {
             errorMessage: null,
           };
           return { content, call };
+            },
+          );
+          if ("retry" in attemptResult) {
+            includeReasoning = false;
+            reasoningRetriedWithout = true;
+            continue;
+          }
+          return attemptResult;
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           const call: ModelCallLog = {

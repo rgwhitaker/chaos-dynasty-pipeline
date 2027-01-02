@@ -5,7 +5,7 @@ export const callGrokContinuityCritic: CriticCallFn = async ({
   systemPrompt,
   userPrompt,
 }) => {
-  return generateNarrative(userPrompt, systemPrompt, {
+  return generateNarrative({ feature: "blitz_factfix" }, userPrompt, systemPrompt, {
     temperature: 0.3,
   });
 };

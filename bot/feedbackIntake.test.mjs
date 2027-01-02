@@ -1146,7 +1146,7 @@ test("15 & 16 & 17. Chat guard replaces fake backlog claims, chat prompt include
     "@/bot/store/readyStore": { getReadyStore: () => ({ listTeams: async () => [] }) },
     "@/bot/store/roastStore": { getRoastStore: () => ({ listMessagesSince: async () => [], saveMemory: async () => {} }) },
     "@/lib/grok/client": {
-      generateNarrative: async (prompt) => {
+      generateNarrative: async (_usage, prompt) => {
         capturedPrompt = prompt;
         return "Approved and queued, Rob. Feature backlog updated!";
       },

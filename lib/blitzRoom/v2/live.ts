@@ -326,6 +326,7 @@ async function runLiveV2ScriptInner(
   let rushmoreWinner: RushmoreHost | null = null;
   try {
     const response = await client.complete({
+      usage: { feature: "blitz_script" },
       purpose: "write",
       model: DEFAULT_SCRIPT_MODEL,
       system,

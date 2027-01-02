@@ -344,15 +344,15 @@ test("Grok Imagine requests go to the configured host and decode the image", asy
   const fetchMock = t.mock.method(globalThis, "fetch", async () =>
     Response.json({ data: [{ b64_json: Buffer.from("image").toString("base64") }] }));
   const { generateImage } = createLoader({})("@/lib/grok/client");
-  assert.equal((await generateImage("prompt", "16:9")).buffer.toString(), "image");
+  assert.equal((await generateImage({ feature: "roster_talent" }, "prompt", "16:9")).buffer.toString(), "image");
   assert.equal(String(fetchMock.mock.calls[0].arguments[0]), "https://grok.example/v1/images/generations");
   assert.equal(JSON.parse(fetchMock.mock.calls[0].arguments[1].body).aspect_ratio, "16:9");
   process.env.XAI_IMAGE_API_URL = "https://images.example/v1/images/generations";
   const explicitClient = createLoader({})("@/lib/grok/client");
-  await explicitClient.generateImage("prompt");
+  await explicitClient.generateImage({ feature: "roster_talent" }, "prompt");
   assert.equal(String(fetchMock.mock.calls[1].arguments[0]), process.env.XAI_IMAGE_API_URL);
   fetchMock.mock.mockImplementation(async () => new Response("no", { status: 500 }));
-  await assert.rejects(generateImage("prompt"), /Grok image API error \(500/);
+  await assert.rejects(generateImage({ feature: "roster_talent" }, "prompt"), /Grok image API error \(500/);
 });
 
 test("roster analysis handles 404 not_synced quietly once per outage and re-arms after recovery", async () => {

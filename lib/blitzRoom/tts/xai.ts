@@ -1,3 +1,4 @@
+import { meteredFetch } from "@/lib/ai/metering";
 import { speedFor, voiceFor } from "../voices";
 import type { TtsProvider, TtsTurnInput } from "./types";
 
@@ -45,7 +46,17 @@ export function createXaiTtsProvider(options: XaiTtsOptions = {}): TtsProvider {
       let lastError: unknown;
       for (let attempt = 0; attempt <= MAX_TURN_RETRIES; attempt += 1) {
         try {
-          const response = await fetchFn(getBaseUrl(), {
+          const response = await meteredFetch(
+            input.usage,
+            {
+              kind: "tts",
+              provider: "xai",
+              requestedModel: "xai-tts",
+              attempt: attempt + 1,
+              voice: voiceFor("xai", input.speaker),
+              characters: input.text.length,
+            },
+            () => fetchFn(getBaseUrl(), {
             method: "POST",
             headers: {
               Authorization: "Bearer " + apiKey,
@@ -53,7 +64,8 @@ export function createXaiTtsProvider(options: XaiTtsOptions = {}): TtsProvider {
             },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(timeoutMs),
-          });
+            }),
+          );
           if (!response.ok) {
             const errText = await response.text().catch(() => "");
             throw new Error("xAI TTS HTTP " + response.status + ": " + errText.slice(0, 200));

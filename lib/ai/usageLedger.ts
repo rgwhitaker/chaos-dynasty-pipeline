@@ -79,6 +79,7 @@ export class SupabaseAiUsageLedger implements AiUsageLedger {
       .select("id", { count: "exact", head: true })
       .eq("feature", input.feature)
       .eq("discord_user_id", input.discordUserId)
+      .eq("counts_toward_cap", true)
       .gte("created_at", input.sinceIso);
     if (error) throw new Error("Failed to count AI usage: " + error.message);
     return count ?? 0;
@@ -86,13 +87,17 @@ export class SupabaseAiUsageLedger implements AiUsageLedger {
 
   async recordUsage(input: AiUsageRecordInput): Promise<void> {
     const { error } = await this.client.from("ai_usage_ledger").insert({
+      kind: "quota",
+      counts_toward_cap: true,
+      cost_status: "estimated",
+      status: "ok",
       dynasty_id: input.dynastyId,
       feature: input.feature,
       discord_user_id: input.discordUserId,
       model: input.model,
-      prompt_tokens: Math.max(0, Math.round(input.promptTokens)),
-      completion_tokens: Math.max(0, Math.round(input.completionTokens)),
-      estimated_cost_usd: Math.max(0, input.estimatedCostUsd ?? 0),
+      prompt_tokens: 0,
+      completion_tokens: 0,
+      estimated_cost_usd: 0,
       metadata: input.metadata ?? {},
       ...(input.createdAtIso ? { created_at: input.createdAtIso } : {}),
     });

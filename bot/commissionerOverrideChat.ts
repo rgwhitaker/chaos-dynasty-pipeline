@@ -61,7 +61,7 @@ export interface CommissionerOverrideChatDeps {
   getLeagueConfig?: () => Pick<LeagueConfig, "commissionerRoleId">;
   getDynastyStatusSnapshot?: typeof getDynastyStatusSnapshot;
   hasGrokCredentials?: () => boolean;
-  generateNarrative?: typeof generateNarrative;
+  generateNarrative?: (prompt: string, systemPrompt?: string, options?: Parameters<typeof generateNarrative>[3]) => ReturnType<typeof generateNarrative>;
   now?: () => Date;
 }
 
@@ -93,7 +93,7 @@ async function tryGrokFallback(
   const canUseGrok = deps.hasGrokCredentials ? deps.hasGrokCredentials() : Boolean(process.env.XAI_API_KEY?.trim());
   if (!canUseGrok) return undefined;
 
-  const callGrok = deps.generateNarrative ?? generateNarrative;
+  const callGrok = deps.generateNarrative ?? ((prompt: string, systemPrompt?: string, options?: Parameters<typeof generateNarrative>[3]) => generateNarrative({ feature: "commissioner_override" }, prompt, systemPrompt, options));
   try {
     const result = await callGrok(
       `Extract override intent from this message: ${JSON.stringify(prompt)}`,

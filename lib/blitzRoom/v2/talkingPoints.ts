@@ -431,6 +431,7 @@ export async function buildTalkingPoints(
   if (client) {
     const { system, user } = buildTalkingPointsPrompt(validatedCandidates.kept, sheet);
     const res = await client.complete({
+      usage: { feature: "blitz_script" },
       purpose: "talking_points",
       model,
       system,

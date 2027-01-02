@@ -194,7 +194,7 @@ test("chat reuses attributed conversations and includes Dynasty API member conte
       ] }),
     },
     "@/bot/store/roastStore": { getRoastStore: () => store },
-    "@/lib/grok/client": { generateNarrative: async (prompt, system) => { prompts.push(prompt); systemPrompts.push(system); return "Bot answer"; } },
+    "@/lib/grok/client": { generateNarrative: async (_usage, prompt, system) => { prompts.push(prompt); systemPrompts.push(system); return "Bot answer"; } },
     "@/lib/grok/roasts": {
       LEAGUE_OWNERS: [{ owner: "Derek", team: "Rutgers" }],
       mentionTermsFor: ({ teamName }) => teamName === "Rutgers" ? { owner: "Derek", terms: ["Derek"] } : undefined,
@@ -268,7 +268,7 @@ test("roast generation sends no personal context and sanitizes generic responses
   const roasts = loadModule("../lib/grok/roasts.ts", {
     "@/lib/coaches/identity": coachIdentityLib,
     "@/lib/grok/client": {
-      generateNarrative: async (value, instructions) => {
+      generateNarrative: async (_usage, value, instructions) => {
         prompt = value;
         system = instructions;
         return '```json\n{"roasts":["A previously posted generic line","A silly line <@123>","a silly line","Another @everyone line","ignored"]}\n```';

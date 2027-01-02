@@ -47,7 +47,7 @@ async function extractHistory(text: string): Promise<{
     timer = setTimeout(() => reject(new Error("Coach history extraction timed out.")), 30_000);
   });
   const raw = await Promise.race([
-    generateNarrative(JSON.stringify({ message: text, knownCoaches: LEAGUE_OWNERS.map(({ owner, aliases }) => ({ owner, aliases })) }), prompt),
+    generateNarrative({ feature: "coach_history" }, JSON.stringify({ message: text, knownCoaches: LEAGUE_OWNERS.map(({ owner, aliases }) => ({ owner, aliases })) }), prompt),
     timeout,
   ]).finally(() => clearTimeout(timer));
   const parsed: unknown = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));

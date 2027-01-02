@@ -160,7 +160,7 @@ export async function extractScoreReport(
   previous?: ScoreDetails,
 ): Promise<ExtractedScoreReport> {
   const prompt = JSON.stringify({ message, speakerId, teams, previous: previous ?? null });
-  const raw = await generateNarrative(prompt, SYSTEM_PROMPT);
+  const raw = await generateNarrative({ feature: "score_reports" }, prompt, SYSTEM_PROMPT);
   const text = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   const parsed: unknown = JSON.parse(text);
   if (!isRecord(parsed) || typeof parsed.isReport !== "boolean") {

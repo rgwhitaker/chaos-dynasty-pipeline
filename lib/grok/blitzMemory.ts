@@ -26,7 +26,7 @@ export async function extractEpisodeMemoryWithGrok(
     script,
   });
 
-  const raw = await generateNarrative(userPrompt, systemPrompt, {
+  const raw = await generateNarrative({ feature: "blitz_memory" }, userPrompt, systemPrompt, {
     temperature: 0.2,
   });
 

@@ -352,7 +352,7 @@ export async function handleBotMention(message: Message): Promise<void> {
         await refreshLeagueOwnersFromStore().catch(() => undefined);
       }
       const response = (
-        await withTimeout(generateNarrative(userPrompt, buildChatSystemPrompt()), CHAT_TIMEOUT_MS)
+        await withTimeout(generateNarrative({ feature: "discord_chat" }, userPrompt, buildChatSystemPrompt()), CHAT_TIMEOUT_MS)
       ).trim();
       if (!response) {
         throw new Error("Grok returned an empty chat response.");

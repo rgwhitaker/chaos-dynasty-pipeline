@@ -101,7 +101,7 @@ test("score timing uses the advance schedule and accepts explicitly named postse
   let week = null;
   let systemPrompt;
   const extractor = loadModule("../lib/grok/scoreReport.ts", {
-    "@/lib/grok/client": { generateNarrative: async (_prompt, system) => {
+    "@/lib/grok/client": { generateNarrative: async (_usage, _prompt, system) => {
       systemPrompt = system;
       return JSON.stringify({ isReport: true, year: 2032, week });
     } },

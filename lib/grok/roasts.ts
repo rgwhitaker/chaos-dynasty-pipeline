@@ -203,7 +203,7 @@ export async function generateRoasts(count: number, recentRoasts: readonly strin
     'Return only {"roasts":["..."]}.',
   ].join("\n");
   const previous = new Set(recentRoasts.map((roast) => roast.toLowerCase()));
-  return parseRoasts(await generateNarrative(prompt, SYSTEM_PROMPT), count + recentRoasts.length)
+  return parseRoasts(await generateNarrative({ feature: "roasts" }, prompt, SYSTEM_PROMPT), count + recentRoasts.length)
     .filter((roast) => !previous.has(roast.toLowerCase()))
     .slice(0, count);
 }

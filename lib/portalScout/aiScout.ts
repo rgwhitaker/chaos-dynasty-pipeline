@@ -299,7 +299,7 @@ export async function runPortalAiScout(input: {
     }),
   };
 
-  const caller = input.callGrok ?? generateNarrativeWithUsage;
+  const caller = input.callGrok ?? ((prompt, systemPrompt, options) => generateNarrativeWithUsage({ feature: "portal_scout" }, prompt, systemPrompt, options));
   const simulated = input.demoKind === "simulated_real";
   const outgoingPayload = simulated
     ? {

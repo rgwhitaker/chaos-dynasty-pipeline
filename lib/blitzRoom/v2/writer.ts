@@ -321,6 +321,7 @@ export async function writeScript(
   const temperature = input.rewriteOf ? 0.7 : 0.9;
 
   const response = await client.complete({
+      usage: { feature: "blitz_script" },
     purpose,
     model: input.model,
     system,

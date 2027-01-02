@@ -1,3 +1,4 @@
+import { withAiUsageScope } from "@/lib/ai/metering";
 import { AttachmentBuilder, MessageFlags, type Client } from "discord.js";
 import { fetchSendableTextChannel } from "@/bot/channels";
 import { getAnnounceChannelId } from "@/bot/config";
@@ -269,12 +270,15 @@ export async function generateRumorMillForPeriod(input: {
     const angle = chooseRumorAngle(cand, usedAngles);
     usedAngles.push(angle);
 
-    const generated = await generateRumorCopy(cand, personality, {
+    const generated = await withAiUsageScope(
+      { periodKey: input.periodKey, dynastyId: input.dynastyId },
+      () => generateRumorCopy(cand, personality, {
       useLlm: input.useLlm,
       recent: recentPhrases,
       angle,
       log: (message) => logWarn(message),
-    });
+      }),
+    );
     const { rumorText, usedFallback } = generated;
     const headline = buildFallbackRumorHeadline(cand, { angle, recentHeadlines });
     recentHeadlines.push(headline);

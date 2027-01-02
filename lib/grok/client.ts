@@ -1,3 +1,4 @@
+import { meteredFetch, type AiUsageContext } from "@/lib/ai/metering";
 type GrokMessage = {
   role: "system" | "user" | "assistant";
   content:
@@ -82,10 +83,21 @@ function computeBackoffMs(attempt: number): number {
   return base + jitter;
 }
 
+
+function requestedModelOf(init: RequestInit): string {
+  if (typeof init.body !== "string") return "unknown";
+  try {
+    const parsed = JSON.parse(init.body) as { model?: unknown };
+    return typeof parsed.model === "string" ? parsed.model : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
 async function grokFetch(
   url: string | URL,
   init: RequestInit,
-  options: { timeoutMs: number; label: string; signal?: AbortSignal },
+  options: { timeoutMs: number; label: string; signal?: AbortSignal; meter?: { usage: AiUsageContext; kind: "text" | "image" } },
 ): Promise<Response> {
   const { timeoutMs, label, signal } = options;
 
@@ -93,10 +105,22 @@ async function grokFetch(
     try {
       const timeoutSignal = AbortSignal.timeout(timeoutMs);
       const combinedSignal = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
-      const response = await fetch(url, {
+      const send = () => fetch(url, {
         ...init,
         signal: combinedSignal,
       });
+      const response = options.meter
+        ? await meteredFetch(
+            options.meter.usage,
+            {
+              kind: options.meter.kind,
+              provider: "xai",
+              requestedModel: requestedModelOf(init),
+              attempt: attempt + 1,
+            },
+            send,
+          )
+        : await send();
 
       if (response.ok) {
         return response;
@@ -169,6 +193,7 @@ async function fetchImageBuffer(url: string): Promise<Buffer> {
  * selected model/response format.
  */
 export async function generateImage(
+  usage: AiUsageContext,
   prompt: string,
   aspectRatio?: string,
 ): Promise<GeneratedGrokImage> {
@@ -204,6 +229,7 @@ export async function generateImage(
     {
       timeoutMs: readTimeoutEnv("IMAGE_TIMEOUT_MS", DEFAULT_IMAGE_TIMEOUT_MS),
       label: "Grok API request",
+      meter: { usage, kind: "image" },
     },
   );
 
@@ -249,6 +275,7 @@ export interface GenerateNarrativeOptions {
 }
 
 async function requestGrok(
+  usage: AiUsageContext,
   model: string,
   messages: GrokMessage[],
   timeoutMs: number,
@@ -282,6 +309,7 @@ async function requestGrok(
       timeoutMs,
       label: "Grok API request",
       signal: options?.signal,
+      meter: { usage, kind: "text" },
     },
   );
 
@@ -309,16 +337,18 @@ async function requestGrok(
 }
 
 async function requestGrokContent(
+  usage: AiUsageContext,
   model: string,
   messages: GrokMessage[],
   timeoutMs: number,
   options?: { temperature?: number; signal?: AbortSignal },
 ) {
-  const result = await requestGrok(model, messages, timeoutMs, options);
+  const result = await requestGrok(usage, model, messages, timeoutMs, options);
   return result.content;
 }
 
 export async function generateNarrativeWithUsage(
+  usage: AiUsageContext,
   prompt: string,
   systemPrompt?: string,
   options?: GenerateNarrativeOptions,
@@ -335,27 +365,29 @@ export async function generateNarrativeWithUsage(
   const timeoutMs =
     options?.timeoutMs ??
     readTimeoutEnv("GROK_TEXT_TIMEOUT_MS", DEFAULT_GROK_TEXT_TIMEOUT_MS);
-  return requestGrok(textModel, messages, timeoutMs, {
+  return requestGrok(usage, textModel, messages, timeoutMs, {
     temperature: options?.temperature,
     signal: options?.signal,
   });
 }
 
 export async function generateNarrative(
+  usage: AiUsageContext,
   prompt: string,
   systemPrompt?: string,
   options?: GenerateNarrativeOptions,
 ) {
-  const result = await generateNarrativeWithUsage(prompt, systemPrompt, options);
+  const result = await generateNarrativeWithUsage(usage, prompt, systemPrompt, options);
   return result.content;
 }
 
-export async function analyzeScreenshot(imageUrl: string, prompt: string) {
+export async function analyzeScreenshot(usage: AiUsageContext, imageUrl: string, prompt: string) {
   const timeoutMs = readTimeoutEnv(
     "GROK_VISION_TIMEOUT_MS",
     DEFAULT_GROK_VISION_TIMEOUT_MS,
   );
   return requestGrokContent(
+    usage,
     visionModel(),
     [
       {
@@ -377,6 +409,7 @@ export async function analyzeScreenshot(imageUrl: string, prompt: string) {
  * public URLs or base64 `data:` URLs.
  */
 export async function analyzeImages(
+  usage: AiUsageContext,
   imageUrls: string[],
   prompt: string,
   systemPrompt?: string,
@@ -407,5 +440,5 @@ export async function analyzeImages(
     "GROK_VISION_TIMEOUT_MS",
     DEFAULT_GROK_VISION_TIMEOUT_MS,
   );
-  return requestGrokContent(visionModelName, messages, timeoutMs);
+  return requestGrokContent(usage, visionModelName, messages, timeoutMs);
 }

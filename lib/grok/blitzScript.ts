@@ -38,7 +38,7 @@ export async function getBlitzShowOutline(packet: BlitzEpisodePacket): Promise<B
   if (cached) return cached;
   const pending = (async (): Promise<BlitzShowOutline> => {
     try {
-      const raw = await generateNarrative(buildBlitzOutlineUserPrompt(packet), buildBlitzOutlineSystemPrompt(packet), {
+      const raw = await generateNarrative({ feature: "blitz_script" }, buildBlitzOutlineUserPrompt(packet), buildBlitzOutlineSystemPrompt(packet), {
         temperature: 0.4,
       });
       const parsed = parseBlitzOutlineJson(raw);
@@ -76,7 +76,7 @@ export async function generateBlitzEpisodeScript(
   const systemPrompt = buildBlitzScriptSystemPrompt(packet);
   const userPrompt = buildBlitzScriptUserPrompt(packet, priorFailures, previousScript, showOutline);
 
-  const raw = await generateNarrative(userPrompt, systemPrompt, {
+  const raw = await generateNarrative({ feature: "blitz_script" }, userPrompt, systemPrompt, {
     temperature: 0.9,
   });
 
@@ -117,6 +117,7 @@ export async function generateBlitzXpostCopy(
   }
 
   const raw = await generateNarrative(
+    { feature: "blitz_xposts" },
     "Week: " + event.weekLabel + "\nFacts JSON:\n" + JSON.stringify(event.facts),
     systemLines.join("\n"),
     { temperature: 0.75 },

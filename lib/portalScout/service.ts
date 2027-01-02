@@ -1,3 +1,4 @@
+import { withAiUsageScope } from "@/lib/ai/metering";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { getLeagueConfig } from "@/bot/config";
@@ -866,7 +867,9 @@ export async function runScoutForMe(input: {
       filtersHash,
     },
     run: async () => {
-      const scoutResult = await runPortalAiScout({
+      const scoutResult = await withAiUsageScope(
+        { periodKey: board.periodKey, dynastyId, discordUserId: input.coach.discordUserId },
+        () => runPortalAiScout({
         coachDisplayName: input.coach.displayName,
         teamName: input.coach.teamName,
         mode,
@@ -877,7 +880,8 @@ export async function runScoutForMe(input: {
         candidates,
         fitByKey: board.fitByProspectKey,
         maxPicks: 5,
-      });
+        }),
+      );
       return {
         result: scoutResult,
         model: scoutResult.model,

@@ -331,7 +331,7 @@ export async function generateAndPostMatchups(
       };
 
       const embed = buildEmbed(matchup);
-      const image = await generateImage(buildPosterPrompt(matchup));
+      const image = await generateImage({ feature: "matchup_posters" }, buildPosterPrompt(matchup));
       const filename = `matchup-${season}-w${week}-${game.home.team_key}-vs-${game.away.team_key}.png`;
       const attachment = new AttachmentBuilder(image.buffer, { name: filename });
       embed.setImage(`attachment://${filename}`);

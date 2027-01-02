@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import sharp from "sharp";
+import { meteredFetch } from "@/lib/ai/metering";
+import { imageUnitCostUsd } from "@/lib/ai/pricing";
 import { generateImage, generateNarrative, visionModel } from "@/lib/grok/client";
 import { getSupabaseServiceClient, hasSupabaseServiceCredentials } from "@/lib/supabase/service";
 import {
@@ -23,7 +25,7 @@ export const AVATAR_SOURCE_BUCKET = "coach-avatar-sources";
 export const AVATAR_PUBLIC_BUCKET = "coach-avatars";
 export const AVATAR_OUTPUT_SIZE = 512;
 export const AVATAR_OPTION_COUNT = 3;
-export const ESTIMATED_COST_PER_IMAGE_USD = 0.02;
+export const ESTIMATED_COST_PER_IMAGE_USD = imageUnitCostUsd();
 
 const XAI_IMAGE_EDITS_URL =
   process.env.XAI_IMAGE_EDITS_URL?.trim() || "https://api.x.ai/v1/images/edits";
@@ -74,7 +76,10 @@ async function callXaiImageEdit(input: {
   prompt: string;
   dataUri: string;
 }): Promise<Buffer> {
-  const response = await fetch(XAI_IMAGE_EDITS_URL, {
+  const response = await meteredFetch(
+    { feature: "avatars" },
+    { kind: "image_edit", provider: "xai", requestedModel: input.model, inputImages: 1 },
+    () => fetch(XAI_IMAGE_EDITS_URL, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${input.apiKey}`,
@@ -88,7 +93,8 @@ async function callXaiImageEdit(input: {
       response_format: "b64_json",
     }),
     signal: AbortSignal.timeout(90_000),
-  });
+    }),
+  );
 
   if (!response.ok) {
     const errText = await response.text().catch(() => "");
@@ -117,7 +123,10 @@ async function describePortraitWithVision(dataUri: string): Promise<string> {
   const model = visionModel();
   const baseUrl = process.env.XAI_API_BASE_URL ?? "https://api.x.ai/v1/chat/completions";
 
-  const response = await fetch(baseUrl, {
+  const response = await meteredFetch(
+    { feature: "avatars" },
+    { kind: "text", provider: "xai", requestedModel: model },
+    () => fetch(baseUrl, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -143,10 +152,11 @@ async function describePortraitWithVision(dataUri: string): Promise<string> {
       ],
     }),
     signal: AbortSignal.timeout(60_000),
-  });
+    }),
+  );
 
   if (!response.ok) {
-    return generateNarrative(
+    return generateNarrative({ feature: "avatars" },
       "Create a concise neutral description of a confident college football coach portrait.",
       "One short sentence describing a football coach portrait.",
     );
@@ -368,7 +378,7 @@ export async function generateCoachAvatarOptions(input: {
       generatedBuffers = await Promise.all(
         variants.map(async (variant) => {
           const prompt = "Subject likeness: " + description + ". " + variant.prompt;
-          const generated = await generateImage(prompt, "1:1");
+          const generated = await generateImage({ feature: "avatars" }, prompt, "1:1");
           return { variant, buffer: generated.buffer };
         }),
       );

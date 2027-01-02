@@ -1,3 +1,4 @@
+import { resolveTextRates, TTS_RATES_PER_MILLION_CHARS } from "@/lib/ai/pricing";
 export const DEFAULT_EPISODE_COST_CAP_USD = 1.0;
 
 export interface ModelPricing {
@@ -11,9 +12,11 @@ const PRICING_TABLE: ReadonlyArray<{ prefix: string; pricing: ModelPricing }> = 
 ];
 
 const FALLBACK_PRICING: ModelPricing = { inputPerMillionUsd: 2.0, outputPerMillionUsd: 6.0 };
-export const TTS_COST_PER_MILLION_CHARS_USD = 15.0;
+export const TTS_COST_PER_MILLION_CHARS_USD = TTS_RATES_PER_MILLION_CHARS["xai-tts"] ?? 15.0;
 
 export function resolveModelPricing(model: string): ModelPricing {
+  const rates = resolveTextRates(model);
+  if (rates) return { inputPerMillionUsd: rates.input, outputPerMillionUsd: rates.output };
   const lower = model.trim().toLowerCase();
   for (const entry of PRICING_TABLE) {
     if (lower.startsWith(entry.prefix)) return entry.pricing;

@@ -433,7 +433,7 @@ export async function runAiOptimizer(input: RunAiOptimizerInput): Promise<RunAiO
     candidatesBySlot,
   });
 
-  const callGrok = input.callGrok ?? generateNarrativeWithUsage;
+  const callGrok = input.callGrok ?? ((prompt, systemPrompt, options) => generateNarrativeWithUsage({ feature: "depth_chart" }, prompt, systemPrompt, options));
   const fallbackRationale = () =>
     buildDeterministicRationale(input.players, input.deterministicSlots, input.strategy);
   const fallbackSummary = () => buildDeterministicSummary(input.strategy, input.teamName);

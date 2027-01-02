@@ -1,3 +1,4 @@
+import { meteredFetch } from "@/lib/ai/metering";
 import { voiceFor } from "../voices";
 import type { TtsProvider, TtsTurnInput } from "./types";
 
@@ -25,7 +26,16 @@ export function createElevenLabsTtsProvider(options: ElevenLabsTtsOptions = {}):
         throw new Error("ELEVENLABS_API_KEY is not configured.");
       }
       const voiceId = voiceFor("elevenlabs", input.speaker);
-      const response = await fetchFn(
+      const response = await meteredFetch(
+        input.usage,
+        {
+          kind: "tts",
+          provider: "elevenlabs",
+          requestedModel: "eleven_multilingual_v2",
+          voice: voiceId,
+          characters: input.text.length,
+        },
+        () => fetchFn(
         ELEVENLABS_BASE + "/text-to-speech/" + encodeURIComponent(voiceId) + "?output_format=mp3_44100_128",
         {
           method: "POST",
@@ -39,6 +49,7 @@ export function createElevenLabsTtsProvider(options: ElevenLabsTtsOptions = {}):
           }),
           signal: AbortSignal.timeout(timeoutMs),
         },
+        ),
       );
       if (!response.ok) {
         const errText = await response.text().catch(() => "");
@@ -46,12 +57,27 @@ export function createElevenLabsTtsProvider(options: ElevenLabsTtsOptions = {}):
       }
       return Buffer.from(await response.arrayBuffer());
     },
-    async synthesizeEpisode(turns: readonly TtsTurnInput[]): Promise<Buffer[]> {
+    async synthesizeEpisode(turns: readonly TtsTurnInput[], usage: import("./types").TtsTurnInput extends never ? never : import("@/lib/ai/metering").AiUsageContext): Promise<Buffer[]> {
       const apiKey = getApiKey();
       if (!apiKey) {
         throw new Error("ELEVENLABS_API_KEY is not configured.");
       }
-      const response = await fetchFn(
+      const voices: Record<string, number> = {};
+      for (const turn of turns) {
+        const voiceId = voiceFor("elevenlabs", turn.speaker);
+        voices[voiceId] = (voices[voiceId] ?? 0) + turn.text.length;
+      }
+      const response = await meteredFetch(
+        usage,
+        {
+          kind: "tts",
+          provider: "elevenlabs",
+          requestedModel: "eleven_multilingual_v2",
+          voice: "multiple",
+          characters: turns.reduce((sum, turn) => sum + turn.text.length, 0),
+          voices,
+        },
+        () => fetchFn(
         ELEVENLABS_BASE + "/text-to-dialogue?output_format=mp3_44100_128",
         {
           method: "POST",
@@ -67,6 +93,7 @@ export function createElevenLabsTtsProvider(options: ElevenLabsTtsOptions = {}):
           }),
           signal: AbortSignal.timeout(timeoutMs),
         },
+        ),
       );
       if (!response.ok) {
         const errText = await response.text().catch(() => "");

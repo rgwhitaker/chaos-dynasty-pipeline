@@ -1,3 +1,4 @@
+import { flushAiUsage } from "@/lib/ai/metering";
 import { getBotConfig } from "@/bot/config";
 import { loginDiscordBot, stopDiscordBot } from "@/bot/client";
 import { logBot, logError, logWarn } from "@/bot/logger";
@@ -45,6 +46,7 @@ function registerShutdownHandlers(): void {
 
     logBot(`Received ${signal}; shutting down gracefully...`);
     await stopDiscordBot();
+    await flushAiUsage(2000);
     logBot("Shutdown complete.");
 
     // Re-raise the signal's default behavior by exiting explicitly. Railway

@@ -68,7 +68,7 @@ export async function generateRecordBreakCopy(
   }
 
   try {
-    const raw = await generateNarrative(buildUserPrompt(ctx), buildSystemPrompt(persona), {
+    const raw = await generateNarrative({ feature: "record_book" }, buildUserPrompt(ctx), buildSystemPrompt(persona), {
       temperature: 0.6,
       timeoutMs: 12_000,
     });

@@ -460,7 +460,7 @@ export async function generateRumorCopy(
   const generator =
     options.generate ??
     ((prompt: string, systemPrompt: string) =>
-      generateNarrative(prompt, systemPrompt, { temperature: 0.95, timeoutMs: 20_000 }));
+      generateNarrative({ feature: "rumor_mill" }, prompt, systemPrompt, { temperature: 0.95, timeoutMs: 20_000 }));
 
   if (options.useLlm === false) return fallback("llm disabled");
   if (!options.generate && !process.env.XAI_API_KEY) return fallback("missing XAI_API_KEY");

@@ -161,6 +161,6 @@ export function parseBoxScore(raw: string): BoxScore {
 export async function generateBoxScore(
   frameDataUrls: string[],
 ): Promise<GeneratedBoxScoreResult> {
-  const raw = await analyzeImages(frameDataUrls, USER_PROMPT, SYSTEM_PROMPT);
+  const raw = await analyzeImages({ feature: "box_scores" }, frameDataUrls, USER_PROMPT, SYSTEM_PROMPT);
   return { boxScore: parseBoxScore(raw), model: visionModel() };
 }

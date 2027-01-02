@@ -146,7 +146,7 @@ export async function generateScreenshotData(
   dataType: ScreenshotDataType,
 ): Promise<GeneratedScreenshotResult> {
   const { system, user } = resolvePrompt(dataType);
-  const raw = await analyzeImages([imageUrl], user, system);
+  const raw = await analyzeImages({ feature: "screenshot_analysis" }, [imageUrl], user, system);
 
   const data =
     dataType === "box-score"

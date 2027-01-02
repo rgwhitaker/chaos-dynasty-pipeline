@@ -23,6 +23,7 @@ import { buildBlitzEpisodePacket, type PacketGameInput } from "@/lib/blitzRoom/p
 import { formatTranscriptText } from "@/lib/blitzRoom/showNotes";
 import { prepareTextForTts } from "@/lib/blitzRoom/speechTags";
 import { getBlitzTtsProvider, type TtsProvider } from "@/lib/blitzRoom/tts";
+import { withAiUsageScope } from "@/lib/ai/metering";
 import type {
   BlitzEpisodePacket,
   BlitzEpisodeRow,
@@ -139,7 +140,7 @@ async function synthesizeAndStitchEpisode(
 ): Promise<StitchBlitzAudioResult> {
   const turnBuffers: Buffer[] = [];
   for (const turn of script.turns) {
-    const buf = await tts.synthesizeTurn({ speaker: turn.speaker, text: prepareTextForTts(turn.text, tts.id) });
+    const buf = await tts.synthesizeTurn({ speaker: turn.speaker, text: prepareTextForTts(turn.text, tts.id), usage: { feature: "blitz_tts" } });
     turnBuffers.push(buf);
   }
 
@@ -463,7 +464,7 @@ async function finishRenderedEpisode(
   });
 }
 
-export async function processSingleClaimedEpisode(
+async function processSingleClaimedEpisodeInner(
   client: Client | null,
   episode: BlitzEpisodeRow,
   claimToken: string,
@@ -688,7 +689,7 @@ function recordRushmoreAfterDelivery(episode: BlitzEpisodeRow): void {
     });
 }
 
-export async function renderAndDeliverApprovedEpisode(
+async function renderAndDeliverApprovedEpisodeInner(
   client: Client | null,
   episode: BlitzEpisodeRow,
   claimToken: string,
@@ -1023,4 +1024,31 @@ export async function runPilotDryRun(
     audioUrl,
     savedPath,
   };
+}
+
+
+export async function processSingleClaimedEpisode(
+  client: Client | null,
+  episode: BlitzEpisodeRow,
+  claimToken: string,
+  deps: ProcessEpisodeDeps = {},
+): Promise<{ status: BlitzEpisodeRow["status"]; report?: QualityGateReport }> {
+  return withAiUsageScope(
+    { periodKey: episode.periodKey, dynastyId: episode.dynastyId },
+    () => processSingleClaimedEpisodeInner(client, episode, claimToken, deps),
+  );
+}
+
+export async function renderAndDeliverApprovedEpisode(
+  client: Client | null,
+  episode: BlitzEpisodeRow,
+  claimToken: string,
+  packet: BlitzEpisodePacket,
+  script: BlitzScript,
+  deps: ProcessEpisodeDeps = {},
+): Promise<{ status: BlitzEpisodeRow["status"] }> {
+  return withAiUsageScope(
+    { periodKey: episode.periodKey, dynastyId: episode.dynastyId },
+    () => renderAndDeliverApprovedEpisodeInner(client, episode, claimToken, packet, script, deps),
+  );
 }

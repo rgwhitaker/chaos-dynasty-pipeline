@@ -234,8 +234,10 @@ export function installOfflineFetchGuard(
   };
 
   globalThis.fetch = guardedFetch;
+  (globalThis as { __chaosOfflineReadOnly?: boolean }).__chaosOfflineReadOnly = true;
   return () => {
     globalThis.fetch = baseFetch;
+    (globalThis as { __chaosOfflineReadOnly?: boolean }).__chaosOfflineReadOnly = false;
   };
 }
 
