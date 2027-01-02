@@ -14,6 +14,8 @@ import type { SyncGateStore } from "@/bot/store/syncGateStore";
 import type { WeekSyncGateRow } from "@/lib/pacing/syncGate";
 import {
   archiveFullRosterToStorage,
+  pruneStoredFullRosters,
+  pruneStoredPeriodSnapshots,
   buildSeasonCloseBundle,
   capturePeriodSnapshots,
   createSupabaseFullRosterObjectStorage,
@@ -115,6 +117,9 @@ export async function archiveFullRosterForPeriod(input: {
         storage,
         fetchEndpoint: createLiveDynastyEndpointFetcher(),
         logger: { warn: (msg) => logWarn(msg) },
+        afterUpload: async () => {
+          await pruneStoredFullRosters(client, input.dynastyId, { warn: (msg) => logWarn(msg) });
+        },
       }),
       FULL_ROSTER_STORAGE_TIMEOUT_MS,
       "Full roster storage archive",
@@ -164,6 +169,15 @@ export async function capturePeriodSnapshotsForGate(
     logError(`Period snapshot gate capture (${gate.periodKey}) failed; will retry on catch-up`, error);
   }
 
+
+  try {
+    if (hasSupabaseServiceCredentials()) {
+      await pruneStoredPeriodSnapshots(getSupabaseServiceClient(), gate.dynastyId, { warn: (msg) => logWarn(msg) });
+    }
+  } catch (error) {
+    logError("Period snapshot prune failed", error);
+  }
+
   await archiveFullRosterForPeriod({
     dynastyId: gate.dynastyId,
     leagueId,
@@ -210,6 +224,15 @@ export async function maybeCatchUpPeriodSnapshots(
     }
   } catch (error) {
     logError("Period snapshot scheduler catch-up failed", error);
+  }
+
+
+  try {
+    if (hasSupabaseServiceCredentials()) {
+      await pruneStoredPeriodSnapshots(getSupabaseServiceClient(), dynastyId, { warn: (msg) => logWarn(msg) });
+    }
+  } catch (error) {
+    logError("Period snapshot prune failed", error);
   }
 
   await archiveFullRosterForPeriod({

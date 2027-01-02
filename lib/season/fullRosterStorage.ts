@@ -172,6 +172,8 @@ export interface ArchiveFullRosterInput {
   bucket?: string;
   guardBytes?: number;
   logger?: { warn?: (message: string) => void };
+  /** Runs after a new upload succeeds. Failures are logged and never block the archive. */
+  afterUpload?: () => Promise<void>;
 }
 
 export interface ArchiveFullRosterResult {
@@ -239,6 +241,15 @@ export async function archiveFullRosterToStorage(input: ArchiveFullRosterInput):
       storedBytes: gz.byteLength,
       contentSha256,
     });
+
+    if (uploaded && input.afterUpload) {
+      try {
+        await input.afterUpload();
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        input.logger?.warn?.("Full roster storage prune failed for " + input.periodKey + ": " + detail);
+      }
+    }
 
     return {
       status: uploaded ? "uploaded" : "indexed_existing_object",
