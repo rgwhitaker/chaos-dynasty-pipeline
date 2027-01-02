@@ -10,6 +10,18 @@ import type { BlitzSegment, BlitzSpeaker } from "./types";
 const execFileAsync = promisify(execFile);
 
 export const MAX_DISCORD_AUDIO_BYTES = 8 * 1024 * 1024;
+
+/** Final episode encode: mono speech at 40 kbps and 32 kHz. */
+export const SPEECH_ENCODE_ARGS: readonly string[] = Object.freeze([
+  "-ac",
+  "1",
+  "-ar",
+  "32000",
+  "-c:a",
+  "libmp3lame",
+  "-b:a",
+  "40k",
+]);
 export const INTRO_DELAY_MS = 5500;
 export const DEFAULT_SPEAKER_CHANGE_PAUSE_MS = 150;
 export const DEFAULT_SAME_SPEAKER_PAUSE_MS = 150;
@@ -480,7 +492,7 @@ export async function stitchBlitzAudio(
       if (graph.filterComplex) {
         mixArgs.push("-filter_complex", graph.filterComplex, "-map", graph.outputLabel);
       }
-      mixArgs.push("-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", candidateMixedPath);
+      mixArgs.push("-ac", "1", "-ar", "44100", "-c:a", "pcm_s16le", candidateMixedPath);
 
       try {
         await execFileAsync(ffmpegPath, mixArgs);
@@ -510,60 +522,27 @@ export async function stitchBlitzAudio(
     }
 
     const loudnormFilter = buildLoudnormPass2Args(measurement);
-    const out96Path = join(tempDir, "episode-96k.mp3");
+    const outPath = join(tempDir, "episode-40k-mono.mp3");
     await execFileAsync(ffmpegPath, [
       "-y",
       "-i",
       mixedPath,
       "-af",
       loudnormFilter,
-      "-ac",
-      "2",
-      "-ar",
-      "44100",
-      "-c:a",
-      "libmp3lame",
-      "-b:a",
-      "96k",
-      "-joint_stereo",
-      "1",
-      out96Path,
+      ...SPEECH_ENCODE_ARGS,
+      outPath,
     ]);
 
     const maxBytes = options.maxBytes ?? MAX_DISCORD_AUDIO_BYTES;
-    let finalPath = out96Path;
-    let finalBuf = await readFile(finalPath);
+    const finalBuf = await readFile(outPath);
 
     if (finalBuf.length > maxBytes) {
-      const out64Path = join(tempDir, "episode-64k.mp3");
-      await execFileAsync(ffmpegPath, [
-        "-y",
-        "-i",
-        mixedPath,
-        "-af",
-        loudnormFilter,
-        "-ac",
-        "2",
-        "-ar",
-        "44100",
-        "-c:a",
-        "libmp3lame",
-        "-b:a",
-        "64k",
-        "-joint_stereo",
-        "1",
-        out64Path,
-      ]);
-      finalPath = out64Path;
-      finalBuf = await readFile(finalPath);
-      if (finalBuf.length > maxBytes) {
-        throw new Error(
-          "Rendered episode MP3 still exceeds size guard (" + finalBuf.length + " bytes > " + maxBytes + ").",
-        );
-      }
+      throw new Error(
+        "Rendered episode MP3 exceeds size guard (" + finalBuf.length + " bytes > " + maxBytes + ").",
+      );
     }
 
-    const durationSec = Math.round(await probeDurationSec(finalPath, ffprobePath));
+    const durationSec = Math.round(await probeDurationSec(outPath, ffprobePath));
     const minDurationSec = options.minDurationSec ?? 60;
     const maxDurationSec = options.maxDurationSec ?? 330;
     if (durationSec < minDurationSec || durationSec > maxDurationSec) {
